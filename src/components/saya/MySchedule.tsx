@@ -31,7 +31,7 @@ function DateChip({ iso, bg, fg, big }: { iso: string; bg: string; fg: string; b
   return (
     <div aria-hidden="true" style={{ background: bg, color: fg }}
       className={`flex flex-none flex-col items-center justify-center leading-[1.1] ${big ? "h-[70px] w-[58px] rounded-[29px_29px_9px_9px]" : "h-14 w-[46px] rounded-[23px_23px_8px_8px]"}`}>
-      <span className={`font-bold ${big ? "text-[10px] tracking-[0.06em]" : "text-[9.5px]"}`}>{dow(iso)}</span>
+      <span className={`font-semibold ${big ? "text-[10px] tracking-[0.04em]" : "text-[9.5px]"}`}>{dow(iso)}</span>
       <span className={`font-extrabold ${big ? "text-2xl" : "text-[19px]"}`}>{dom(iso)}</span>
       {big && <span className="text-[10px] font-bold">{mon(iso)}</span>}
     </div>
@@ -40,7 +40,8 @@ function DateChip({ iso, bg, fg, big }: { iso: string; bg: string; fg: string; b
 
 // warna rapat, sama dengan kalender
 const MEETING_TONE = { bg: "#f8e6dd", fg: "#7a3a1e", dot: "#c0562d", short: "Rapat" };
-const chip = "whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-extrabold";
+const chip = "whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold";
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); // "NOVEMBER 2026" -> "November 2026"
 
 export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { rows: ScheduleRow[]; note?: string; nowIso: string; myPersonId?: string | null }) {
   const [now] = useState(() => Date.parse(nowIso));
@@ -85,7 +86,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const filtered = !!(q || month || year || moreCount);
   const reset = () => { setQ(""); setKind(""); setMonth(""); setYear(""); setRole(""); };
   const period = [month ? MONTHS[Number(month) - 1] : "", year].filter(Boolean).join(" ");
-  const heading = period ? period.toUpperCase() : "MENDATANG";
+  const heading = period || "Mendatang";
 
   if (note) {
     return <p className="rounded-2xl border border-[var(--line)] bg-white p-5 text-sm font-semibold text-[var(--ink-2)]">{note} Hubungi Penjadwal agar akunmu dihubungkan, lalu jadwal pelayananmu akan tampil di sini.</p>;
@@ -94,12 +95,12 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   return (
     <>
       {next && (
-        <section aria-label="Pelayanan berikutnya" className="relative flex flex-col gap-3.5 overflow-hidden rounded-[22px] bg-[var(--primary)] p-5 text-white md:max-w-2xl">
+        <section aria-label="Pelayanan berikutnya" className="relative flex flex-col gap-3.5 overflow-hidden rounded-2xl bg-[var(--primary)] p-5 text-white md:max-w-2xl">
           <svg className="pointer-events-none absolute -bottom-[30px] -right-[18px] opacity-70" width="170" height="160" viewBox="0 0 170 160" fill="none" aria-hidden="true">
             <path d="M20 160V80C20 40 48 16 85 16s65 24 65 64v80" stroke="#E7C27A" strokeWidth="1.4" />
             <path d="M48 160V86c0-24 16-40 37-40s37 16 37 40v74" stroke="#E7C27A" strokeWidth="1.4" opacity="0.7" />
           </svg>
-          <span className="relative text-xs font-extrabold tracking-[0.08em] text-[#E7C27A]">PELAYANAN BERIKUTNYA</span>
+          <span className="relative text-[13px] font-semibold text-[#E7C27A]">Pelayanan berikutnya</span>
           <div className="relative flex items-center gap-3.5">
             <DateChip iso={next.startsAt} bg="#FFFFFF" fg="#2A2F8F" big />
             <div className="flex min-w-0 flex-col gap-0.5">
@@ -108,7 +109,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
             </div>
           </div>
           <div className="relative flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-[13px] font-bold">
+            <span className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-[13px] font-semibold">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><path d="M12 7v5l3 2" /></svg>
               {nextRehearsal ? `Wajib latihan · ${dayText(nextRehearsal.startsAt)}, ${hm(nextRehearsal.startsAt)}` : next.rehearsalRequired ? "Wajib latihan, jadwalnya belum ditetapkan" : "Tanpa latihan"}
             </span>
@@ -127,7 +128,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
         <FSelect label="Tahun" value={year} onChange={setYear} allLabel="Semua tahun" options={years} width="w-28" />
       </FilterBar>
 
-      <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">{heading}</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
+      <div className="flex items-center gap-2.5"><span className="text-[13px] font-semibold text-[var(--gold-ink)]">{heading}</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
 
       <div className={listCard}>
         {pg.slice.length === 0 ? (
@@ -143,13 +144,13 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
               const newGroup = i === 0 || ymd(pg.slice[i - 1].startsAt).slice(0, 7) !== group;
               return (
                 <Fragment key={r.key}>
-                  {newGroup && <li className="border-b border-[var(--line-2)] bg-[#FAF8F1] px-3.5 py-2 text-[11.5px] font-extrabold tracking-[0.07em] text-[#8A6119]">{monthHeading(`${group}-01`, MONTHS)}</li>}
+                  {newGroup && <li className="border-b border-[var(--line-2)] bg-[#FAF8F1] px-3.5 py-2 text-[13px] font-semibold text-[var(--gold-ink)]">{sentence(monthHeading(`${group}-01`, MONTHS))}</li>}
                   <li className="flex items-center gap-3.5 border-b border-[var(--line-2)] p-3.5 last:border-b-0">
                     {(() => {
                       const body = (<>
                       <DateChip iso={r.startsAt} bg={tone.bg} fg={tone.fg} />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-[15px] font-extrabold leading-snug">{r.title}</span>
+                        <span className="text-[15px] font-bold leading-snug">{r.title}</span>
                         <span className="text-[13px] font-medium text-[var(--ink-2)]">{r.kind === "SERVICE" ? `${r.role} · ` : ""}{hm(r.startsAt)}–{hm(r.endsAt)} · {r.room}</span>
                         {r.note && <span className="text-xs font-medium text-[var(--ink-2)]">{r.note}</span>}
                       </span>
@@ -159,12 +160,12 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
                         : <button type="button" onClick={() => show(r)} aria-haspopup="dialog" title="Lihat petugas dan rincian" className={rowCls}>{body}</button>;
                     })()}
                     <div className="flex flex-none flex-col items-end gap-1.5">
-                      {r.kind === "REHEARSAL" && <span className={`${chip} bg-[#F7EBD2] text-[#6F4304]`}>Wajib</span>}
+                      {r.kind === "REHEARSAL" && <span className={`${chip} bg-[var(--warn-bg)] text-[var(--warn-ink)]`}>Wajib</span>}
                       {r.kind === "MEETING" && <span className={`${chip} bg-[#f8e6dd] text-[#7a3a1e]`}>Rapat</span>}
                       {r.kind === "COMMUNITY" && <span className={`${chip} bg-[#E3F1EC] text-[#1F5F4A]`}>Komunitas</span>}
-                      {r.kind === "SERVICE" && !r.rehearsalRequired && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Tanpa latihan</span>}
-                      {r.status === "DRAFT" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
-                      {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
+                      {r.kind === "SERVICE" && !r.rehearsalRequired && <span className="text-xs font-medium text-[var(--ink-2)]">Tanpa latihan</span>}
+                      {r.status === "DRAFT" && <span className={`${chip} bg-[var(--warn-bg)] text-[var(--warn-ink)]`}>Draf</span>}
+                      {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[var(--warn-bg)] text-[var(--warn-ink)]`}>Minta ganti</span>}
                       {r.canAttend && <Link href={`/hadir/${r.eventId}`} className={`${chip} bg-[var(--primary-soft)] text-[var(--primary-ink)] hover:brightness-95`}>Isi kehadiran</Link>}
                     </div>
                   </li>

@@ -29,7 +29,7 @@ type UsageRoom = { id: string; items: UsageItem[] };
 type Link = { title: string; url: string };
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const card = "flex flex-col gap-[18px] rounded-[20px] border border-[var(--line)] bg-white p-6";
+const card = "flex flex-col gap-[18px] rounded-2xl border border-[var(--line)] bg-white p-6";
 const dotTime = (hhmm: string) => hhmm.replace(":", ".");
 const hhmmOf = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -480,7 +480,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
       </section>
 
       <aside className="flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-5">
-        <div className="flex flex-col gap-4 rounded-[20px] border border-[var(--line)] bg-white p-[22px]">
+        <div className="flex flex-col gap-4 rounded-2xl border border-[var(--line)] bg-white p-[22px]">
           <div className="flex flex-col gap-1"><span className={eyebrow}>DILIHAT ORANG DI LUAR KELOMPOK</span><span className="text-[12.5px] font-medium text-[var(--ink-2)]">{everyone ? "Begini rapat ini muncul di kalender mereka." : "Rapat ini tidak muncul di kalender dan daftar mereka."}</span></div>
           {everyone && <>
           <div className="flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#f8e6dd] px-2.5 py-1 text-[12.5px] font-bold leading-tight text-[#7a3a1e]">
@@ -497,7 +497,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
           </div>
           </>}
         </div>
-        <div className="flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-white p-[22px]">
+        <div className="flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-[22px]">
           <span className={eyebrow}>DILIHAT ANGGOTA {(group?.name ?? "KELOMPOK").toUpperCase()}</span>
           <div className="flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#f8e6dd] px-2.5 py-1 text-[12.5px] font-bold leading-tight text-[#7a3a1e]">
             <span className="size-[7px] flex-none rounded-full bg-[#c0562d]" aria-hidden="true" /><span className="min-w-0">{dotTime(startTime)} {chipMember}</span>
@@ -508,7 +508,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
       {done && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]">
           <div role="alertdialog" aria-modal="true" aria-labelledby="saved-title"
-            className="flex w-full max-w-[420px] flex-col gap-5 rounded-[22px] border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
+            className="flex w-full max-w-[420px] flex-col gap-5 rounded-2xl border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
             <div className="flex items-start gap-4">
               <span className="grid size-11 flex-none place-items-center rounded-full bg-[#E3F3E7] text-[#1B6B34]" aria-hidden="true">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>

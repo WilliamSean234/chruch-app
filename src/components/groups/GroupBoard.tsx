@@ -32,7 +32,7 @@ const CAPS: { key: "canSchedule" | "canWriteMinutes" | "canFinalize" | "canManag
 const fullName = (p: { name: string; title: string | null }) => (p.title ? `${p.title} ${p.name}` : p.name);
 const quorumText = (q: number | null) => (q ? `Kuorum ${q}%` : "Tanpa kuorum");
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const cardCls = "rounded-[20px] border border-[var(--line)] bg-white";
+const cardCls = "rounded-2xl border border-[var(--line)] bg-white";
 
 /** Terisi/total jabatan: hijau bila masih ada kursi, merah bila penuh, abu-abu bila tanpa batas. */
 function SeatBadge({ p, text }: { p: Position; text: string }) {

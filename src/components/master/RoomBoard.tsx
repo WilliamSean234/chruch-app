@@ -170,7 +170,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
       </div>
 
       {/* Pemakaian */}
-      <section className="rounded-[20px] border border-[var(--line)] bg-white p-[22px] max-md:p-4">
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-[22px] max-md:p-4">
         <Heading>Pemakaian ruangan</Heading>
         {error && <p className="mt-4 rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]" role="alert">{error}</p>}
         {!rooms && !error && <p className="mt-4 text-sm text-[var(--ink-2)]">Memuat…</p>}
@@ -204,7 +204,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
 
       {/* Cek ketersediaan */}
       {active.length > 0 && (
-        <section className="rounded-[20px] border border-[var(--line)] bg-white p-[22px] max-md:p-4">
+        <section className="rounded-2xl border border-[var(--line)] bg-white p-[22px] max-md:p-4">
           <Heading>Cek ketersediaan · {chipLabel(date)}</Heading>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink-2)] max-md:basis-full">Ruangan
@@ -223,7 +223,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
       )}
 
       {/* Daftar ruangan */}
-      <section className="rounded-[20px] border border-[var(--line)] bg-white p-[22px] max-md:p-4">
+      <section className="rounded-2xl border border-[var(--line)] bg-white p-[22px] max-md:p-4">
         <Heading>Daftar ruangan</Heading>
         <div className="mt-4"><RoomManager canManage={canManage} version={listVersion} onChange={reload} /></div>
       </section>

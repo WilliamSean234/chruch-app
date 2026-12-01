@@ -97,7 +97,7 @@ function CountMode({ eventId, initial, published }: { eventId: string; initial: 
       <ModeChip mode="COUNT" />
       {!published && <Alert>Acara ini belum diterbitkan, jadi kehadiran belum bisa dicatat.</Alert>}
       {err && <Alert>{err}</Alert>}
-      <section className="flex flex-col items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-white px-5 py-7 md:max-w-md">
+      <section className="flex flex-col items-center gap-[18px] rounded-2xl border border-[var(--line)] bg-white px-5 py-7 md:max-w-md">
         <span className="text-[13px] font-bold text-[var(--ink-2)]">Jumlah yang hadir</span>
         <div className="flex items-center gap-5">
           <button type="button" aria-label="Kurangi" onClick={() => set(count - 1)} disabled={count <= 0}

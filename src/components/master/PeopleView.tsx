@@ -180,7 +180,7 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
 
       <div className="flex flex-wrap items-start gap-5">
         {/* Tabel */}
-        <section className="min-w-0 flex-[3_1_560px] overflow-clip rounded-[20px] border border-[var(--line)] bg-white" aria-busy={list.loading}>
+        <section className="min-w-0 flex-[3_1_560px] overflow-clip rounded-2xl border border-[var(--line)] bg-white" aria-busy={list.loading}>
           {!items && !error && <p className="p-6 text-sm text-[var(--ink-2)]">Memuat…</p>}
           {items && items.length === 0 && <p className="p-10 text-center text-sm font-semibold text-[var(--ink-2)]">{dirty ? "Tidak ada orang yang cocok dengan filter ini." : "Belum ada orang."}</p>}
           {items && items.length > 0 && (
@@ -343,7 +343,7 @@ function PersonDetail({ person: p, online, bare, canAccount, teams, cgs, scope, 
   );
 
   return (
-    <aside className={bare ? "flex flex-col gap-4" : "flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-4 rounded-[20px] border border-[var(--line)] bg-white p-[22px] lg:sticky lg:top-[calc(var(--header-h)+16px)] lg:max-h-[calc(100vh-var(--header-h)-32px)] lg:self-start lg:overflow-y-auto"}>
+    <aside className={bare ? "flex flex-col gap-4" : "flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-4 rounded-2xl border border-[var(--line)] bg-white p-[22px] lg:sticky lg:top-[calc(var(--header-h)+16px)] lg:max-h-[calc(100vh-var(--header-h)-32px)] lg:self-start lg:overflow-y-auto"}>
       <div className="flex items-center gap-4">
         <span className="grid size-[68px] flex-none place-items-center rounded-[18px] bg-[var(--primary-soft)] text-3xl font-extrabold text-[var(--primary-ink)]" aria-hidden="true">{initials(p.name).slice(0, 1)}</span>
         <div className="flex min-w-0 flex-col gap-1.5">

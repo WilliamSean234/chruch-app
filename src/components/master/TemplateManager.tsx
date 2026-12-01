@@ -49,7 +49,7 @@ const subText = (t: { recurrence: string; weekday: number; ordinal: number | nul
   `${DAYS[t.weekday]}${t.recurrence === "MONTHLY_NTH" ? ` ${ordText(t.ordinal)}` : ""} · ${dot(t.startTime)}–${dot(endTime(t.startTime, t.durationMin))} · ${t.room}`;
 
 const fld = "h-[46px] w-full rounded-xl border border-[#D9DCEA] bg-white px-3.5 text-[14.5px] font-semibold text-[#171A2C]";
-const card = "flex flex-col gap-[18px] rounded-[20px] border border-[#E2E4EE] bg-white p-6";
+const card = "flex flex-col gap-[18px] rounded-2xl border border-[#E2E4EE] bg-white p-6";
 
 const SectionTitle = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
   <div className="flex flex-wrap items-center gap-2.5">
@@ -349,7 +349,7 @@ function GenerateBox({ tpl, pal, dirty }: { tpl: Tpl | null; pal: (typeof PAL)[n
 
   const blocked = !tpl ? "Simpan template dulu untuk membuat jadwal." : dirty ? "Simpan perubahan dulu supaya pola terbaru dipakai." : "";
   return (
-    <div className="flex flex-col gap-4 rounded-[20px] border border-[#E2E4EE] bg-white p-6">
+    <div className="flex flex-col gap-4 rounded-2xl border border-[#E2E4EE] bg-white p-6">
       <SectionTitle>Buat jadwal dari template</SectionTitle>
       <div className="flex flex-wrap items-end gap-3.5">
         <label className="flex flex-col gap-1.5 text-[12.5px] font-bold text-[#565B76]">Dari tanggal

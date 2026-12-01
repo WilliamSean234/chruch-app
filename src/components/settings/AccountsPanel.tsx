@@ -100,7 +100,7 @@ export default function AccountsPanel({ selfId, isSuper }: { selfId: string; isS
       {msg && <p role="status" className="rounded-xl bg-[#E3F4E8] px-3.5 py-2.5 text-sm font-semibold text-[#1B6B34]">{msg}</p>}
       {error && <p role="alert" className="rounded-xl bg-[#fdecec] px-3.5 py-2.5 text-sm font-semibold text-[#a12b2b]">{error}</p>}
 
-      <section className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
+      <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
         {/* HP: daftar ringkas, satu baris per akun */}
         {loading && items.length === 0 && <p className="px-4 py-8 text-center text-sm font-semibold text-[var(--ink-2)] md:hidden">Memuat…</p>}
         {!loading && items.length === 0 && <p className="px-4 py-8 text-center text-sm font-semibold text-[var(--ink-2)] md:hidden">Tidak ada akun yang cocok.</p>}
@@ -349,7 +349,7 @@ function RoleSeatsPanel({ onSaved }: { onSaved: (message: string) => void }) {
     await load();
   }
   return (
-    <details className="rounded-[20px] border border-[var(--line)] bg-white px-4 py-3">
+    <details className="rounded-2xl border border-[var(--line)] bg-white px-4 py-3">
       <summary className="cursor-pointer text-sm font-bold">Kursi per role</summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="text-xs font-medium leading-relaxed text-[var(--ink-2)]">Batas jumlah akun aktif yang boleh memegang tiap role. Kosong = tanpa batas. Role yang penuh tidak bisa diberikan lagi, tetapi bisa dipindahkan. Pelayan dan Petugas Absen tidak dibatasi. {sum.canSetLimits ? "" : "Hanya Superadmin utama yang bisa mengubahnya."}</p>

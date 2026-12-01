@@ -8,7 +8,7 @@ import { btnPrimary } from "@/components/jadwal/api";
 import { dayLong, hm } from "@/lib/ui";
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const card = "flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-white p-5";
+const card = "flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-5";
 
 /** Tab "Cadangan data" (Superadmin): unduh salinan data gereja ke Excel. Berkas dibuat saat itu juga dan tidak disimpan di server. */
 export default function BackupPanel({ last }: { last: { at: string; by: string | null } | null }) {

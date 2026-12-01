@@ -112,7 +112,7 @@ export default function ServiceSummary({ year, month0, teamId, myPersonId, activ
   const title = self ? "Pelayanan saya" : data?.level === "team" ? "Rekap pelayanan tim Anda" : "Rekap pelayanan";
 
   return (
-    <section className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
+    <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-[22px] py-4 text-left">
         <span className="flex flex-col gap-0.5">
           <span className="text-[17px] font-extrabold tracking-tight">{title} · {MONTHS[month0]} {year}</span>

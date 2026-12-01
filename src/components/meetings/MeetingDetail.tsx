@@ -28,7 +28,7 @@ export type MeetingDto = {
 };
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const card = "flex flex-col gap-3.5 rounded-[20px] border border-[var(--line)] bg-white p-[22px]";
+const card = "flex flex-col gap-3.5 rounded-2xl border border-[var(--line)] bg-white p-[22px]";
 const host = (u: string) => { try { return new URL(u).hostname; } catch { return u; } };
 
 function Rule({ children }: { children: React.ReactNode }) {
@@ -151,13 +151,13 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
           </div>
 
           {m.locked ? (
-            <div className="flex items-start gap-3 rounded-[20px] border border-dashed border-[#c4c8dc] bg-[var(--bg)] p-5">
+            <div className="flex items-start gap-3 rounded-2xl border border-dashed border-[#c4c8dc] bg-[var(--bg)] p-5">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#565B76" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-px flex-none"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
               <span className="flex flex-col gap-1"><span className="text-sm font-extrabold text-[#3a3f58]">Isi rapat tertutup</span>
                 <span className="text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Peserta, notulen, dan dokumen hanya untuk anggota {m.group.name}. Anda hanya melihat waktu dan ruangan.</span></span>
             </div>
           ) : !m.fullMeeting ? (
-            <div className="flex items-start gap-3 rounded-[20px] border border-dashed border-[#c4c8dc] bg-[var(--bg)] p-5">
+            <div className="flex items-start gap-3 rounded-2xl border border-dashed border-[#c4c8dc] bg-[var(--bg)] p-5">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#565B76" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-px flex-none"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
               <span className="flex flex-col gap-1"><span className="text-sm font-extrabold text-[#3a3f58]">Hanya jadwal</span>
                 <span className="text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">

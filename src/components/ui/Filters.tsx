@@ -147,7 +147,7 @@ export function FSearch({ label = "Cari", value, onChange, placeholder, width = 
 }
 
 /** Kartu pembungkus tabel/daftar: isinya diikuti <Pager /> di dasar kartu. */
-export const listCard = "overflow-hidden rounded-[20px] border border-[var(--line)] bg-white";
+export const listCard = "overflow-hidden rounded-2xl border border-[var(--line)] bg-white";
 export const Alert = ({ children }: { children: ReactNode }) => (
   <p role="alert" className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{children}</p>
 );

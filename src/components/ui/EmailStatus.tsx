@@ -15,7 +15,7 @@ export default function EmailStatus({ email, verified, mailOn }: { email: string
     showToast(r.ok ? `Email verifikasi dikirim ke ${r.data.email}. Buka tautannya, lalu muat ulang halaman ini.` : errMsg(r.data), r.ok ? "success" : "error");
   };
   return (
-    <section className="flex flex-col gap-2 rounded-[20px] border border-[var(--line)] bg-white p-4">
+    <section className="flex flex-col gap-2 rounded-2xl border border-[var(--line)] bg-white p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-bold">Email</span>
         <span className={`rounded-full px-2.5 py-[3px] text-xs font-bold ${verified ? "bg-[#E3F3E7] text-[#1B6B34]" : "bg-[#FBF0D9] text-[#6F4304]"}`}>{verified ? "Terverifikasi" : "Belum terverifikasi"}</span>

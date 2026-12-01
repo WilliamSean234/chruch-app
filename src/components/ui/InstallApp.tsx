@@ -29,7 +29,7 @@ export default function InstallApp() {
   if (installed || (!evt && !ios)) return null;
 
   return (
-    <section className="flex flex-col gap-3 rounded-[20px] border border-[#D0D3E8] bg-[#F1F2FD] p-4 md:hidden">
+    <section className="flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#F1F2FD] p-4 md:hidden">
       <div className="flex items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icons/icon-192.png" alt="" width={44} height={44} className="size-11 flex-none rounded-xl" />

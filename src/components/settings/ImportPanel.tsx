@@ -153,7 +153,7 @@ export default function ImportPanel() {
       )}
 
       {done && res && res.credentials.length > 0 && (
-        <section className="rounded-[20px] border border-[#E7C27A] bg-[var(--gold-soft)] p-[22px]">
+        <section className="rounded-2xl border border-[#E7C27A] bg-[var(--gold-soft)] p-[22px]">
           <h2 className="text-lg font-extrabold">Kata sandi sementara ({res.credentials.length} akun)</h2>
           <p className="mt-1 max-w-3xl text-sm font-semibold text-[var(--gold-ink)]">
             Catat atau salin sekarang. Daftar ini hanya muncul sekali dan tidak bisa dilihat lagi setelah halaman ditutup. Tiap orang wajib mengganti kata sandinya saat login pertama.

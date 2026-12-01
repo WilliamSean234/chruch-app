@@ -114,7 +114,7 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="evd-title"
-        className="flex max-h-[88vh] w-full max-w-[480px] flex-col gap-4 overflow-y-auto rounded-[22px] border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
+        className="flex max-h-[88vh] w-full max-w-[480px] flex-col gap-4 overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
             <h2 id="evd-title" className="m-0 text-lg font-extrabold leading-snug">{target.title}</h2>
