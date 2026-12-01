@@ -15,7 +15,7 @@ export type Attendance = {
 };
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const card = "flex flex-col gap-3.5 rounded-2xl border border-[var(--line)] bg-white p-[22px]";
+const card = "flex flex-col gap-3.5 rounded-[20px] border border-[var(--line)] bg-white p-[22px]";
 
 /** Warna status kehadiran; dipakai juga oleh panel kalender. */
 export const STATUS: Record<string, { label: string; bg: string; fg: string }> = {

@@ -32,7 +32,7 @@ export default async function NotulenPage({ params }: Props) {
       console.error("[notulen] gagal membuka isi notulen:", e.code, e.message);
       return (
         <AppShell {...shell}>
-          <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border border-[#F3C9C9] bg-[#FFF5F5] p-6">
+          <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-[20px] border border-[#F3C9C9] bg-[#FFF5F5] p-6">
             <h2 className="m-0 text-lg font-extrabold text-[#9B1C1C]">Notulen belum bisa dibuka</h2>
             <p className="m-0 text-[13.5px] font-medium leading-relaxed text-[var(--ink-2)]">{e.message}</p>
             <Link href={`/rapat/${id}`} className="self-start text-[13px] font-bold text-[var(--primary-ink)] hover:underline">← Kembali ke rapat</Link>

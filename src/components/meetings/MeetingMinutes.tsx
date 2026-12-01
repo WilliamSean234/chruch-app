@@ -21,7 +21,7 @@ type MinutesDto = Awaited<ReturnType<typeof getMinutes>>;
 type Content = { agenda: string; discussion: string; decisions: string };
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
-const card = "flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-[22px]";
+const card = "flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-white p-[22px]";
 const stamp = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const host = (u: string) => { try { return new URL(u).hostname; } catch { return u; } };
 const area = "w-full resize-y rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 text-[14.5px] font-medium leading-relaxed text-[var(--ink)] focus:outline-2 focus:outline-offset-2 focus:outline-[var(--primary)]";

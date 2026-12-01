@@ -61,7 +61,7 @@ export default function ConfirmHost() {
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(false); }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body"
-        className="flex w-full max-w-[420px] flex-col gap-5 rounded-2xl border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
+        className="flex w-full max-w-[420px] flex-col gap-5 rounded-[22px] border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
         <div className="flex items-start gap-4">
           <span className="grid size-11 flex-none place-items-center rounded-full" style={{ background: tone.bg, color: tone.fg }} aria-hidden="true">
             {cur.danger ? (

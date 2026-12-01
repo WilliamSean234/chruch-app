@@ -46,7 +46,7 @@ export default function SwapRequestsPanel() {
   };
 
   return (
-    <section aria-label="Permintaan pengganti" className="flex flex-col gap-3 rounded-2xl border border-[#E7C27A] bg-[#FFFAF0] p-4">
+    <section aria-label="Permintaan pengganti" className="flex flex-col gap-3 rounded-[20px] border border-[#E7C27A] bg-[#FFFAF0] p-4">
       <div className="flex flex-col gap-0.5">
         <h2 className="m-0 text-[15px] font-extrabold">Permintaan pengganti ({items.length})</h2>
         <p className="m-0 text-xs font-medium text-[var(--ink-2)]">Buka acaranya lalu isi posisi itu dengan orang lain. Permintaan selesai sendiri begitu posisinya berganti.</p>

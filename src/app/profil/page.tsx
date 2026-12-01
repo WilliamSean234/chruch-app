@@ -27,7 +27,7 @@ export default async function ProfilPage() {
 
   return (
     <AppShell active="profil" title="Profil" subtitle={church?.name ?? "Akun saya"}>
-      <section className="flex items-center gap-4 rounded-2xl border border-[var(--line)] bg-white p-5">
+      <section className="flex items-center gap-4 rounded-[20px] border border-[var(--line)] bg-white p-5">
         <span className="relative flex-none"><span className="grid size-14 place-items-center rounded-full bg-[var(--primary)] text-lg font-extrabold text-white" aria-hidden="true">{initials(name)}</span>{hasFlower(person?.name) && <AvatarFlower size={22} />}</span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-lg font-extrabold">{name}</span>
@@ -39,7 +39,7 @@ export default async function ProfilPage() {
       {more.length > 0 && (
         <section className="flex flex-col gap-2.5">
           <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">MENU LAINNYA</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-          <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
+          <div className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
             {more.map((n) => (
               <Link key={n.key} href={n.href} className="flex h-14 items-center gap-3.5 border-b border-[var(--line-2)] px-4 text-[15px] font-bold last:border-b-0 hover:bg-[var(--bg)]">
                 <span className="text-[var(--primary-ink)]">{n.icon}</span>{n.label}<span className="ml-auto flex items-center gap-2"><LiveNavBadge badgeKey={n.badgeKey} initial={n.badge} /><span className="text-[var(--ink-2)]" aria-hidden="true">›</span></span>

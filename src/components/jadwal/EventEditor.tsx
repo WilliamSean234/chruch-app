@@ -569,7 +569,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           })}
 
           {perms.editEvent && editable && unusedTeams.length > 0 && (
-            <div className={`flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
+            <div className={`flex flex-wrap items-center gap-3 rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
               <span className="text-sm font-bold text-[var(--ink-2)]">Tambah tim untuk acara ini · mis. bagi roti &amp; anggur</span>
               <select aria-label="Pilih tim" className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold" defaultValue="" onChange={(e) => { if (e.target.value) { void addTeam(e.target.value); e.target.value = ""; } }}>
                 <option value="">Pilih tim…</option>
@@ -706,7 +706,7 @@ function SavedDialog({ onStay }: { onStay: () => void }) {
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#171a2c]/40 p-4 backdrop-blur-[2px]" onClick={onStay}>
       <div role="dialog" aria-modal="true" aria-labelledby="saved-title" onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-[var(--line)] bg-white p-7 text-center shadow-[0_24px_60px_-20px_rgba(30,34,90,0.45)]">
+        className="flex w-full max-w-sm flex-col items-center gap-4 rounded-[22px] border border-[var(--line)] bg-white p-7 text-center shadow-[0_24px_60px_-20px_rgba(30,34,90,0.45)]">
         <span className="grid size-14 place-items-center rounded-full bg-[#E3F4E8] text-[#1B6B34]" aria-hidden="true">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </span>

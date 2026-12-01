@@ -42,7 +42,7 @@ export default function ChurchProfilePanel({ initial }: { initial: ChurchProfile
       {error && <p role="alert" className="rounded-xl border border-[#f0c7c7] bg-[#fdf1f1] px-4 py-3 text-sm font-semibold text-[#9b1c1c]">{error}</p>}
 
       <div className="flex flex-wrap items-start gap-5">
-        <section className="flex min-w-0 flex-[999_1_520px] flex-col gap-[18px] rounded-2xl border border-[var(--line)] bg-white p-6">
+        <section className="flex min-w-0 flex-[999_1_520px] flex-col gap-[18px] rounded-[20px] border border-[var(--line)] bg-white p-6">
           <div className="flex items-center gap-2.5"><span className={eyebrow}>DATA GEREJA</span><span className="h-px flex-1 bg-[#e8e4d6]" /></div>
           <Field label="Nama gereja"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={inputCls} placeholder="Mis. GKI Contoh Surabaya" /></Field>
           <Field label="Baris kecil di bawah nama" hint="Tampil di menu samping. Kosongkan untuk memakai “Penjadwalan gereja”."><input value={tagline} onChange={(e) => setTagline(e.target.value)} maxLength={80} className={inputCls} /></Field>
@@ -50,7 +50,7 @@ export default function ChurchProfilePanel({ initial }: { initial: ChurchProfile
           <Field label="Telepon (tidak wajib)"><input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} className={inputCls} placeholder="031-…" /></Field>
         </section>
 
-        <aside className="flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-[22px]">
+        <aside className="flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-white p-[22px]">
           <div className="flex items-center gap-2.5"><span className={eyebrow}>PRATINJAU KOP</span><span className="h-px flex-1 bg-[#e8e4d6]" /></div>
           <div className="flex flex-col items-center gap-1 rounded-xl border border-[var(--line)] px-4 py-5 text-center">
             <span className="text-[17px] font-extrabold">{name.trim() || "Nama gereja"}</span>

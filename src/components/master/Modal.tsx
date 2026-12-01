@@ -24,7 +24,7 @@ export default function Modal({ title, onClose, footer, wide, dirty = false, chi
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#171a2c]/40 p-4 backdrop-blur-[2px]">
       <div role="dialog" aria-modal="true" aria-label={title}
-        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_24px_60px_-20px_rgba(30,34,90,0.45)] ${wide ? "max-w-3xl" : "max-w-xl"}`}>
+        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-[22px] border border-[var(--line)] bg-white shadow-[0_24px_60px_-20px_rgba(30,34,90,0.45)] ${wide ? "max-w-3xl" : "max-w-xl"}`}>
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-6 py-4">
           <h2 className="text-lg font-extrabold">{title}</h2>
           <button type="button" onClick={() => void close()} aria-label="Tutup" className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--bg)]">✕</button>

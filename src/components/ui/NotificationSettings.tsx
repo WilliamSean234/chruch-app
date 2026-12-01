@@ -100,7 +100,7 @@ export default function NotificationSettings() {
   };
 
   const head = <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">NOTIFIKASI</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>;
-  const box = "flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-4";
+  const box = "flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-white p-4";
   if (error) return <section className="flex flex-col gap-2.5">{head}<p className={`${box} text-sm font-semibold text-[var(--ink-2)]`}>{error}</p></section>;
   if (!info) return <section className="flex flex-col gap-2.5">{head}<p className={`${box} text-sm font-semibold text-[var(--ink-2)]`}>Memuat…</p></section>;
 

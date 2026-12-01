@@ -44,7 +44,7 @@ function UnlockForm({ onUnlocked, label = "Buka notulen" }: { onUnlocked: () => 
 export function NotulenGate({ backHref }: { backHref: string }) {
   const router = useRouter();
   return (
-    <div className="mx-auto flex w-full max-w-[480px] flex-col gap-4 rounded-2xl border border-[var(--line)] bg-white p-6">
+    <div className="mx-auto flex w-full max-w-[480px] flex-col gap-4 rounded-[20px] border border-[var(--line)] bg-white p-6">
       <span className="grid size-11 place-items-center rounded-full bg-[var(--primary-soft)] text-[var(--primary-ink)]"><LockIcon size={22} /></span>
       <div className="flex flex-col gap-1.5">
         <h2 className="m-0 text-lg font-extrabold">Notulen dikunci</h2>

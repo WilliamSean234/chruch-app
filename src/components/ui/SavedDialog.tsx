@@ -17,7 +17,7 @@ export default function SavedDialog({ title, message, actions, onClose }: { titl
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="saved-title"
-        className="flex w-full max-w-[440px] flex-col gap-5 rounded-2xl border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
+        className="flex w-full max-w-[440px] flex-col gap-5 rounded-[22px] border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
         <div className="flex items-start gap-4">
           <span className="grid size-11 flex-none place-items-center rounded-full bg-[#E3F3E7] text-[#1B6B34]" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>

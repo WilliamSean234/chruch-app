@@ -15,23 +15,10 @@
   --gold: #c28e2c;
   --gold-ink: #8a6119;
   --gold-soft: #f7ebd2;
-  /* warna status: satu sumber untuk berhasil, perhatian, bahaya, dan netral (dulu tertulis sebagai kode hex di ratusan tempat) */
-  --ok-bg: #e3f3e7;
-  --ok-ink: #1b6b34;
-  --warn-bg: #fbf0d9;
-  --warn-ink: #6f4304;
-  --bad-bg: #fbe4e4;
-  --bad-ink: #9b1c1c;
-  --muted-bg: #eceef4;
-  --muted-ink: #565b76;
 }
 
 @theme inline {
   --font-sans: var(--font-manrope), system-ui, sans-serif;
-  /* Hierarki huruf: dulu hampir semua teks bold (700) atau extrabold (800) sehingga tidak ada yang menonjol.
-     Semua dikurangi satu tingkat: bold menjadi semibold, extrabold menjadi bold. Kembalikan ke 700 dan 800 bila tidak cocok. */
-  --font-weight-bold: 600;
-  --font-weight-extrabold: 700;
 }
 
 html,

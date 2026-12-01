@@ -78,7 +78,7 @@ export default function NoticeHost() {
   return (
     <div className="fixed inset-0 z-[75] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="notice-title" aria-describedby="notice-body"
-        className="flex max-h-[85vh] w-full max-w-[420px] flex-col gap-5 overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
+        className="flex max-h-[85vh] w-full max-w-[420px] flex-col gap-5 overflow-y-auto rounded-[22px] border border-[var(--line)] bg-white p-6 shadow-[0_24px_60px_-20px_rgba(30,34,90,0.5)]">
         <div className="flex items-start gap-4">
           <span className="grid size-11 flex-none place-items-center rounded-full bg-[#FDF1F1] text-[#9B1C1C]" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5h.01" /></svg>
