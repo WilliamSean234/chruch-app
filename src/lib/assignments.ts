@@ -5,7 +5,7 @@ import { personConflicts, promoteOrphanOverrides, rangesOverlap, releaseBookings
 import { ebmOutsideWarning, judgePair, teamKind, type OutsideSeat } from "./seatRules";
 import { assertNotLocked, isEditable, isLockedByAge } from "./eventStatusFlow";
 import { audit } from "./audit";
-import { findPairEvent, getEvent } from "./events";
+import { addSeats, findPairEvent, getEvent } from "./events";
 import { mirrorSessionsFrom, setSeatRequired, twinInfo } from "./rehearsals";
 import { can, canSeeDraftEvents, requirePermission, requireTeamAccess, type AuthUser } from "./rbac";
 import { nameKey } from "./names";
@@ -205,11 +205,25 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
  */
 async function mirrorToPair(u: AuthUser, seat: Awaited<ReturnType<typeof loadSeat>>, person: { id: string; name: string } | null): Promise<string[]> {
   const before = seat.personId; // isi kursi ini sebelum diubah
+  let fresh = false; // true bila kursi kembarnya baru dibuat (pasti kosong)
   if ((person?.id ?? null) === before) return [];
   const pair = await findPairEvent(u.tenantId, seat.event);
   if (!pair || !isEditable(pair.status) || isLockedByAge(pair.startsAt)) return [];
-  const twin = pair.assignments.find((a) => a.ministryId === seat.ministryId && a.slotNo === seat.slotNo);
-  if (!twin || twin.personId !== before) return []; // tidak ada kursi kembar, atau sudah dibedakan
+  let twin = pair.assignments.find((a) => a.ministryId === seat.ministryId && a.slotNo === seat.slotNo);
+  if (!twin && person && can(u, "event.write")) {
+    // posisinya belum ada di acara pasangan (mis. baru ditambahkan di sini): buat dulu, lalu isi
+    try {
+      await addSeats(u, pair.id, { ministryId: seat.ministryId, count: 1, rehearsalRequired: seat.rehearsalRequired });
+    } catch (err) {
+      if (err instanceof ApiError) return [`Tidak ikut diubah di ${pair.title} (${seat.ministry.name}): ${err.message}`];
+      throw err;
+    }
+    const made = await prisma.eventAssignment.findFirst({ where: { eventId: pair.id, ministryId: seat.ministryId }, orderBy: { slotNo: "desc" }, select: { id: true, ministryId: true, slotNo: true, personId: true, teamTypeId: true } });
+    if (!made) return [];
+    twin = made;
+    fresh = true;
+  }
+  if (!twin || (!fresh && twin.personId !== before)) return []; // tidak ada kursi kembar, atau sudah dibedakan
   try {
     await assignCore(u, pair.id, twin.id, { personId: person?.id ?? null }, { mirror: false });
   } catch (err) {
@@ -308,10 +322,31 @@ export async function copyPersonnel(u: AuthUser, targetEventId: string, sourceEv
   if (!isEditable(target.status)) throw conflict("Acara yang sudah dibatalkan tidak bisa diubah.");
   assertNotLocked(target.startsAt);
 
+  // Posisi yang ada di acara sumber tetapi belum ada di sini (mis. baru ditambahkan di sumber) dibuat dulu supaya orangnya bisa ikut terisi.
+  let seatsAdded = 0;
+  const seatNotes: string[] = [];
+  if (can(u, "event.write")) {
+    const have = new Set(target.assignments.map((a) => `${a.ministryId}:${a.slotNo}`));
+    const missing = new Map<string, { count: number; required: boolean }>();
+    for (const a of [...source.assignments].sort((x, y) => x.slotNo - y.slotNo)) {
+      if (have.has(`${a.ministryId}:${a.slotNo}`)) continue;
+      const cur = missing.get(a.ministryId);
+      if (cur) cur.count++; else missing.set(a.ministryId, { count: 1, required: a.rehearsalRequired });
+    }
+    for (const [ministryId, m] of missing) {
+      try { await addSeats(u, targetEventId, { ministryId, count: m.count, rehearsalRequired: m.required }); seatsAdded += m.count; }
+      catch (e) { if (e instanceof ApiError) seatNotes.push(e.message); else throw e; }
+    }
+    if (seatsAdded) {
+      const fresh = await prisma.event.findFirst({ where: { id: targetEventId }, include: { assignments: { include: { ministry: true }, orderBy: [{ sortOrder: "asc" }, { slotNo: "asc" }] } } });
+      if (fresh) target.assignments = fresh.assignments;
+    }
+  }
+
   const from = new Map(source.assignments.filter((a) => a.personId).map((a) => [`${a.ministryId}:${a.slotNo}`, a]));
   let filled = 0;
   const skipped: { label: string; person: string; reason: string }[] = [];
-  const notes = new Set<string>();
+  const notes = new Set<string>(seatNotes);
   const needRequired: { seatId: string; label: string }[] = [];
   for (const seat of target.assignments) {
     if (seat.personId) continue;
@@ -337,5 +372,5 @@ export async function copyPersonnel(u: AuthUser, targetEventId: string, sourceEv
     try { await setSeatRequired(u, targetEventId, n.seatId, true); required++; }
     catch (e) { if (e instanceof ApiError) rehearsals.skipped.push(`${n.label}: tidak diwajibkan latihan. ${e.message}`); else throw e; }
   }
-  return { filled, skipped, notes: [...notes], rehearsals: { added: rehearsals.added, skipped: rehearsals.skipped, required }, event: await getEvent(u.tenantId, targetEventId, u) };
+  return { filled, seatsAdded, skipped, notes: [...notes], rehearsals: { added: rehearsals.added, skipped: rehearsals.skipped, required }, event: await getEvent(u.tenantId, targetEventId, u) };
 }

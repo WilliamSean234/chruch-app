@@ -11,7 +11,8 @@ export const DELETE = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
   requirePermission(u, "event.write");
   const { id, assignmentId } = await params;
-  const e = await removeSeat(u, id, assignmentId);
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "event.seat.remove", entity: "Event", entityId: id, payload: { assignmentId } });
+  const alsoPair = new URL(req.url).searchParams.get("alsoPair") === "1";
+  const e = await removeSeat(u, id, assignmentId, alsoPair);
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "event.seat.remove", entity: "Event", entityId: id, payload: { assignmentId, alsoPair } });
   return NextResponse.json(e);
 });

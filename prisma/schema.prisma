@@ -338,6 +338,7 @@ model EventTemplate {
   onlineCommunityIds    String[]            @default([]) // kosong = tautan untuk semua orang
   audienceCommunityIds  String[]            @default([]) // acara dari template ini khusus komunitas ini; kosong = acara umum
   onlineReminder        Boolean             @default(true)
+  locked                Boolean             @default(false) // dikunci Superadmin: tidak bisa diubah atau dihapus sampai dibuka
   deletedAt             DateTime?
   room                  Room                @relation(fields: [roomId], references: [id])
   attendanceCommunity   Community?          @relation(fields: [attendanceCommunityId], references: [id])

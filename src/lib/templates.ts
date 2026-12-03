@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { ApiError, badRequest, conflict, notFound } from "./errors";
+import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { addMinutes, DATE_RE, eachDate, matchesPattern, TIME_RE, zonedToUtc } from "./time";
 import { assertRoomUsable, bookRoom, roomConflict, translateOverlap } from "./booking";
 import { nextDocNumber } from "./docNumber";
-import type { AuthUser } from "./rbac";
+import { isSuperadmin, type AuthUser } from "./rbac";
 import { isSundayPair } from "./seatRules";
 import { randomUUID } from "node:crypto";
 import { ensureOnlineRoom } from "./online";
@@ -59,7 +59,7 @@ const toDto = (t: TemplateFull) => {
     else byMinistry.set(s.ministryId, { ministryId: s.ministryId, ministryName: s.ministry.name, teamTypeId: s.ministry.teamTypeId, teamName: s.ministry.teamType.name, count: 1, rehearsalRequired: s.rehearsalRequired });
   }
   return {
-    id: t.id, name: t.name, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, startTime: t.startTime, durationMin: t.durationMin,
+    id: t.id, name: t.name, locked: t.locked, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, startTime: t.startTime, durationMin: t.durationMin,
     room: { id: t.room.id, name: t.room.name },
     isOnline: t.isOnline,
     online: t.isOnline ? { url: safeUrl(t.id, t.onlineUrl), communityIds: t.onlineCommunityIds, reminder: t.onlineReminder } : null,
@@ -120,7 +120,7 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
   const row = await prisma.$transaction(async (tx) => {
     if (old) {
       await tx.eventTemplateSlot.deleteMany({ where: { templateId: old.id } });
-      return tx.eventTemplate.update({ where: { id: old.id }, data: { ...data, deletedAt: null, slots: { create: slots } }, include });
+      return tx.eventTemplate.update({ where: { id: old.id }, data: { ...data, locked: false, deletedAt: null, slots: { create: slots } }, include });
     }
     return tx.eventTemplate.create({ data: { id: templateId, tenantId, ...data, slots: { create: slots } }, include });
   });
@@ -131,6 +131,7 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
 export async function updateTemplate(tenantId: string, id: string, b: TemplateInput) {
   const cur = await prisma.eventTemplate.findFirst({ where: { id, tenantId, deletedAt: null } });
   if (!cur) throw notFound("Template");
+  assertUnlocked(cur);
   await checkRefs(tenantId, b);
   const slots = await resolveSlots(tenantId, b);
   const dup = await prisma.eventTemplate.findFirst({ where: { tenantId, name: b.name, id: { not: id } } });
@@ -158,7 +159,22 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
 export async function deleteTemplate(tenantId: string, id: string) {
   const cur = await prisma.eventTemplate.findFirst({ where: { id, tenantId, deletedAt: null } });
   if (!cur) throw notFound("Template");
+  assertUnlocked(cur);
   await prisma.eventTemplate.update({ where: { id }, data: { deletedAt: new Date() } });
+}
+
+/** Template yang dikunci Superadmin tidak boleh diubah atau dihapus, oleh siapa pun (Superadmin pun harus membuka kuncinya dulu). */
+function assertUnlocked(t: { name: string; locked: boolean }) {
+  if (t.locked) throw conflict(`Template "${t.name}" dikunci Superadmin, jadi tidak bisa diubah atau dihapus. Salin menjadi template baru bila perlu versi lain.`);
+}
+
+/** Kunci atau buka kunci template. Hanya Superadmin. */
+export async function setTemplateLock(u: AuthUser, id: string, locked: boolean) {
+  if (!isSuperadmin(u)) throw forbidden("Hanya Superadmin yang boleh mengunci atau membuka kunci template.");
+  const cur = await prisma.eventTemplate.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null } });
+  if (!cur) throw notFound("Template");
+  const row = await prisma.eventTemplate.update({ where: { id }, data: { locked }, include });
+  return toDto(row);
 }
 
 export const generateBody = z

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { badRequest, conflict, forbidden, notFound } from "./errors";
+import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { addMinutes, DATE_RE, localParts, TIME_RE, zonedToUtc } from "./time";
 import { assertRoomFree, assertRoomUsable, bookRoom, promoteOrphanOverrides, releaseBookings, translateOverlap } from "./booking";
 import { isSundayPair } from "./seatRules";
@@ -57,8 +57,9 @@ export const eventUpdateBody = z.object({
 
 export const bandModeBody = z.object({ bandMode: z.enum(["BAND", "NO_BAND"]), alsoPair: z.boolean().optional() });
 
-export const seatBody = seatSpec;
-export const teamBody = z.object({ teamTypeId: z.string().uuid() });
+/** `alsoPair`: tambahkan juga di Ibadah Minggu pasangan (hari yang sama). */
+export const seatBody = seatSpec.extend({ alsoPair: z.boolean().optional() });
+export const teamBody = z.object({ teamTypeId: z.string().uuid(), alsoPair: z.boolean().optional() });
 
 const include = {
   room: true,
@@ -98,7 +99,7 @@ export async function findPairEvent(tenantId: string, e: { id: string; templateI
   const day = localParts(e.startsAt).date;
   const same = await prisma.event.findMany({
     where: { tenantId, deletedAt: null, kind: "IBADAH", status: { not: "CANCELLED" }, id: { not: e.id }, templateId: { not: null }, startsAt: { gte: zonedToUtc(day, "00:00"), lte: zonedToUtc(day, "23:59") } },
-    include: { template: { select: { name: true } }, assignments: { select: { id: true, ministryId: true, slotNo: true, personId: true } }, rehearsals: { where: { deletedAt: null }, select: { id: true } } },
+    include: { template: { select: { name: true } }, assignments: { select: { id: true, teamTypeId: true, ministryId: true, slotNo: true, personId: true } }, rehearsals: { where: { deletedAt: null }, select: { id: true } } },
     orderBy: { startsAt: "asc" },
   });
   return same.find((x) => x.template && isSundayPair(mine.name, x.template.name)) ?? null;
@@ -357,49 +358,92 @@ export async function setBandMode(u: AuthUser, id: string, mode: "BAND" | "NO_BA
   return { event: await getEvent(u.tenantId, id), removed, restored, released };
 }
 
-export async function addTeam(u: AuthUser, eventId: string, teamTypeId: string) {
-  await loadEditable(u.tenantId, eventId);
+/** Ibadah Minggu pasangan yang masih bisa diubah (belum dibatalkan, belum lewat masa kunci); null bila tidak ada. */
+async function editablePair(tenantId: string, e: { id: string; templateId: string | null; startsAt: Date }) {
+  const pair = await findPairEvent(tenantId, e);
+  return pair && isEditable(pair.status) && !isLockedByAge(pair.startsAt) ? pair : null;
+}
+
+/** Jalankan perubahan yang sama di acara pasangan; penolakan aturan dilaporkan sebagai catatan, tidak menggagalkan perubahan utama. */
+async function onPair(pair: { title: string }, what: string, fn: () => Promise<unknown>): Promise<string[]> {
+  try { await fn(); return [`${what} juga diubah di ${pair.title}.`]; }
+  catch (err) { if (err instanceof ApiError) return [`Tidak ikut diubah di ${pair.title} (${what}): ${err.message}`]; throw err; }
+}
+
+/** `alsoPair`: tim yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
+export async function addTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
+  const ev = await loadEditable(u.tenantId, eventId);
   if (!(await prisma.teamType.count({ where: { id: teamTypeId, tenantId: u.tenantId, deletedAt: null } }))) throw notFound("Tim");
   if (await prisma.eventTeam.count({ where: { eventId, teamTypeId } })) throw conflict("Tim ini sudah ada di acara.");
   await prisma.eventTeam.create({ data: { eventId, teamTypeId } });
-  return getEvent(u.tenantId, eventId);
+  const warnings: string[] = [];
+  if (alsoPair) {
+    const pair = await editablePair(u.tenantId, ev);
+    if (pair && !(await prisma.eventTeam.count({ where: { eventId: pair.id, teamTypeId } }))) {
+      warnings.push(...(await onPair(pair, "Tim ditambahkan", () => prisma.eventTeam.create({ data: { eventId: pair.id, teamTypeId } }))));
+    }
+  }
+  return { ...(await getEvent(u.tenantId, eventId)), warnings };
 }
 
 /** Hapus tim dari acara beserta semua kursinya; pemakaian orang di kursi itu dilepas. */
-export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: string) {
-  await loadEditable(u.tenantId, eventId);
-  const seats = await prisma.eventAssignment.findMany({ where: { eventId, teamTypeId }, select: { id: true, personId: true } });
+export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
+  const ev = await loadEditable(u.tenantId, eventId);
+  const seats = await prisma.eventAssignment.findMany({ where: { eventId, teamTypeId }, select: { id: true, ministryId: true, slotNo: true, personId: true } });
   await prisma.$transaction(async (tx) => {
     if (seats.length) await releaseBookings(tx, { assignmentId: { in: seats.map((s) => s.id) } });
     await tx.eventAssignment.deleteMany({ where: { eventId, teamTypeId } });
     await tx.eventTeam.deleteMany({ where: { eventId, teamTypeId } });
     for (const pid of new Set(seats.map((s) => s.personId).filter((x): x is string => !!x))) await promoteOrphanOverrides(tx, u.tenantId, pid, eventId);
   });
-  return getEvent(u.tenantId, eventId);
+  const warnings: string[] = [];
+  if (alsoPair) {
+    const pair = await editablePair(u.tenantId, ev);
+    if (pair) {
+      // hanya dihapus bila isi tim di sana sama persis dengan yang baru dihapus di sini (posisi dan orangnya)
+      const key = (a: { ministryId: string; slotNo: number; personId: string | null }) => `${a.ministryId}:${a.slotNo}:${a.personId ?? ""}`;
+      const mine = seats.map(key).sort().join("|");
+      const theirs = pair.assignments.filter((a) => a.teamTypeId === teamTypeId).map(key).sort().join("|");
+      if (mine === theirs) warnings.push(...(await onPair(pair, "Tim dihapus", () => removeTeam(u, pair.id, teamTypeId))));
+      else warnings.push(`Tim tidak dihapus di ${pair.title} karena posisi atau orangnya sudah berbeda dari di sini.`);
+    }
+  }
+  return { ...(await getEvent(u.tenantId, eventId)), warnings };
 }
 
-/** Tambah kursi (mis. Gitar 2). Tim induknya otomatis ikut ditambahkan ke acara. */
-export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof seatSpec>) {
-  const ev = await loadEditable(u.tenantId, eventId);
-  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null } });
-  if (!m) throw notFound("Posisi pelayanan");
+/** Buat kursi baru (nomor kursi lanjut dari yang terakhir) di satu acara. Tim induknya otomatis ikut ditambahkan. */
+async function createSeats(tenantId: string, ev: { id: string; isOnline: boolean; bandMode: string }, m: { id: string; name: string; teamTypeId: string; bandOnly: boolean; rehearsalRequiredDefault: boolean }, count: number, rehearsalRequired?: boolean) {
   if (m.bandOnly && ev.bandMode === "NO_BAND") throw conflict(`Ibadah ini No Band, jadi posisi ${m.name} tidak dipakai. Ubah ke Band dulu bila perlu.`);
   await prisma.$transaction(async (tx) => {
-    const last = await tx.eventAssignment.aggregate({ where: { eventId, ministryId: m.id }, _max: { slotNo: true } });
-    const order = await tx.eventAssignment.aggregate({ where: { eventId }, _max: { sortOrder: true } });
+    const last = await tx.eventAssignment.aggregate({ where: { eventId: ev.id, ministryId: m.id }, _max: { slotNo: true } });
+    const order = await tx.eventAssignment.aggregate({ where: { eventId: ev.id }, _max: { sortOrder: true } });
     const start = (last._max.slotNo ?? 0) + 1;
     const o = (order._max.sortOrder ?? -1) + 1;
-    if (!(await tx.eventTeam.count({ where: { eventId, teamTypeId: m.teamTypeId } }))) await tx.eventTeam.create({ data: { eventId, teamTypeId: m.teamTypeId } });
+    if (!(await tx.eventTeam.count({ where: { eventId: ev.id, teamTypeId: m.teamTypeId } }))) await tx.eventTeam.create({ data: { eventId: ev.id, teamTypeId: m.teamTypeId } });
     await tx.eventAssignment.createMany({
-      data: Array.from({ length: b.count }, (_, i) => ({
-        tenantId: u.tenantId, eventId, teamTypeId: m.teamTypeId, ministryId: m.id, slotNo: start + i, sortOrder: o + i, rehearsalRequired: ev.isOnline ? false : b.rehearsalRequired ?? m.rehearsalRequiredDefault,
+      data: Array.from({ length: count }, (_, i) => ({
+        tenantId, eventId: ev.id, teamTypeId: m.teamTypeId, ministryId: m.id, slotNo: start + i, sortOrder: o + i, rehearsalRequired: ev.isOnline ? false : rehearsalRequired ?? m.rehearsalRequiredDefault,
       })),
     });
   });
-  return getEvent(u.tenantId, eventId);
 }
 
-export async function removeSeat(u: AuthUser, eventId: string, assignmentId: string) {
+/** Tambah kursi (mis. Gitar 2). Tim induknya otomatis ikut ditambahkan ke acara. `alsoPair`: posisi yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
+export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof seatBody>) {
+  const ev = await loadEditable(u.tenantId, eventId);
+  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null } });
+  if (!m) throw notFound("Posisi pelayanan");
+  await createSeats(u.tenantId, ev, m, b.count, b.rehearsalRequired);
+  const warnings: string[] = [];
+  if (b.alsoPair) {
+    const pair = await editablePair(u.tenantId, ev);
+    if (pair) warnings.push(...(await onPair(pair, `Posisi ${m.name} ditambahkan`, () => createSeats(u.tenantId, pair, m, b.count, b.rehearsalRequired))));
+  }
+  return { ...(await getEvent(u.tenantId, eventId)), warnings };
+}
+
+/** `alsoPair`: kursi yang sama (posisi dan nomor) di Ibadah Minggu pasangan ikut dihapus, hanya bila isinya sama dengan kursi ini. */
+export async function removeSeat(u: AuthUser, eventId: string, assignmentId: string, alsoPair = false) {
   const ev = await loadEditable(u.tenantId, eventId);
   const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId } });
   if (!seat) throw notFound("Kursi");
@@ -410,7 +454,16 @@ export async function removeSeat(u: AuthUser, eventId: string, assignmentId: str
   });
   const gone = seat.personId;
   if (gone && ev.status === "PUBLISHED" && ev.endsAt.getTime() > Date.now()) afterResponse(() => notifySeatChange(u.tenantId, eventId, { removed: { personId: gone, ministryId: seat.ministryId } }));
-  return getEvent(u.tenantId, eventId);
+  const warnings: string[] = [];
+  if (alsoPair) {
+    const pair = await editablePair(u.tenantId, ev);
+    const twin = pair?.assignments.find((a) => a.ministryId === seat.ministryId && a.slotNo === seat.slotNo);
+    if (pair && twin) {
+      if (twin.personId === seat.personId) warnings.push(...(await onPair(pair, "Posisi dihapus", () => removeSeat(u, pair.id, twin.id))));
+      else warnings.push(`Posisi tidak dihapus di ${pair.title} karena orangnya sudah berbeda dari di sini.`);
+    }
+  }
+  return { ...(await getEvent(u.tenantId, eventId)), warnings };
 }
 
 export { assertTransition };

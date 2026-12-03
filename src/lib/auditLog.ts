@@ -48,7 +48,7 @@ const LABELS: Record<string, string> = {
   "person.create": "Menambah orang", "person.update": "Mengubah data orang", "person.delete": "Menghapus orang",
   "rehearsal.create": "Membuat sesi latihan", "rehearsal.update": "Mengubah sesi latihan", "rehearsal.delete": "Menghapus sesi latihan", "rehearsal.required": "Mengatur latihan wajib", "rehearsal.required.bulk": "Mengatur latihan wajib sekaligus",
   "team.create": "Membuat tim", "team.update": "Mengubah tim", "team.delete": "Menghapus tim",
-  "template.create": "Membuat template", "template.update": "Mengubah template", "template.delete": "Menghapus template", "template.generate": "Membuat jadwal dari template",
+  "template.create": "Membuat template", "template.update": "Mengubah template", "template.delete": "Menghapus template", "template.lock": "Mengunci template", "template.unlock": "Membuka kunci template", "template.generate": "Membuat jadwal dari template",
   "registration.submit": "Permintaan daftar akun masuk", "registration.approve": "Menyetujui permintaan daftar", "registration.reject": "Menolak permintaan daftar",
   "user.create": "Membuat akun", "user.update": "Mengubah akun", "user.role.transfer": "Memindahkan role antar akun", "user.role.limit": "Mengubah jumlah kursi role", "user.deactivate": "Menonaktifkan akun", "user.password.change": "Mengganti kata sandi",
   "user.2fa.enable": "Mengaktifkan verifikasi 2 langkah", "user.2fa.disable": "Mematikan verifikasi 2 langkah", "user.2fa.recovery": "Membuat kode cadangan 2 langkah baru", "user.2fa.reset": "Mereset verifikasi 2 langkah akun",

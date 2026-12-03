@@ -16,7 +16,7 @@ type TeamMin = { id: string; name: string; rehearsalRequiredDefault: boolean };
 type Team = { id: string; name: string; ministries: TeamMin[] };
 type Slot = { ministryId: string; ministryName: string; teamTypeId: string; teamName: string; count: number; rehearsalRequired: boolean };
 type Tpl = {
-  id: string; name: string; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; startTime: string; durationMin: number;
+  id: string; name: string; locked?: boolean; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; startTime: string; durationMin: number;
   room: Opt; isOnline?: boolean; online?: { url: string | null; communityIds: string[]; reminder: boolean } | null; audienceCommunityIds?: string[]; attendanceModeDefault: "COUNT" | "NAMES"; attendanceCommunity: Opt | null; slots: Slot[];
 };
 type Room = Opt & { isActive: boolean; floor?: number | null };
@@ -59,13 +59,14 @@ const SectionTitle = ({ children, right }: { children: React.ReactNode; right?: 
   </div>
 );
 
-export default function TemplateManager() {
+export default function TemplateManager({ canLock = false }: { canLock?: boolean }) {
   const [items, setItems] = useState<Tpl[] | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [comms, setComms] = useState<Opt[]>([]);
   const [error, setError] = useState("");
   const [sel, setSel] = useState<string | null>(null); // id template, atau "NEW"
+  const [seed, setSeed] = useState<Tpl | null>(null); // template yang disalin untuk template baru
   const [ver, setVer] = useState(0);
   const dirty = useRef(false);
 
@@ -80,10 +81,10 @@ export default function TemplateManager() {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (items && sel === null) setSel(items[0]?.id ?? "NEW"); }, [items, sel]);
 
-  async function pick(id: string) {
-    if (id === sel) return;
+  async function pick(id: string, copyOf: Tpl | null = null) {
+    if (id === sel && !copyOf) return;
     if (dirty.current && !(await askConfirm("Perubahan pada template ini belum disimpan dan akan hilang bila Anda pindah.", { title: "Tinggalkan template ini?", confirmLabel: "Tinggalkan", danger: true }))) return;
-    dirty.current = false; setSel(id); setVer((v) => v + 1);
+    dirty.current = false; setSeed(copyOf); setSel(id); setVer((v) => v + 1);
   }
   const current = items?.find((t) => t.id === sel) ?? null;
 
@@ -91,7 +92,7 @@ export default function TemplateManager() {
     <div className="flex flex-col gap-[22px]">
       <div className="flex items-center gap-3 rounded-[14px] border border-[#EBDDB8] bg-[#FFFDF7] px-4 py-3 text-[13.5px] font-semibold text-[#6F4304]">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
-        Template dan waktu default bisa diubah oleh Superadmin dan Penjadwal. Mengubah template tidak mengubah acara yang sudah dibuat.
+        Template dan waktu default bisa diubah oleh Superadmin dan Penjadwal. Mengubah template tidak mengubah acara yang sudah dibuat. Template yang dikunci Superadmin tidak bisa diubah atau dihapus; salin dulu bila perlu versi lain.
       </div>
       {error && <p className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]" role="alert">{error}</p>}
       {!items && !error && <p className="text-sm text-[var(--ink-2)]">Memuat…</p>}
@@ -107,7 +108,7 @@ export default function TemplateManager() {
                   style={{ border: `1.5px solid ${on ? p.border : "#E2E4EE"}`, boxShadow: on ? "0 4px 14px rgba(48,55,168,0.12)" : "none" }}>
                   <span className="flex h-[58px] w-12 flex-none items-center justify-center text-[13px] font-extrabold" style={{ borderRadius: "24px 24px 8px 8px", background: p.bg, color: p.fg }} aria-hidden="true">{dot(t.startTime)}</span>
                   <span className="flex min-w-0 flex-col gap-[3px]">
-                    <span className="truncate text-[15.5px] font-extrabold">{t.name}</span>
+                    <span className="flex items-center gap-1.5 truncate text-[15.5px] font-extrabold">{t.name}{t.locked && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-label="Dikunci" className="flex-none text-[#6F4304]"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>}</span>
                     <span className="text-[13px] font-medium text-[#565B76]">{subText({ ...t, room: t.room.name })}</span>
                   </span>
                 </button>
@@ -126,7 +127,7 @@ export default function TemplateManager() {
 
           {/* Editor */}
           {sel && (
-            <Editor key={`${sel}:${ver}`} tpl={current} pal={PAL[Math.max(0, items.findIndex((t) => t.id === sel)) % PAL.length]} teams={teams} rooms={rooms} comms={comms}
+            <Editor key={`${sel}:${ver}`} tpl={current} seed={sel === "NEW" ? seed : null} canLock={canLock} onCopy={(t) => pick("NEW", t)} onLockChanged={load} pal={PAL[Math.max(0, items.findIndex((t) => t.id === sel)) % PAL.length]} teams={teams} rooms={rooms} comms={comms}
               onDirty={(d) => { dirty.current = d; }}
               onSaved={async (id) => { dirty.current = false; await load(); setSel(id); setVer((v) => v + 1); }}
               onDeleted={async () => { dirty.current = false; await load(); setSel(null); setVer((v) => v + 1); }}
@@ -138,23 +139,25 @@ export default function TemplateManager() {
   );
 }
 
-function Editor({ tpl, pal, teams, rooms, comms, onDirty, onSaved, onDeleted, onReset }: {
-  tpl: Tpl | null; pal: (typeof PAL)[number]; teams: Team[]; rooms: Room[]; comms: Opt[];
+function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, comms, onDirty, onSaved, onDeleted, onReset }: {
+  tpl: Tpl | null; seed: Tpl | null; canLock: boolean; onCopy: (t: Tpl) => void; onLockChanged: () => Promise<void>; pal: (typeof PAL)[number]; teams: Team[]; rooms: Room[]; comms: Opt[];
   onDirty: (d: boolean) => void; onSaved: (id: string) => Promise<void>; onDeleted: () => Promise<void>; onReset: () => void;
 }) {
   const isNew = !tpl;
-  const [name, setName] = useState(tpl?.name ?? "");
-  const [pat, setPat] = useState(tpl ? patKey(tpl) : "W:0");
-  const [start, setStart] = useState(tpl?.startTime ?? "07:00");
-  const [hours, setHours] = useState(String((tpl?.durationMin ?? 120) / 60));
-  const [roomId, setRoomId] = useState(tpl?.isOnline ? rooms.find((r) => r.isActive)?.id ?? "" : tpl?.room.id ?? rooms.find((r) => r.isActive)?.id ?? "");
+  const locked = !!tpl?.locked;
+  const src = tpl ?? seed; // isian awal: template ini, atau template yang sedang disalin
+  const [name, setName] = useState(seed ? `${seed.name} (salinan)` : tpl?.name ?? "");
+  const [pat, setPat] = useState(src ? patKey(src) : "W:0");
+  const [start, setStart] = useState(src?.startTime ?? "07:00");
+  const [hours, setHours] = useState(String((src?.durationMin ?? 120) / 60));
+  const [roomId, setRoomId] = useState(src?.isOnline ? rooms.find((r) => r.isActive)?.id ?? "" : src?.room.id ?? rooms.find((r) => r.isActive)?.id ?? "");
   // template online: tanpa ruangan; pembicara dan tema diisi per acara karena berganti-ganti
-  const [onl, setOnl] = useState<OnlineValue>(tpl?.isOnline
-    ? { ...emptyOnline, online: true, url: tpl.online?.url ?? "", audience: tpl.online?.communityIds.length ? "COMMUNITIES" : "ALL", communityIds: tpl.online?.communityIds ?? [], reminder: tpl.online?.reminder ?? true }
+  const [onl, setOnl] = useState<OnlineValue>(src?.isOnline
+    ? { ...emptyOnline, online: true, url: src.online?.url ?? "", audience: src.online?.communityIds.length ? "COMMUNITIES" : "ALL", communityIds: src.online?.communityIds ?? [], reminder: src.online?.reminder ?? true }
     : emptyOnline);
-  const [aud, setAud] = useState<AudienceValue>(audienceFromIds(tpl?.audienceCommunityIds));
-  const [att, setAtt] = useState(tpl ? (tpl.attendanceModeDefault === "NAMES" ? `NAMES:${tpl.attendanceCommunity?.id ?? ""}` : "COUNT") : "COUNT");
-  const [slots, setSlots] = useState<SlotState>(Object.fromEntries((tpl?.slots ?? []).map((s) => [s.ministryId, { count: s.count, rehearsal: s.rehearsalRequired }])));
+  const [aud, setAud] = useState<AudienceValue>(audienceFromIds(src?.audienceCommunityIds));
+  const [att, setAtt] = useState(src ? (src.attendanceModeDefault === "NAMES" ? `NAMES:${src.attendanceCommunity?.id ?? ""}` : "COUNT") : "COUNT");
+  const [slots, setSlots] = useState<SlotState>(Object.fromEntries((src?.slots ?? []).map((s) => [s.ministryId, { count: s.count, rehearsal: s.rehearsalRequired }])));
   const [extra, setExtra] = useState<string[]>([]); // tim yang baru ditambahkan dan belum punya posisi
   const [addingTeam, setAddingTeam] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -211,11 +214,37 @@ function Editor({ tpl, pal, teams, rooms, comms, onDirty, onSaved, onDeleted, on
     if (r.ok) await onDeleted(); else setError(errMsg(r.data));
   }
 
+  async function toggleLock() {
+    if (!tpl) return;
+    const next = !locked;
+    const q = next
+      ? `Kunci template "${tpl.name}"? Setelah dikunci, template tidak bisa diubah atau dihapus oleh siapa pun sampai Superadmin membuka kuncinya. Membuat jadwal darinya tetap bisa.`
+      : `Buka kunci template "${tpl.name}"? Penjadwal dan Superadmin akan bisa mengubah atau menghapusnya lagi.`;
+    if (!(await askConfirm(q, { title: next ? "Kunci template" : "Buka kunci template", confirmLabel: next ? "Kunci" : "Buka kunci", danger: !next }))) return;
+    setBusy(true);
+    const r = await callApi("PUT", `/api/v1/templates/${tpl.id}/lock`, { locked: next });
+    setBusy(false);
+    if (!r.ok) return setError(errMsg(r.data));
+    await onLockChanged();
+    onReset();
+  }
+
   return (
     <section className="flex min-w-0 flex-[999_1_520px] flex-col gap-5">
+      {tpl && (
+        <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-5 py-3.5 ${locked ? "border-[#EBDDB8] bg-[#FFFDF7]" : "border-[#E2E4EE] bg-white"}`}>
+          <span className="min-w-0 flex-1 text-sm font-semibold text-[#3A3F58]">
+            {locked ? "Template ini dikunci Superadmin: tidak bisa diubah atau dihapus. Untuk versi lain, salin menjadi template baru." : "Ingin versi lain dari template ini? Salin menjadi template baru, template aslinya tidak berubah."}
+          </span>
+          <button type="button" disabled={busy} onClick={() => onCopy(tpl)} className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50">Salin jadi template baru</button>
+          {canLock && <button type="button" disabled={busy} onClick={toggleLock} className="h-10 rounded-xl border border-[#EBDDB8] bg-[#FFFDF7] px-4 text-sm font-bold text-[#6F4304] hover:bg-[#FFF5DC] disabled:opacity-50">{locked ? "Buka kunci" : "Kunci template"}</button>}
+        </div>
+      )}
+      {seed && isNew && <p className="rounded-xl border border-[#D0D3E8] bg-[#FAFAFF] px-4 py-3 text-sm font-semibold text-[#3A3F58]">Salinan dari "{seed.name}". Ganti nama, atur seperlunya, lalu simpan sebagai template baru.</p>}
+      <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
       {/* Default waktu & ruangan */}
       <div className={card}>
-        <SectionTitle right={tpl && <button type="button" disabled={busy} onClick={remove} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus template</button>}>Default waktu &amp; ruangan</SectionTitle>
+        <SectionTitle right={tpl && !locked && <button type="button" disabled={busy} onClick={remove} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus template</button>}>Default waktu &amp; ruangan</SectionTitle>
         <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
           <label className="flex flex-col gap-1.5 text-[12.5px] font-bold text-[#565B76]">Nama acara
             <input className={fld} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="mis. Ibadah Minggu I" autoFocus={isNew} />
@@ -279,6 +308,8 @@ function Editor({ tpl, pal, teams, rooms, comms, onDirty, onSaved, onDeleted, on
         )}
         <p className="text-xs font-medium text-[#565B76]">Klik sebuah posisi untuk menandai wajib latihan. Arahkan kursor lalu klik ✕ untuk menghapusnya. Posisi yang sama bisa ditambah lagi untuk kursi kedua dan seterusnya.</p>
       </div>
+
+      </fieldset>
 
       {/* Buat jadwal dari template */}
       <GenerateBox tpl={tpl} pal={pal} dirty={isDirty} />

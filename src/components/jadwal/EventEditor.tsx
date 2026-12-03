@@ -160,6 +160,10 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       const what = personId === null ? `Kosongkan ${s.label} juga di ${d.pair.title}?` : `Isi ${s.label} yang sama juga di ${d.pair.title}?`;
       setPicker(null);
       mirror = await askPair(what);
+    } else if (d?.pair && !twin && personId) {
+      // posisi ini belum ada di ibadah pasangan: tawarkan menambahkannya sekalian mengisi orangnya
+      setPicker(null);
+      mirror = await askPair(`Posisi ${s.label} belum ada di ${d.pair.title}. Tambahkan posisinya dan isi orang yang sama juga di sana?`);
     }
     const ok = await assign(s.id, personId, undefined, mirror);
     if (ok) showToast(personId === null ? `${s.label} dikosongkan` : `${s.label} diperbarui`);
@@ -187,7 +191,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   async function copyFromPair() {
     if (!d?.pair) return;
     const from = d.pair;
-    if (!(await askConfirm(`Isi kursi yang masih kosong di acara ini dengan personel dari ${from.title}, dan tambahkan sesi latihan yang belum ada (jam dan ruangan sama)? Kursi yang sudah terisi tidak diubah, dan tiap kursi tetap bisa diubah satu per satu.`))) return;
+    if (!(await askConfirm(`Samakan dengan ${from.title}? Posisi yang belum ada di sini ditambahkan, kursi yang masih kosong diisi dengan personelnya, dan sesi latihan yang belum ada ditambahkan (jam dan ruangan sama). Kursi yang sudah terisi tidak diubah, dan tiap kursi tetap bisa diubah satu per satu.`))) return;
     setBusy(true);
     const r = await callApi("POST", `/api/v1/events/${eventId}/copy-personnel`, { sourceEventId: from.id });
     setBusy(false);
@@ -197,18 +201,26 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const reh = r.data.rehearsals as { added: number; skipped: string[]; required: number };
     const lines = [...skipped.map((x) => `${x.label} (${x.person}): ${x.reason}`), ...notes, ...reh.skipped];
     const parts = [
+      r.data.seatsAdded > 0 ? `${r.data.seatsAdded} posisi ditambahkan` : "",
       r.data.filled > 0 ? `${r.data.filled} kursi terisi` : "",
       reh.added > 0 ? `${reh.added} sesi latihan ditambahkan` : "",
     ].filter(Boolean);
     setBanner({
       kind: "info",
-      title: parts.length === 0 && skipped.length === 0 && reh.skipped.length === 0 ? "Tidak ada yang perlu disalin" : `${parts.join(", ") || "Tidak ada yang disalin"} dari ${from.title}${skipped.length + reh.skipped.length ? `, ${skipped.length + reh.skipped.length} dilewati` : ""}`,
+      title: parts.length === 0 && skipped.length === 0 && reh.skipped.length === 0 ? "Sudah sama, tidak ada yang perlu disalin" : `${parts.join(", ") || "Tidak ada yang disalin"} dari ${from.title}${skipped.length + reh.skipped.length ? `, ${skipped.length + reh.skipped.length} dilewati` : ""}`,
       message: lines.length ? lines.join(" ") : "Selesai. Kursi yang sudah terisi tidak diubah.",
     });
     await load();
   }
 
-  const removeSeat = async (seatId: string, label: string) => { if (await askConfirm(`Hapus posisi ${label} dari acara ini?`)) void run(() => callApi("DELETE", `/api/v1/events/${eventId}/seats/${seatId}`)); };
+  const removeSeat = async (seatId: string, label: string) => {
+    if (!(await askConfirm(`Hapus posisi ${label} dari acara ini?`))) return;
+    // kursi yang sama di ibadah pasangan dan isinya sama: tanyakan apakah ikut dihapus
+    const s = d?.seats.find((x) => x.id === seatId);
+    const twin = s ? d?.pair?.seats.find((x) => x.ministryId === s.ministryId && x.slotNo === s.slotNo) : undefined;
+    const alsoPair = !!d?.pair && !!twin && twin.personId === (s?.person?.id ?? null) && (await askPair(`Hapus posisi ${label} juga di ${d.pair.title}?`));
+    void run(() => callApi("DELETE", `/api/v1/events/${eventId}/seats/${seatId}${alsoPair ? "?alsoPair=1" : ""}`));
+  };
   const setBand = async (bandMode: "BAND" | "NO_BAND") => {
     setBandAsk(false);
     const label = bandMode === "NO_BAND" ? "No Band" : "Band";
@@ -221,7 +233,11 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       setBanner({ kind: "info", title: bandMode === "NO_BAND" ? "Diubah ke No Band" : "Diubah ke Band", message: r?.pairNote ? `${own} ${r.pairNote}` : own });
     });
   };
-  const addSeat = (ministryId: string, count: number) => run(() => callApi("POST", `/api/v1/events/${eventId}/seats`, { ministryId, count }), () => setAddSeatTeam(null));
+  const addSeat = async (ministryId: string, count: number) => {
+    const name = teams.flatMap((t) => t.ministries).find((m) => m.id === ministryId)?.name ?? "ini";
+    const alsoPair = !!d?.pair && (await askPair(`Tambahkan posisi ${name}${count > 1 ? ` (${count} kursi)` : ""} juga di ${d.pair.title}?`));
+    return run(() => callApi("POST", `/api/v1/events/${eventId}/seats`, { ministryId, count, alsoPair }), () => setAddSeatTeam(null));
+  };
   const addNewSeat = async (teamTypeId: string, name: string, required: boolean, count: number) => {
     const known = teams.find((t) => t.id === teamTypeId)?.ministries.find((m) => m.name.toLowerCase() === name.trim().toLowerCase());
     let ministryId = known?.id;
@@ -239,9 +255,14 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const addTeam = async (teamTypeId: string) => {
     const name = teams.find((t) => t.id === teamTypeId)?.name ?? "tim";
     if (!(await askConfirm(`Tambahkan tim ${name} ke acara ini? Posisi bawaan tim ikut ditambahkan.`, { confirmLabel: "Tambahkan" }))) return;
-    if (await run(() => callApi("POST", `/api/v1/events/${eventId}/teams`, { teamTypeId }))) { showToast(`Tim ${name} ditambahkan`); setTab(`team:${teamTypeId}`); }
+    const alsoPair = !!d?.pair && (await askPair(`Tambahkan tim ${name} juga di ${d.pair.title}?`));
+    if (await run(() => callApi("POST", `/api/v1/events/${eventId}/teams`, { teamTypeId, alsoPair }))) { showToast(`Tim ${name} ditambahkan`); setTab(`team:${teamTypeId}`); }
   };
-  const removeTeam = async (teamTypeId: string, name: string) => { if (await askConfirm(`Hapus tim ${name} beserta semua posisinya dari acara ini?`)) void run(() => callApi("DELETE", `/api/v1/events/${eventId}/teams/${teamTypeId}`)); };
+  const removeTeam = async (teamTypeId: string, name: string) => {
+    if (!(await askConfirm(`Hapus tim ${name} beserta semua posisinya dari acara ini?`))) return;
+    const alsoPair = !!d?.pair && (await askPair(`Hapus tim ${name} juga di ${d.pair.title}? Ikut dihapus hanya bila posisi dan orangnya di sana sama dengan di sini.`));
+    void run(() => callApi("DELETE", `/api/v1/events/${eventId}/teams/${teamTypeId}${alsoPair ? "?alsoPair=1" : ""}`));
+  };
 
   // ───────── latihan
   const openRehearsal = (s?: Reh["sessions"][number]) =>
@@ -258,6 +279,18 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const delRehearsal = async (id: string) => { if (await askConfirm("Hapus sesi latihan ini?")) void run(() => callApi("DELETE", `/api/v1/events/${eventId}/rehearsals/${id}`)); };
 
   const sections = useMemo(() => (d ? d.teams.map((t) => ({ ...t, seats: d.seats.filter((s) => s.teamTypeId === t.teamTypeId) })) : []), [d]);
+  /** Selisih susunan dengan ibadah pasangan: posisi yang hanya ada di salah satunya, dan kursi yang orangnya berbeda. Pengingat supaya tidak terlewat. */
+  const pairDiff = useMemo(() => {
+    if (!d?.pair) return null;
+    const names = new Map(teams.flatMap((t) => t.ministries.map((m) => [m.id, m.name] as const)));
+    const key = (x: { ministryId: string; slotNo: number }) => `${x.ministryId}:${x.slotNo}`;
+    const mine = new Set(d.seats.map(key));
+    const theirs = new Map(d.pair.seats.map((x) => [key(x), x] as const));
+    const onlyHere = d.seats.filter((x) => !theirs.has(key(x))).map((x) => x.label);
+    const onlyThere = d.pair.seats.filter((x) => !mine.has(key(x))).map((x) => `${names.get(x.ministryId) ?? "Posisi lain"}${x.slotNo > 1 ? ` ${x.slotNo}` : ""}`);
+    const people = d.seats.filter((x) => { const t = theirs.get(key(x)); return !!t && !!x.person && !!t.personId && t.personId !== x.person.id; }).length;
+    return onlyHere.length || onlyThere.length || people ? { onlyHere, onlyThere, people } : null;
+  }, [d, teams]);
   const filled = d ? d.seats.filter((s) => s.person).length : 0;
   const total = d ? d.seats.length : 0;
   const wajib = reh ? reh.participants.filter((p) => p.rehearsalRequired).length : 0;
@@ -466,9 +499,18 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             <div className={`flex flex-wrap items-center gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] px-5 py-3.5 ${hid("info")}`}>
               <span className="min-w-0 flex-1 text-sm font-semibold text-[#3A3F58]">
                 Hari ini juga ada <Link href={`/jadwal/${d.pair.id}`} className="font-extrabold text-[var(--primary-ink)] underline">{d.pair.title}</Link>
-                {d.pair.filled > 0 ? ` (${d.pair.filled} kursi terisi).` : " (belum ada personel)."} Saat mengubah kursi, tema, atau mode band di sini, Anda akan ditanya apakah perubahannya juga berlaku di sana.
+                {d.pair.filled > 0 ? ` (${d.pair.filled} kursi terisi).` : " (belum ada personel)."} Saat mengubah posisi, tim, kursi, tema, atau mode band di sini, Anda akan ditanya apakah perubahannya juga berlaku di sana.
+                {pairDiff && (
+                  <span className="mt-1.5 block rounded-lg bg-[#FBEFD6] px-3 py-2 text-[13px] font-semibold text-[#6F4304]">
+                    Susunan berbeda dengan {d.pair.title}:
+                    {pairDiff.onlyHere.length > 0 && <> hanya ada di sini: {pairDiff.onlyHere.join(", ")}.</>}
+                    {pairDiff.onlyThere.length > 0 && <> hanya ada di sana: {pairDiff.onlyThere.join(", ")}.</>}
+                    {pairDiff.people > 0 && <> {pairDiff.people} kursi orangnya berbeda.</>}
+                    {pairDiff.onlyHere.length > 0 && " Buka ibadah satunya lalu pilih \"Isi dari\" untuk menyamakan."}
+                  </span>
+                )}
               </span>
-              {(d.pair.filled > 0 || d.pair.sessions > 0) && (
+              {(d.pair.filled > 0 || d.pair.sessions > 0 || (pairDiff?.onlyThere.length ?? 0) > 0) && (
                 <button type="button" className={`${btnGhost} whitespace-nowrap`} disabled={busy} onClick={copyFromPair}>
                   <span className="max-md:hidden">Isi dari {d.pair.title}</span>
                   <span className="md:hidden">Isi dari {d.pair.title.replace(/^ibadah\s+/i, "")}</span>
