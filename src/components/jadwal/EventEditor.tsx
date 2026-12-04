@@ -12,6 +12,7 @@ import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInpu
 import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
+import PublishPair, { type PublishChoice, type PublishPreview } from "./PublishPair";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceFromIds, audienceProblem, emptyAudience, type AudienceValue } from "@/lib/audienceForm";
@@ -137,7 +138,19 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (!(await askConfirm(ask, { confirmLabel }))) return;
     if (await run(() => callApi("POST", `/api/v1/events/${eventId}/${action}`))) showToast(done);
   };
-  const publish = () => changeStatus("publish", "Terbitkan jadwal ini? Status acara menjadi terbit.", "Terbitkan", "Jadwal diterbitkan");
+  const [publishPreview, setPublishPreview] = useState<PublishPreview | null>(null);
+  /** Ibadah Minggu 1/2 yang pasangannya masih draf: tampilkan perbedaan dan tanyakan apakah pasangannya ikut terbit. Selain itu, konfirmasi biasa. */
+  const publish = async () => {
+    if (d?.pair) {
+      const r = await callApi("GET", `/api/v1/events/${eventId}/publish-preview`);
+      if (r.ok && r.data?.pair) { setPublishPreview(r.data as PublishPreview); return; }
+    }
+    await changeStatus("publish", "Terbitkan jadwal ini? Status acara menjadi terbit.", "Terbitkan", "Jadwal diterbitkan");
+  };
+  const publishWithPair = async (c: PublishChoice) => {
+    const ok = await run(() => callApi("POST", `/api/v1/events/${eventId}/publish`, { alsoPair: c !== "ONLY", syncPair: c === "SYNC" }), (data) => showToast(data?.pairPublished ? "Kedua jadwal diterbitkan" : "Jadwal diterbitkan"));
+    if (ok) setPublishPreview(null);
+  };
   const reopen = () => changeStatus("reopen", "Aktifkan kembali acara ini? Acara yang tadinya dibatalkan menjadi aktif lagi.", "Aktifkan", "Acara diaktifkan kembali");
   const unpublish = () => changeStatus("unpublish", "Tarik jadwal ini ke draf? Status acara kembali menjadi draf.", "Tarik ke draf", "Jadwal ditarik ke draf");
   const cancel = () => run(() => callApi("POST", `/api/v1/events/${eventId}/cancel`, { reason: cancelReason }), () => { setCancelOpen(false); setCancelReason(""); });
@@ -363,6 +376,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       ]} />
 
       {notifyOpen && <NotifyStaff eventId={eventId} title={d.title} onClose={() => setNotifyOpen(false)} />}
+      {publishPreview && <PublishPair preview={publishPreview} busy={busy} onChoose={(c) => void publishWithPair(c)} onClose={() => setPublishPreview(null)} />}
 
       {cancelOpen && (
         <div id="batalkan-acara" className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#F0C9C9] bg-[#FFF8F8] p-4">

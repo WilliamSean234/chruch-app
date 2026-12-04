@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { prisma } from "./prisma";
-import { conflict, notFound } from "./errors";
+import { ApiError, conflict, notFound } from "./errors";
 import { assertNotLocked, assertTransition } from "./eventStatusFlow";
 import { assertRoomFree, assertRoomUsable, bookRoom, personConflicts, releaseBookings, translateOverlap } from "./booking";
-import { getEvent } from "./events";
+import { findPairEvent, getEvent } from "./events";
+import { copyPersonnel } from "./assignments";
 import { twinInfo } from "./rehearsals";
 import { afterResponse } from "./notify";
 import { notifyEventCancelled } from "./eventNotify";
@@ -19,13 +20,95 @@ async function load(tenantId: string, id: string) {
   return e;
 }
 
-/** DRAFT → PUBLISHED. Kursi kosong tidak menghalangi, tapi dilaporkan. */
-export async function publishEvent(u: AuthUser, id: string) {
+export const publishBody = z.object({
+  /** Terbitkan juga Ibadah Minggu pasangannya (bila masih draf). */
+  alsoPair: z.boolean().optional(),
+  /** Samakan dulu pasangannya dari acara ini (tambah posisi yang kurang, isi kursi kosong), lalu terbitkan keduanya. */
+  syncPair: z.boolean().optional(),
+});
+
+/** DRAFT → PUBLISHED. Kursi kosong tidak menghalangi, tapi dilaporkan. Ibadah Minggu pasangan bisa ikut diterbitkan. */
+export async function publishEvent(u: AuthUser, id: string, opts: z.infer<typeof publishBody> = {}): Promise<{ event: Awaited<ReturnType<typeof getEvent>>; warnings: string[]; pairPublished: boolean }> {
   const e = await load(u.tenantId, id);
   assertTransition(e.status, "PUBLISHED");
+  const warnings: string[] = [];
+  const pair = opts.alsoPair || opts.syncPair ? await findPairEvent(u.tenantId, e) : null;
+  if (pair && pair.status === "DRAFT" && opts.syncPair) {
+    try {
+      const r = await copyPersonnel(u, pair.id, id);
+      warnings.push(`${pair.title} disamakan dulu: ${r.seatsAdded} posisi ditambahkan, ${r.filled} kursi diisi.`, ...r.notes);
+    } catch (err) {
+      if (err instanceof ApiError) warnings.push(`${pair.title} tidak bisa disamakan (${err.message}).`);
+      else throw err;
+    }
+  }
   const empty = await prisma.eventAssignment.count({ where: { eventId: id, personId: null } });
   await prisma.event.update({ where: { id }, data: { status: "PUBLISHED", publishedAt: new Date() } });
-  return { event: await getEvent(u.tenantId, id, u), warnings: empty ? [`Masih ada ${empty} kursi yang belum terisi.`] : [] };
+  if (empty) warnings.push(`Masih ada ${empty} kursi yang belum terisi.`);
+  let pairPublished = false;
+  if (pair) {
+    if (pair.status !== "DRAFT") warnings.push(`${pair.title} tidak ikut diterbitkan karena statusnya bukan draf.`);
+    else {
+      try {
+        const r = await publishEvent(u, pair.id);
+        pairPublished = true;
+        warnings.push(`${pair.title} juga diterbitkan.`, ...r.warnings.map((w) => `${pair.title}: ${w}`));
+      } catch (err) {
+        if (err instanceof ApiError) warnings.push(`${pair.title} tidak ikut diterbitkan: ${err.message}`);
+        else throw err;
+      }
+    }
+  }
+  return { event: await getEvent(u.tenantId, id, u), warnings, pairPublished };
+}
+
+const seatName = (a: { slotNo: number; ministryId: string; ministry: { name: string } }, all: { ministryId: string }[]) =>
+  a.slotNo > 1 || all.filter((x) => x.ministryId === a.ministryId).length > 1 ? `${a.ministry.name} ${a.slotNo}` : a.ministry.name;
+
+/**
+ * Bahan dialog "Terbitkan": bila acara ini Ibadah Minggu yang pasangannya (hari yang sama) masih draf, kembalikan pasangannya
+ * beserta daftar perbedaan susunan kedua ibadah. `pair: null` bila tidak ada yang perlu ditanyakan.
+ */
+export async function publishPreview(u: AuthUser, id: string) {
+  const e = await load(u.tenantId, id);
+  if (e.status !== "DRAFT") return { pair: null };
+  const hit = await findPairEvent(u.tenantId, e);
+  if (!hit || hit.status !== "DRAFT") return { pair: null };
+  const seats = (eventId: string) => prisma.eventAssignment.findMany({ where: { eventId }, include: { ministry: { select: { name: true } }, person: { select: { name: true } } }, orderBy: [{ sortOrder: "asc" }, { slotNo: "asc" }] });
+  const [mine, theirs, pairEv, myRehearsals, theirRehearsals] = await Promise.all([
+    seats(id), seats(hit.id),
+    prisma.event.findFirst({ where: { id: hit.id }, select: { theme: true, padus: true, bandMode: true } }),
+    prisma.rehearsalSession.count({ where: { eventId: id, deletedAt: null } }),
+    prisma.rehearsalSession.count({ where: { eventId: hit.id, deletedAt: null } }),
+  ]);
+  const key = (a: { ministryId: string; slotNo: number }) => `${a.ministryId}:${a.slotNo}`;
+  const theirMap = new Map(theirs.map((a) => [key(a), a]));
+  const myMap = new Map(mine.map((a) => [key(a), a]));
+  const diffs: { kind: "POSISI" | "ORANG" | "KOSONG" | "INFO"; text: string }[] = [];
+  for (const a of mine) {
+    const t = theirMap.get(key(a));
+    const name = seatName(a, mine);
+    if (!t) { diffs.push({ kind: "POSISI", text: `${name} hanya ada di ${e.title}` }); continue; }
+    const x = a.person?.name ?? null, y = t.person?.name ?? null;
+    if (x === y) continue;
+    if (!x || !y) diffs.push({ kind: "KOSONG", text: `${name}: ${x ? `${x} di sini, kosong di ${hit.title}` : `kosong di sini, ${y} di ${hit.title}`}` });
+    else diffs.push({ kind: "ORANG", text: `${name}: ${x} di sini, ${y} di ${hit.title}` });
+  }
+  for (const t of theirs) if (!myMap.has(key(t))) diffs.push({ kind: "POSISI", text: `${seatName(t, theirs)} hanya ada di ${hit.title}` });
+  const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim() === (b ?? "").trim();
+  if (pairEv) {
+    if (e.bandMode !== pairEv.bandMode) diffs.push({ kind: "INFO", text: `Mode band berbeda (${e.bandMode === "NO_BAND" ? "No Band" : "Band"} di sini, ${pairEv.bandMode === "NO_BAND" ? "No Band" : "Band"} di ${hit.title})` });
+    if (!same(e.theme, pairEv.theme)) diffs.push({ kind: "INFO", text: "Tema berbeda" });
+    if (!same(e.padus, pairEv.padus)) diffs.push({ kind: "INFO", text: "Catatan padus berbeda" });
+  }
+  if (myRehearsals !== theirRehearsals) diffs.push({ kind: "INFO", text: `Jumlah sesi latihan berbeda (${myRehearsals} di sini, ${theirRehearsals} di ${hit.title})` });
+  return {
+    pair: { id: hit.id, title: hit.title, number: hit.number },
+    thisTitle: e.title,
+    emptyHere: mine.filter((a) => !a.personId).length,
+    emptyThere: theirs.filter((a) => !a.personId).length,
+    differences: diffs,
+  };
 }
 
 /** PUBLISHED → DRAFT (ditarik untuk diubah). Ditolak bila kehadiran sudah tercatat. */
