@@ -18,6 +18,7 @@ import { initials, ROLE_LABEL } from "@/lib/ui";
 import { teamKind } from "@/lib/seatRules";
 import { patchMinistries } from "./ministryApi";
 import NewMinistryDialog from "./NewMinistryDialog";
+import BulkEditPanel from "./BulkEditPanel";
 
 export const NEW_PERSON_EVENT = "people:new";
 const PICKLISTS: Record<Exclude<LookupKind, "rooms">, { title: string; singular: string; hint: string }> = {
@@ -71,6 +72,11 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
   const [sheetId, setSheetId] = useState<string | null>(null); // HP: detail orang dibuka sebagai dialog
   const [form, setForm] = useState<{ person: PersonDto | null } | null>(null);
   const [manage, setManage] = useState<null | "ministry" | keyof typeof PICKLISTS>(null);
+  // Ubah banyak orang (desktop, hanya yang boleh mengubah data orang): orang yang dicentang, dan panel ubahnya
+  const [picked, setPicked] = useState<Map<string, PersonDto>>(new Map());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const togglePick = (p: PersonDto) => setPicked((m) => { const n = new Map(m); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p); return n; });
+  const unpick = useCallback((id: string) => setPicked((m) => { const n = new Map(m); n.delete(id); return n; }), []);
 
   const loadLookups = useCallback(async () => {
     const [p, c, m, t] = await Promise.all([
@@ -126,9 +132,10 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
     return () => { ro.disconnect(); window.removeEventListener("resize", calc); };
   }, []);
   const cols = useMemo(() => [
+    ...(canManagePeople ? [{ h: "", w: 48 }] : []), // kotak centang untuk ubah banyak orang
     { h: "Nama", w: 230 }, { h: "Posisi", w: 190 }, { h: "Usia", w: 70 }, { h: "JK", w: 60 }, { h: "Pelayanan", w: 220 }, { h: "CG", w: 170 },
     ...(canAccount ? [{ h: "Role", w: 180 }] : []), ...(canGroups ? [{ h: "Kelompok & jabatan", w: 240 }] : []),
-  ], [canAccount, canGroups]);
+  ], [canAccount, canGroups, canManagePeople]);
   const tableW = `max(100%, ${cols.reduce((a, c) => a + c.w, 0)}px)`;
   const thCls = "px-4 py-3.5 text-left text-[11.5px] font-extrabold uppercase tracking-[0.07em] text-[var(--ink-2)]";
 
@@ -208,6 +215,23 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
                 </CompactRow>
               ))}
             </CompactList>
+            {canManagePeople && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-[var(--line-2)] bg-white px-4 py-2.5 max-md:hidden">
+                <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-bold">
+                  <input type="checkbox" className="size-[18px] cursor-pointer accent-[var(--primary)]" checked={items.length > 0 && items.every((p) => picked.has(p.id))}
+                    onChange={(e) => setPicked((m) => { const n = new Map(m); for (const p of items) { if (e.target.checked) n.set(p.id, p); else n.delete(p.id); } return n; })} />
+                  Pilih semua di halaman ini
+                </label>
+                {picked.size > 0 ? (
+                  <>
+                    <span className="text-[13px] font-semibold text-[var(--ink-2)]">{picked.size} orang dipilih</span>
+                    <span className="flex-1" />
+                    <button type="button" className="h-9 rounded-lg px-3 text-[13px] font-bold text-[var(--ink-2)] hover:bg-[var(--bg)]" onClick={() => { setPicked(new Map()); setBulkOpen(false); }}>Kosongkan pilihan</button>
+                    <button type="button" className={`${btnPrimary} h-9! px-4!`} onClick={() => setBulkOpen(true)}>Ubah satu per satu</button>
+                  </>
+                ) : <span className="text-[13px] font-medium text-[var(--ink-2)]">Centang beberapa orang untuk mengubah data mereka sekaligus, tiap orang diisi sendiri-sendiri.</span>}
+              </div>
+            )}
             <div className="relative max-md:hidden">
               {/* Header yang menempel: salinan visual, ikut bergeser saat tabel digeser ke samping; hilang bersama tabelnya */}
               <div className="sticky z-10 overflow-hidden border-b border-[var(--line-2)] bg-white" style={{ top: headTop }} aria-hidden="true">
@@ -222,7 +246,7 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
               <table className="table-fixed border-collapse text-left text-sm" style={{ width: tableW }}>
                 <colgroup>{cols.map((c) => <col key={c.h} style={{ width: c.w }} />)}</colgroup>
                 <thead className="sr-only">
-                  <tr>{cols.map((c) => <th key={c.h} scope="col">{c.h}</th>)}</tr>
+                  <tr>{cols.map((c) => <th key={c.h} scope="col">{c.h || "Pilih"}</th>)}</tr>
                 </thead>
                 <tbody>
                   {items.map((p) => {
@@ -230,6 +254,11 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
                     return (
                       <tr key={p.id} tabIndex={0} aria-selected={on} onClick={() => setSelId(p.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelId(p.id); } }}
                         className={`cursor-pointer border-t border-[var(--line-2)] align-middle ${on ? "bg-[var(--primary-soft)]/60" : "hover:bg-[var(--bg)]"}`}>
+                        {canManagePeople && (
+                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" className="size-[18px] cursor-pointer accent-[var(--primary)]" checked={picked.has(p.id)} onChange={() => togglePick(p)} aria-label={`Pilih ${fullName(p)} untuk diubah`} />
+                          </td>
+                        )}
                         <td className="px-4 py-3">
                           <span className="flex items-center gap-3">
                             <span className="relative flex-none">
@@ -302,6 +331,10 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
         <Modal title={PICKLISTS[manage].title} onClose={() => { setManage(null); void loadLookups(); void reload(); }} footer={<button type="button" className={btnPrimary} onClick={() => { setManage(null); void loadLookups(); void reload(); }}>Selesai</button>}>
           <LookupManager kind={manage} singular={PICKLISTS[manage].singular} hint={PICKLISTS[manage].hint} addOnly={!canMaster} />
         </Modal>
+      )}
+      {bulkOpen && canManagePeople && lookups && (
+        <BulkEditPanel people={[...picked.values()]} lookups={lookups} scope={scope}
+          onRemove={(id) => { unpick(id); if (picked.size <= 1) setBulkOpen(false); }} onClose={() => setBulkOpen(false)} onChanged={() => void reload()} />
       )}
       {form && lookups && (
         <PersonForm person={form.person} lookups={lookups} scope={scope} canAccount={canAccount} isSuper={isSuper}

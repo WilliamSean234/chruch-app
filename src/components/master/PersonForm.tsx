@@ -18,47 +18,127 @@ export type PersonDto = {
 };
 export type CgOpt = Opt & { leaders?: { id: string; name: string; title?: string | null }[] };
 export type Lookups = { positions: Opt[]; cgs: CgOpt[]; communities: Opt[]; teams: Team[] };
-type Dup = { id: string; name: string; birthDate: string | null; position: string };
+export type Dup = { id: string; name: string; birthDate: string | null; position: string };
+
+/** Isian data satu orang. Dipakai formulir satu orang dan panel ubah banyak orang. */
+export type PersonDraft = {
+  name: string; title: string; nickname: string; aliasText: string; gender: "L" | "P" | ""; birth: string; positionId: string; cgId: string;
+  origin: "DALAM" | "LUAR"; church: string; comm: string[]; mins: string[];
+};
+export function draftFromPerson(person: PersonDto | null, lookups: Lookups): PersonDraft {
+  return {
+    name: person?.name ?? "", title: person?.title ?? "", nickname: person?.nickname ?? "", aliasText: (person?.aliases ?? []).join(", "),
+    gender: person?.gender ?? "", birth: person?.birthDate ?? "",
+    positionId: person?.position.id ?? lookups.positions.find((x) => x.name === "Jemaat")?.id ?? lookups.positions[0]?.id ?? "",
+    cgId: person?.cgGroup?.id ?? "", origin: person?.origin ?? "DALAM", church: person?.originChurch ?? "",
+    comm: (person?.communities.map((c) => c.id) ?? []).sort(), mins: (person?.ministries.map((m) => m.id) ?? []).sort(),
+  };
+}
+/** Tanda isi isian, untuk mengetahui ada yang berubah atau tidak. */
+export const draftSig = (d: PersonDraft) => JSON.stringify([d.name, d.title, d.nickname, d.aliasText, d.gender, d.birth, d.positionId, d.cgId, d.origin, d.church, [...d.comm].sort(), [...d.mins].sort()]);
+/** Pesan masalah isian (null bila boleh disimpan). */
+export function draftProblem(d: PersonDraft): string | null {
+  if (!d.name.trim()) return "Nama wajib diisi.";
+  if (!d.gender) return "Pilih jenis kelamin.";
+  if (!d.positionId) return "Pilih posisi di gereja.";
+  if (d.origin === "LUAR" && !d.church.trim()) return "Isi gereja asal untuk orang dari luar.";
+  return null;
+}
+export const draftBody = (d: PersonDraft, isEdit: boolean, confirmDuplicate?: boolean) => ({
+  name: d.name.trim(), title: d.title.trim() || null, nickname: d.nickname.trim() || null, aliases: isEdit ? d.aliasText.split(",").map((x) => x.trim()).filter(Boolean) : undefined,
+  gender: d.gender, birthDate: d.birth || null, positionId: d.positionId, cgGroupId: d.cgId || null,
+  origin: d.origin, originChurch: d.origin === "LUAR" ? d.church.trim() : null, communityIds: d.comm, ministryIds: d.mins,
+  confirmDuplicate: confirmDuplicate || undefined,
+});
+const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
+/** Semua isian data orang (tanpa akun login). `compact`: untuk panel sempit, kolomnya lebih sedikit. */
+export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact, autoFocusName }: {
+  draft: PersonDraft; onChange: (patch: Partial<PersonDraft>) => void; lookups: Lookups; scope: string[] | null; isEdit: boolean; compact?: boolean; autoFocusName?: boolean;
+}) {
+  const teamOpen = (teamId: string) => scope === null || scope.includes(teamId);
+  const three = compact ? "sm:grid-cols-2" : "sm:grid-cols-3";
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_120px]">
+        <Field label="Nama"><input className={inputCls} value={draft.name} onChange={(e) => onChange({ name: e.target.value })} autoFocus={autoFocusName} maxLength={120} /></Field>
+        <Field label="Gelar" hint="mis. Pdt., Ps."><input className={inputCls} value={draft.title} onChange={(e) => onChange({ title: e.target.value })} maxLength={20} /></Field>
+      </div>
+      <div className={`grid grid-cols-1 gap-4 ${isEdit ? "sm:grid-cols-2" : ""}`}>
+        <Field label="Nama panggilan" hint="Tampil di jadwal yang dibagikan, mis. Ko Yosi"><input className={inputCls} value={draft.nickname} onChange={(e) => onChange({ nickname: e.target.value })} maxLength={40} /></Field>
+        {isEdit && <Field label="Ejaan lain di file jadwal" hint="Pisahkan dengan koma. Terisi otomatis saat Anda mencocokkan nama di upload jadwal."><input className={inputCls} value={draft.aliasText} onChange={(e) => onChange({ aliasText: e.target.value })} /></Field>}
+      </div>
+      <div className={`grid grid-cols-1 gap-4 ${three}`}>
+        <Field label="Jenis kelamin">
+          <select className={inputCls} value={draft.gender} onChange={(e) => onChange({ gender: e.target.value as "L" | "P" | "" })}>
+            <option value="">Pilih…</option><option value="L">Laki-laki</option><option value="P">Perempuan</option>
+          </select>
+        </Field>
+        <Field label="Tanggal lahir"><input type="date" className={inputCls} value={draft.birth} onChange={(e) => onChange({ birth: e.target.value })} /></Field>
+        <Field label="Posisi di gereja">
+          <select className={inputCls} value={draft.positionId} onChange={(e) => onChange({ positionId: e.target.value })}>
+            {lookups.positions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className={`grid grid-cols-1 gap-4 ${three}`}>
+        <Field label="Kelompok CG">
+          <select className={inputCls} value={draft.cgId} onChange={(e) => onChange({ cgId: e.target.value })}>
+            <option value="">— Tidak ada —</option>
+            {lookups.cgs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Asal">
+          <select className={inputCls} value={draft.origin} onChange={(e) => onChange({ origin: e.target.value as "DALAM" | "LUAR" })}>
+            <option value="DALAM">Jemaat dalam</option><option value="LUAR">Dari luar</option>
+          </select>
+        </Field>
+        {draft.origin === "LUAR" && <Field label="Gereja asal"><input className={inputCls} value={draft.church} onChange={(e) => onChange({ church: e.target.value })} maxLength={120} /></Field>}
+      </div>
+
+      {lookups.communities.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-[13px] font-bold">Komunitas</legend>
+          <div className="flex flex-wrap gap-2">
+            {lookups.communities.map((c) => <Chip key={c.id} on={draft.comm.includes(c.id)} onClick={() => onChange({ comm: toggle(draft.comm, c.id) })}>{c.name}</Chip>)}
+          </div>
+        </fieldset>
+      )}
+
+      <fieldset className="flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-4">
+        <legend className="px-1 text-[13px] font-bold">Bisa melayani sebagai</legend>
+        {lookups.teams.map((t) => (
+          <div key={t.id} className="flex flex-col gap-1.5">
+            <span className="text-[11.5px] font-extrabold tracking-[0.07em] text-[var(--gold-ink)]">{t.name.toUpperCase()}{teamOpen(t.id) ? "" : " · bukan tim Anda"}</span>
+            <div className="flex flex-wrap gap-2">
+              {t.ministries.length === 0 && <span className="text-xs text-[var(--ink-2)]">Belum ada posisi.</span>}
+              {t.ministries.map((m) => <Chip key={m.id} on={draft.mins.includes(m.id)} disabled={!teamOpen(t.id)} onClick={() => onChange({ mins: toggle(draft.mins, m.id) })}>{m.name}</Chip>)}
+            </div>
+          </div>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
 
 /** Tambah / ubah satu orang beserta pelayanannya. Akun login diatur di bagian bawah (khusus yang berhak). */
 export default function PersonForm({ person, lookups, scope, canAccount, isSuper, onSaved, onRefresh, onClose }: {
   person: PersonDto | null; lookups: Lookups; scope: string[] | null; canAccount: boolean; isSuper: boolean; onSaved: () => void; onRefresh: () => void; onClose: () => void;
 }) {
-  const [name, setName] = useState(person?.name ?? "");
-  const [title, setTitle] = useState(person?.title ?? "");
-  const [nickname, setNickname] = useState(person?.nickname ?? "");
-  const [aliasText, setAliasText] = useState((person?.aliases ?? []).join(", "));
-  const [gender, setGender] = useState<"L" | "P" | "">(person?.gender ?? "");
-  const [birth, setBirth] = useState(person?.birthDate ?? "");
-  const [positionId, setPositionId] = useState(person?.position.id ?? lookups.positions.find((p) => p.name === "Jemaat")?.id ?? lookups.positions[0]?.id ?? "");
-  const [cgId, setCgId] = useState(person?.cgGroup?.id ?? "");
-  const [origin, setOrigin] = useState<"DALAM" | "LUAR">(person?.origin ?? "DALAM");
-  const [church, setChurch] = useState(person?.originChurch ?? "");
-  const [comm, setComm] = useState<Set<string>>(new Set(person?.communities.map((c) => c.id)));
-  const [mins, setMins] = useState<Set<string>>(new Set(person?.ministries.map((m) => m.id)));
+  const [draft, setDraft] = useState<PersonDraft>(() => draftFromPerson(person, lookups));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dups, setDups] = useState<Dup[]>([]);
 
-  const sig = JSON.stringify([name, title, nickname, aliasText, gender, birth, positionId, cgId, origin, church, [...comm].sort(), [...mins].sort()]);
-  const [initialSig] = useState(sig);
-  const dirty = sig !== initialSig; // ada isian yang belum disimpan
+  const [initialSig] = useState(() => draftSig(draft));
+  const dirty = draftSig(draft) !== initialSig; // ada isian yang belum disimpan
   const cancel = async () => { if (await confirmDiscard(dirty)) onClose(); };
 
-  const flip = (set: Set<string>, id: string, fn: (s: Set<string>) => void) => { const n = new Set(set); if (n.has(id)) n.delete(id); else n.add(id); fn(n); };
-  const teamOpen = (teamId: string) => scope === null || scope.includes(teamId);
-
   async function save(confirmDuplicate = false) {
-    if (!name.trim()) return setError("Nama wajib diisi.");
-    if (!gender) return setError("Pilih jenis kelamin.");
-    if (!positionId) return setError("Pilih posisi di gereja.");
-    if (origin === "LUAR" && !church.trim()) return setError("Isi gereja asal untuk orang dari luar.");
+    const problem = draftProblem(draft);
+    if (problem) return setError(problem);
     setBusy(true); setError(""); setDups([]);
-    const body = {
-      name: name.trim(), title: title.trim() || null, nickname: nickname.trim() || null, aliases: person ? aliasText.split(",").map((x) => x.trim()).filter(Boolean) : undefined, gender, birthDate: birth || null, positionId, cgGroupId: cgId || null,
-      origin, originChurch: origin === "LUAR" ? church.trim() : null, communityIds: [...comm], ministryIds: [...mins],
-      confirmDuplicate: confirmDuplicate || undefined,
-    };
+    const body = draftBody(draft, !!person, confirmDuplicate);
     const r = person ? await callApi("PUT", `/api/v1/persons/${person.id}`, body) : await callApi("POST", "/api/v1/persons", body);
     setBusy(false);
     if (r.ok) { onSaved(); return; }
@@ -83,63 +163,7 @@ export default function PersonForm({ person, lookups, scope, canAccount, isSuper
       </>
     }>
       <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_120px]">
-          <Field label="Nama"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!person} maxLength={120} /></Field>
-          <Field label="Gelar" hint="mis. Pdt., Ps."><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={20} /></Field>
-        </div>
-        <div className={`grid grid-cols-1 gap-4 ${person ? "sm:grid-cols-2" : ""}`}>
-          <Field label="Nama panggilan" hint="Tampil di jadwal yang dibagikan, mis. Ko Yosi"><input className={inputCls} value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={40} /></Field>
-          {person && <Field label="Ejaan lain di file jadwal" hint="Pisahkan dengan koma. Terisi otomatis saat Anda mencocokkan nama di upload jadwal."><input className={inputCls} value={aliasText} onChange={(e) => setAliasText(e.target.value)} /></Field>}
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Jenis kelamin">
-            <select className={inputCls} value={gender} onChange={(e) => setGender(e.target.value as "L" | "P" | "")}>
-              <option value="">Pilih…</option><option value="L">Laki-laki</option><option value="P">Perempuan</option>
-            </select>
-          </Field>
-          <Field label="Tanggal lahir"><input type="date" className={inputCls} value={birth} onChange={(e) => setBirth(e.target.value)} /></Field>
-          <Field label="Posisi di gereja">
-            <select className={inputCls} value={positionId} onChange={(e) => setPositionId(e.target.value)}>
-              {lookups.positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </Field>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Kelompok CG">
-            <select className={inputCls} value={cgId} onChange={(e) => setCgId(e.target.value)}>
-              <option value="">— Tidak ada —</option>
-              {lookups.cgs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Asal">
-            <select className={inputCls} value={origin} onChange={(e) => setOrigin(e.target.value as "DALAM" | "LUAR")}>
-              <option value="DALAM">Jemaat dalam</option><option value="LUAR">Dari luar</option>
-            </select>
-          </Field>
-          {origin === "LUAR" && <Field label="Gereja asal"><input className={inputCls} value={church} onChange={(e) => setChurch(e.target.value)} maxLength={120} /></Field>}
-        </div>
-
-        {lookups.communities.length > 0 && (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-[13px] font-bold">Komunitas</legend>
-            <div className="flex flex-wrap gap-2">
-              {lookups.communities.map((c) => <Chip key={c.id} on={comm.has(c.id)} onClick={() => flip(comm, c.id, setComm)}>{c.name}</Chip>)}
-            </div>
-          </fieldset>
-        )}
-
-        <fieldset className="flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-4">
-          <legend className="px-1 text-[13px] font-bold">Bisa melayani sebagai</legend>
-          {lookups.teams.map((t) => (
-            <div key={t.id} className="flex flex-col gap-1.5">
-              <span className="text-[11.5px] font-extrabold tracking-[0.07em] text-[var(--gold-ink)]">{t.name.toUpperCase()}{teamOpen(t.id) ? "" : " · bukan tim Anda"}</span>
-              <div className="flex flex-wrap gap-2">
-                {t.ministries.length === 0 && <span className="text-xs text-[var(--ink-2)]">Belum ada posisi.</span>}
-                {t.ministries.map((m) => <Chip key={m.id} on={mins.has(m.id)} disabled={!teamOpen(t.id)} onClick={() => flip(mins, m.id, setMins)}>{m.name}</Chip>)}
-              </div>
-            </div>
-          ))}
-        </fieldset>
+        <PersonFields draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} lookups={lookups} scope={scope} isEdit={!!person} autoFocusName={!person} />
 
         {error && <p className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]" role="alert">{error}</p>}
         {dups.length > 0 && (
@@ -157,7 +181,7 @@ export default function PersonForm({ person, lookups, scope, canAccount, isSuper
   );
 }
 
-const Chip = ({ on, disabled, onClick, children }: { on: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) => (
+export const Chip = ({ on, disabled, onClick, children }: { on: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) => (
   <button type="button" role="checkbox" aria-checked={on} disabled={disabled} onClick={onClick}
     className={`h-9 rounded-full border px-3.5 text-[13px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${on ? "border-[var(--primary)] bg-[var(--primary)] text-white" : "border-[#D0D3E8] bg-white text-[var(--ink-2)] hover:bg-[#f3f4f9]"}`}>
     {on ? "✓ " : ""}{children}
