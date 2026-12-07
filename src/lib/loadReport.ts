@@ -3,7 +3,8 @@ import { prisma } from "./prisma";
 import { forbidden } from "./errors";
 import { can, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
-import { zonedToUtc } from "./time";
+import { localParts, zonedToUtc } from "./time";
+import { sundayPair } from "./seatRules";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
@@ -61,7 +62,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
         personId: true, eventId: true, teamTypeId: true, slotNo: true,
         person: { select: { name: true, title: true } },
         ministry: { select: { name: true, teamType: { select: { name: true } } } },
-        event: { select: { startsAt: true, title: true } },
+        event: { select: { startsAt: true, title: true, template: { select: { name: true } } } },
       },
       take: MAX_SEATS + 1,
     }),
@@ -83,7 +84,10 @@ async function compute(u: AuthUser, q: LoadQuery) {
 
   const truncated = seatRows.length > MAX_SEATS;
   const seats: LoadSeat[] = seatRows.slice(0, MAX_SEATS).map((s) => ({
-    personId: s.personId!, personName: s.person ? displayName(s.person) : "Pelayan", eventId: s.eventId, at: s.event.startsAt.toISOString(),
+    personId: s.personId!, personName: s.person ? displayName(s.person) : "Pelayan", eventId: s.eventId,
+    // Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah
+    unit: s.event.template && sundayPair(s.event.template.name) ? `minggu:${localParts(s.event.startsAt).date}` : s.eventId,
+    at: s.event.startsAt.toISOString(),
     teamTypeId: s.teamTypeId, teamName: s.ministry.teamType.name, ministryName: s.ministry.name,
     title: s.event.title, seat: seatLabel(s.ministry.name, s.slotNo),
   }));
@@ -153,7 +157,7 @@ export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
     "# Cara membaca statistik beban pelayan",
     `- Periode: ${q.from} sampai ${q.to}${d.teamLabel ? ` · Tim: ${d.teamLabel}` : d.scoped ? " · Hanya tim yang menjadi tanggung jawab Anda" : " · Semua tim"}.`,
     "- Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan. Rapat tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.",
-    "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah.",
+    "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah. Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama juga dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",
     `- Beban tinggi: ${heavyRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}.`,

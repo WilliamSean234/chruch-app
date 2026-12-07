@@ -198,3 +198,19 @@ test("heavyRuleError menolak angka di luar rentang", () => {
   assert.notEqual(heavyRuleError({ min: 3, factor: 1.25 }), null);
   assert.notEqual(heavyRuleError({ min: 3, factor: Number.NaN }), null);
 });
+
+test("Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah, tanggal tetap muncul di rincian", () => {
+  const withUnit = (personId: string, eventId: string, at: string, unit: string, ministry: string): LoadSeat => ({ ...seat(personId, eventId, at, "Musik", ministry), unit });
+  const { rows, summary } = buildLoad([
+    withUnit("a", "m1", "2026-12-06T01:00:00.000Z", "minggu:2026-12-06", "Keyboard"), // Minggu 1
+    withUnit("a", "m2", "2026-12-06T03:00:00.000Z", "minggu:2026-12-06", "Keyboard"), // Minggu 2, hari yang sama
+    withUnit("a", "m3", "2026-12-13T01:00:00.000Z", "minggu:2026-12-13", "Keyboard"), // Minggu depan
+    withUnit("b", "m1", "2026-12-06T01:00:00.000Z", "minggu:2026-12-06", "Gitar"),
+  ], []);
+  const a = rows.find((r) => r.personId === "a")!;
+  assert.equal(a.events, 2); // 6 Des (dua ibadah) + 13 Des
+  assert.equal(a.seats, 3);
+  assert.equal(a.services.length, 3); // rincian tetap memuat ketiga tugas
+  assert.deepEqual(a.teams.map((t) => [t.team, t.events, t.seats]), [["Musik", 2, 3]]);
+  assert.equal(summary.events, 2); // dua hari Minggu, bukan tiga ibadah
+});

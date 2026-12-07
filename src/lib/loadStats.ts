@@ -5,6 +5,7 @@
  * Aturan hitung:
  * - Angka utama = jumlah IBADAH tempat seseorang bertugas. Dua kursi di ibadah yang sama (mis. keyboard dan MC) dihitung satu ibadah,
  *   karena ia hanya datang sekali. Jumlah kursinya tetap ditampilkan terpisah.
+ * - Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama dihitung SATU ibadah (satuan hitung `unit`); tanggal dan posisinya tetap tampil di rincian.
  * - Rincian per tim memakai aturan yang sama di dalam tiap tim, jadi jumlah rincian bisa lebih besar dari angka utama
  *   (satu ibadah bisa melibatkan orang yang sama di dua tim).
  */
@@ -13,6 +14,8 @@ export type LoadSeat = {
   personId: string;
   personName: string;
   eventId: string;
+  /** Satuan hitung "ibadah"; bila kosong = eventId. Ibadah Minggu 1 dan 2 di hari yang sama memakai satuan yang sama, jadi dihitung satu ibadah. */
+  unit?: string;
   /** Waktu mulai ibadah (ISO UTC). */
   at: string;
   teamTypeId: string;
@@ -122,12 +125,12 @@ export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: Rea
   for (const s of seats) {
     let a = by.get(s.personId);
     if (!a) { a = { name: s.personName, events: new Set(), seats: 0, last: "", teams: new Map(), ministries: new Map(), services: [] }; by.set(s.personId, a); }
-    a.events.add(s.eventId);
+    a.events.add(s.unit ?? s.eventId);
     a.seats += 1;
     if (s.at > a.last) a.last = s.at;
     let t = a.teams.get(s.teamTypeId);
     if (!t) { t = { team: s.teamName, events: new Set(), seats: 0 }; a.teams.set(s.teamTypeId, t); }
-    t.events.add(s.eventId);
+    t.events.add(s.unit ?? s.eventId);
     t.seats += 1;
     a.ministries.set(s.ministryName, (a.ministries.get(s.ministryName) ?? 0) + 1);
     a.services.push({ eventId: s.eventId, at: s.at, title: s.title, seat: s.seat, team: s.teamName });
@@ -160,7 +163,7 @@ export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: Rea
     rows: all,
     summary: {
       serving: by.size,
-      events: new Set(seats.map((s) => s.eventId)).size,
+      events: new Set(seats.map((s) => s.unit ?? s.eventId)).size,
       average: round1(average),
       idle: idleRows.length,
       heavy,
