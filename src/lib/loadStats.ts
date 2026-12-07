@@ -57,10 +57,37 @@ export type LoadSummary = {
 };
 export type LoadSort = "beban" | "sedikit" | "nama";
 
-/** Beban tinggi: sedikitnya 3 ibadah dan sedikitnya 1,5 kali rata-rata orang yang bertugas. */
+/**
+ * Beban tinggi: sedikitnya `min` ibadah DAN sedikitnya `factor` kali rata-rata orang yang bertugas.
+ * Bawaan 3 ibadah dan 1,5 kali; Penjadwal dan Superadmin bisa mengubahnya (disimpan per gereja, lib/loadRule.ts).
+ */
+export type HeavyRule = { min: number; factor: number };
+/** Aturan yang berlaku plus keterangan apakah masih angka bawaan (dikirim ke layar). */
+export type HeavyRuleInfo = HeavyRule & { isDefault: boolean };
 export const HEAVY_MIN = 3;
 export const HEAVY_FACTOR = 1.5;
-export const isHeavy = (events: number, average: number): boolean => events >= HEAVY_MIN && events >= average * HEAVY_FACTOR;
+export const DEFAULT_HEAVY_RULE: HeavyRule = { min: HEAVY_MIN, factor: HEAVY_FACTOR };
+/** Rentang angka yang boleh dipilih: min bilangan bulat 1–20, factor 1–5 dengan satu desimal. */
+export const HEAVY_LIMITS = { minLow: 1, minHigh: 20, factorLow: 1, factorHigh: 5 } as const;
+export const isHeavy = (events: number, average: number, rule: HeavyRule = DEFAULT_HEAVY_RULE): boolean => events >= rule.min && events >= average * rule.factor;
+export const isDefaultRule = (r: HeavyRule): boolean => r.min === HEAVY_MIN && r.factor === HEAVY_FACTOR;
+
+/** Pesan galat untuk angka yang tidak boleh dipakai; null bila boleh. */
+export function heavyRuleError(r: HeavyRule): string | null {
+  if (!Number.isInteger(r.min) || r.min < HEAVY_LIMITS.minLow || r.min > HEAVY_LIMITS.minHigh) return `Jumlah ibadah paling sedikit harus bilangan bulat ${HEAVY_LIMITS.minLow}–${HEAVY_LIMITS.minHigh}.`;
+  if (!Number.isFinite(r.factor) || r.factor < HEAVY_LIMITS.factorLow || r.factor > HEAVY_LIMITS.factorHigh) return `Kelipatan rata-rata harus antara ${HEAVY_LIMITS.factorLow} dan ${HEAVY_LIMITS.factorHigh}.`;
+  if (Math.round(r.factor * 10) / 10 !== r.factor) return "Kelipatan rata-rata paling banyak satu angka di belakang koma.";
+  return null;
+}
+
+/** Jumlah ibadah terkecil yang kena tanda beban tinggi bila rata-ratanya `average` (untuk contoh di layar). */
+export function heavyThreshold(average: number, rule: HeavyRule = DEFAULT_HEAVY_RULE): number {
+  return Math.max(rule.min, Math.ceil(average * rule.factor));
+}
+
+const decId = (n: number) => String(n).replace(".", ",");
+/** Kalimat aturan untuk layar dan lembar petunjuk Excel. */
+export const heavyRuleText = (r: HeavyRule): string => `sedikitnya ${r.min} ibadah dan sedikitnya ${decId(r.factor)} kali rata-rata orang yang bertugas`;
 
 const byName = (a: string, b: string) => a.localeCompare(b, "id");
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -90,7 +117,7 @@ export function sortLoad(rows: LoadRow[], sort: LoadSort): LoadRow[] {
  * Susun daftar beban dari kursi yang sudah diisi. `idle` = calon yang bisa melayani; yang ternyata sudah bertugas dilewati.
  * `lastBefore` = tanggal terakhir bertugas sebelum periode (hanya dipakai untuk yang belum bertugas).
  */
-export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: ReadonlyMap<string, string> = new Map(), sort: LoadSort = "beban"): { rows: LoadRow[]; summary: LoadSummary } {
+export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: ReadonlyMap<string, string> = new Map(), sort: LoadSort = "beban", rule: HeavyRule = DEFAULT_HEAVY_RULE): { rows: LoadRow[]; summary: LoadSummary } {
   const by = new Map<string, Acc>();
   for (const s of seats) {
     let a = by.get(s.personId);
@@ -120,7 +147,7 @@ export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: Rea
       can: canOf.get(id) ?? [],
       services: a.services.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : byName(x.seat, y.seat))),
       last: a.last || null,
-      level: isHeavy(events, average) ? "TINGGI" : "WAJAR",
+      level: isHeavy(events, average, rule) ? "TINGGI" : "WAJAR",
     });
   }
   const heavy = rows.filter((r) => r.level === "TINGGI").length;

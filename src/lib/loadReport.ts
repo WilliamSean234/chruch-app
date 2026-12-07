@@ -7,7 +7,8 @@ import { zonedToUtc } from "./time";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
-import { buildLoad, displayName, loadFileName, MAX_RANGE_DAYS, rangeError, seatLabel, teamsText, type IdlePerson, type LoadSeat } from "./loadStats";
+import { buildLoad, displayName, heavyRuleText, loadFileName, MAX_RANGE_DAYS, rangeError, seatLabel, teamsText, type IdlePerson, type LoadSeat } from "./loadStats";
+import { canEditHeavyRule, getHeavyRule } from "./loadRule";
 
 export const loadQuery = z
   .object({
@@ -49,7 +50,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
   const lte = zonedToUtc(q.to, "23:59");
   const eventWhere = { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } as const;
 
-  const [seatRows, teams, years, capable] = await Promise.all([
+  const [seatRows, teams, years, capable, rule] = await Promise.all([
     prisma.eventAssignment.findMany({
       where: {
         tenantId: u.tenantId, personId: { not: null },
@@ -77,6 +78,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
       },
       select: { personId: true, person: { select: { name: true, title: true } }, ministry: { select: { name: true, sortOrder: true } } },
     }),
+    getHeavyRule(u.tenantId),
   ]);
 
   const truncated = seatRows.length > MAX_SEATS;
@@ -113,8 +115,8 @@ async function compute(u: AuthUser, q: LoadQuery) {
     for (const r of prev) if (r.personId && !lastBefore.has(r.personId)) lastBefore.set(r.personId, r.event.startsAt.toISOString());
   }
 
-  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort);
-  return { rows, summary, teams, years, truncated, scoped: scope !== null, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
+  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule);
+  return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
 }
 
 /** Daftar berhalaman untuk layar. */
@@ -126,6 +128,8 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
   return {
     ...pageOf(rows.slice(pg.skip, pg.skip + pg.take), rows.length, pg),
     summary: d.summary,
+    rule: d.rule,
+    canEditRule: canEditHeavyRule(u),
     scoped: d.scoped,
     truncated: d.truncated,
     options: { teams: d.teams, years: d.years },
@@ -152,7 +156,7 @@ export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
     "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",
-    "- Beban tinggi: sedikitnya 3 ibadah dan sedikitnya 1,5 kali rata-rata orang yang bertugas.",
+    `- Beban tinggi: ${heavyRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}.`,
     "- Belum bertugas: orang yang tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini. Tanggal terakhir diambil dari jadwal sebelum periode (dibatasi data yang dibaca).",
     `- Rentang paling lama ${MAX_RANGE_DAYS} hari.`,
     ...(d.truncated ? ["- Data dipotong karena terlalu banyak kursi. Persempit periodenya."] : []),

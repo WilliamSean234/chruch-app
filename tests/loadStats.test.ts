@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLoad, displayName, isHeavy, loadFileName, rangeError, seatLabel, sortLoad, teamsText, type LoadSeat } from "../src/lib/loadStats";
+import { buildLoad, DEFAULT_HEAVY_RULE, displayName, heavyRuleError, heavyRuleText, heavyThreshold, isDefaultRule, isHeavy, loadFileName, rangeError, seatLabel, sortLoad, teamsText, type LoadSeat } from "../src/lib/loadStats";
 
 const seat = (personId: string, eventId: string, at: string, team: string, ministry: string, name = personId.toUpperCase()): LoadSeat =>
   ({ personId, personName: name, eventId, at, teamTypeId: `t-${team}`, teamName: team, ministryName: ministry, title: `Ibadah ${eventId}`, seat: ministry });
@@ -153,4 +153,48 @@ test("nama bergelar dan nama kursi", () => {
   assert.equal(displayName({ name: "Budi" }), "Budi");
   assert.equal(seatLabel("Gitar", 1), "Gitar");
   assert.equal(seatLabel("Gitar", 2), "Gitar 2");
+});
+
+test("batas beban bisa diatur: bawaan tetap 3 ibadah dan 1,5 kali, aturan sendiri ikut dipakai", () => {
+  assert.deepEqual(DEFAULT_HEAVY_RULE, { min: 3, factor: 1.5 });
+  assert.equal(isDefaultRule({ min: 3, factor: 1.5 }), true);
+  assert.equal(isDefaultRule({ min: 2, factor: 1.5 }), false);
+  // tanpa aturan = bawaan; dengan aturan lebih longgar orang yang sama jadi tinggi
+  assert.equal(isHeavy(2, 1), false);
+  assert.equal(isHeavy(2, 1, { min: 2, factor: 1.5 }), true);
+  // aturan lebih ketat: 4 ibadah belum cukup bila batas minimalnya 5
+  assert.equal(isHeavy(4, 1, { min: 5, factor: 1 }), false);
+  assert.equal(isHeavy(5, 1, { min: 5, factor: 1 }), true);
+  assert.equal(heavyThreshold(2), 3);
+  assert.equal(heavyThreshold(2, { min: 2, factor: 1.5 }), 3);
+  assert.equal(heavyThreshold(1, { min: 2, factor: 1.5 }), 2);
+  assert.equal(heavyThreshold(3, { min: 3, factor: 2 }), 6);
+  assert.equal(heavyRuleText({ min: 3, factor: 1.5 }), "sedikitnya 3 ibadah dan sedikitnya 1,5 kali rata-rata orang yang bertugas");
+});
+
+test("buildLoad memakai aturan yang diberikan untuk lencana dan ringkasan", () => {
+  const seats = [
+    seat("a", "e1", "2026-12-06T02:00:00.000Z", "Musik", "Keyboard"),
+    seat("a", "e2", "2026-12-13T02:00:00.000Z", "Musik", "Keyboard"),
+    seat("b", "e1", "2026-12-06T02:00:00.000Z", "Musik", "Gitar"),
+  ];
+  const std = buildLoad(seats, []);
+  assert.equal(std.summary.heavy, 0); // a hanya 2 ibadah, di bawah 3
+  const loose = buildLoad(seats, [], new Map(), "beban", { min: 2, factor: 1.2 });
+  assert.equal(loose.summary.heavy, 1); // rata-rata 1,5; batas 1,8 → a (2) tinggi, b (1) tidak
+  assert.equal(loose.rows.find((r) => r.personId === "a")!.level, "TINGGI");
+  assert.equal(loose.rows.find((r) => r.personId === "b")!.level, "WAJAR");
+});
+
+test("heavyRuleError menolak angka di luar rentang", () => {
+  assert.equal(heavyRuleError({ min: 3, factor: 1.5 }), null);
+  assert.equal(heavyRuleError({ min: 1, factor: 1 }), null);
+  assert.equal(heavyRuleError({ min: 20, factor: 5 }), null);
+  assert.notEqual(heavyRuleError({ min: 0, factor: 1.5 }), null);
+  assert.notEqual(heavyRuleError({ min: 21, factor: 1.5 }), null);
+  assert.notEqual(heavyRuleError({ min: 2.5, factor: 1.5 }), null);
+  assert.notEqual(heavyRuleError({ min: 3, factor: 0.9 }), null);
+  assert.notEqual(heavyRuleError({ min: 3, factor: 5.1 }), null);
+  assert.notEqual(heavyRuleError({ min: 3, factor: 1.25 }), null);
+  assert.notEqual(heavyRuleError({ min: 3, factor: Number.NaN }), null);
 });

@@ -172,7 +172,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "Ministry": target = refs.names.ministries.get(r.entityId) ?? str(p.name) ?? `Posisi ${GONE}`; break;
     case "CgGroup": target = refs.names.cg.get(r.entityId) ?? `Kelompok CG ${GONE}`; break;
     case "MeetingSeries": target = `Rapat berulang · ${refs.series.get(r.entityId) ?? "kelompok"}`; break;
-    case "Tenant": target = a === "backup.download" ? "Cadangan data gereja" : a === "report.load.download" ? "Statistik beban pelayan" : "Profil gereja"; break;
+    case "Tenant": target = a === "backup.download" ? "Cadangan data gereja" : a === "report.load.download" || a === "report.load.rule" ? "Statistik beban pelayan" : "Profil gereja"; break;
     case "Import": target = "File Excel"; break;
     case "Role": target = `Role ${roleText([p.role]) || ""}`.trim(); break;
     default: target = str(p.name); // pilihan data (posisi, komunitas, ruangan, kelompok CG)
@@ -304,6 +304,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "meeting.minutes.finalize": how = num(p.version) !== null ? `Versi ${p.version}` : null; break;
     case "meeting.minutes.revise": how = [num(p.version) !== null ? `Menjadi versi ${p.version}` : null, p.hasReason === true ? "disertai alasan" : null].filter(Boolean).join(" · ") || null; break;
     case "report.load.download": how = str(p.periode) ? `${p.periode}${num(p.orang) !== null ? ` · ${p.orang} orang` : ""}` : null; break;
+    case "report.load.rule": how = str(p.sebelum) && str(p.sesudah) ? `${p.sebelum} → ${p.sesudah}` : null; break;
     case "backup.download": how = num(p.lembar) !== null ? `${p.lembar} lembar · ${p.baris ?? 0} baris` : null; break;
     case "church.profile.update": how = str(p.name) ? `Nama gereja: ${p.name}` : null; break;
     case "template.generate": {

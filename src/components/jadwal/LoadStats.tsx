@@ -8,11 +8,12 @@ import { showNotice } from "@/components/ui/NoticeHost";
 import { showToast } from "@/components/ui/Toast";
 import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { btnGhost } from "@/components/jadwal/api";
-import { teamsText, type LoadRow, type LoadSummary } from "@/lib/loadStats";
+import HeavyRuleDialog from "@/components/jadwal/HeavyRuleDialog";
+import { DEFAULT_HEAVY_RULE, heavyRuleText, teamsText, type HeavyRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
 import { dayShort, hm, monthRange, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
-type Extra = { summary: LoadSummary; scoped: boolean; truncated: boolean; options: Options };
+type Extra = { summary: LoadSummary; rule: HeavyRuleInfo; canEditRule: boolean; scoped: boolean; truncated: boolean; options: Options };
 
 const dec = (n: number) => String(n).replace(".", ",");
 
@@ -52,11 +53,13 @@ export default function LoadStats() {
   const [q, setQ] = useState("");
   const search = useDebounced(q.trim());
   const [busy, setBusy] = useState(false);
+  const [ruleOpen, setRuleOpen] = useState(false);
   const rows = useOpenRows();
 
   const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search });
   const sum = list.data?.summary;
   const opts = list.data?.options;
+  const rule = list.data?.rule ?? { ...DEFAULT_HEAVY_RULE, isDefault: true };
   const dirty = !!(q || team || sort || from !== def.from || to !== def.to);
   const reset = () => { setQ(""); setTeam(""); setSort(""); setFrom(def.from); setTo(def.to); };
 
@@ -112,7 +115,10 @@ export default function LoadStats() {
       <div className={listCard} aria-busy={list.loading}>
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line-2)] px-4 py-3">
           <span className="text-[13px] font-bold text-[var(--ink-2)]">{list.total ? `${list.total} orang` : "Daftar pelayan"}</span>
-          <button type="button" onClick={download} disabled={busy || !sum} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>{busy ? "Menyiapkan…" : "Unduh Excel"}</button>
+          <div className="flex items-center gap-2">
+            {list.data?.canEditRule && <button type="button" onClick={() => setRuleOpen(true)} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>Atur batas</button>}
+            <button type="button" onClick={download} disabled={busy || !sum} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>{busy ? "Menyiapkan…" : "Unduh Excel"}</button>
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 px-4 py-3">
@@ -198,10 +204,13 @@ export default function LoadStats() {
       <div className="flex flex-col gap-1.5 text-xs font-semibold leading-relaxed text-[var(--ink-2)]">
         <p className="m-0">Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.</p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
-        <p className="m-0">Beban tinggi: sedikitnya 3 ibadah dan sedikitnya 1,5 kali rata-rata. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
+        <p className="m-0">Beban tinggi: {heavyRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
         {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}
         {list.data?.truncated && <p className="m-0 text-[#6F4304]">Datanya terlalu banyak sehingga dipotong. Persempit periodenya.</p>}
       </div>
+      {ruleOpen && sum && (
+        <HeavyRuleDialog rule={rule} average={sum.average} onClose={() => setRuleOpen(false)} onSaved={list.reload} />
+      )}
     </div>
   );
 }
