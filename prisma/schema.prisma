@@ -535,6 +535,27 @@ model Booking {
   @@index([sourceType, sourceId])
 }
 
+/// Peminjaman ruangan yang dicatat Admin Ruangan (orang yang dihubungi bila ada yang mau meminjam ruangan). Berdiri sendiri dari acara dan rapat;
+/// jam ruangannya dikunci lewat Booking (sourceType LOAN, sourceId = id baris ini) supaya tidak bentrok dengan ibadah, latihan, rapat, atau peminjaman lain.
+/// Tanpa relasi ke Room/Person (seperti Booking): nama peminjam disimpan apa adanya, `borrowerPersonId` hanya terisi bila dipilih dari data jemaat.
+model RoomLoan {
+  id               String    @id @default(uuid())
+  tenantId         String
+  roomId           String
+  startsAt         DateTime  @db.Timestamptz(3)
+  endsAt           DateTime  @db.Timestamptz(3)
+  borrowerPersonId String? // dipilih dari data jemaat (hanya baca); kosong = nama diketik (bukan jemaat / tamu)
+  borrowerName     String // nama peminjam saat dicatat
+  groupName        String // dari kelompok apa
+  purpose          String // untuk acara apa
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime? // dibatalkan = jam ruangan dilepas
+
+  @@index([tenantId, roomId, startsAt])
+}
+
 // ───────── Pendukung ─────────
 model DocSequence { // penomoran per bulan per tenant, retry P2002
   id       String @id @default(uuid())

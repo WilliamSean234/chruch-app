@@ -200,7 +200,7 @@ type RoleInfo = { code: string; count: number; max: number | null; limitable: bo
 type RoleSummary = { roles: RoleInfo[]; viewerTwoFactor: boolean; canSetLimits: boolean };
 
 function RoleDialog({ acc, teams, isSuper, self, onClose, patch, onDone, onTransferred }: { acc: Acc; teams: Team[]; isSuper: boolean; self: boolean; onClose: () => void; patch: PatchFn; onDone: () => void; onTransferred: (message: string) => void }) {
-  const options = ["PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
+  const options = ["PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
   const [sel, setSel] = useState<string[]>(acc.roleCodes);
   const [teamId, setTeamId] = useState(acc.teamTypeId ?? "");
   const [busy, setBusy] = useState(false);

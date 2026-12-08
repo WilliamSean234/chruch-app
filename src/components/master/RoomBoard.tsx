@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import RoomManager, { RoomDialog } from "./RoomManager";
+import LoanDialog, { type LoanForm } from "./LoanDialog";
 import { callApi, errMsg, hmInput, inputCls } from "@/components/jadwal/api";
 import { FilterBar, FSearch, FSelect } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import RoomOptions from "@/components/ui/RoomOptions";
 import { useClientPaging } from "@/components/ui/usePagedList";
 import { stickyPage } from "@/components/ui/sticky";
-import { floorText, MONTHS, REHEARSAL_TONE, toneFor, ymd } from "@/lib/ui";
+import { floorText, LOAN_TONE, MONTHS, REHEARSAL_TONE, toneFor, ymd } from "@/lib/ui";
 
-type Item = { kind: "EVENT" | "REHEARSAL"; eventId: string; title: string; number: string; status: string; seq: number | null; startsAt: string; endsAt: string; meeting?: boolean; restricted?: boolean };
+type LoanInfo = { id: string; roomId: string; groupName: string; purpose: string; borrowerName?: string; borrowerPersonId?: string | null };
+type Item = { kind: "EVENT" | "REHEARSAL" | "LOAN"; eventId: string; title: string; number: string; status: string; seq: number | null; startsAt: string; endsAt: string; meeting?: boolean; restricted?: boolean; loan?: LoanInfo };
 type Room = { id: string; name: string; floor: number | null; isActive: boolean; items: Item[] };
 type Avail = { available: boolean; roomName: string; conflicts: string[]; inactive: boolean };
 
@@ -36,7 +38,12 @@ const dayMin = (iso: string, date: string) => {
   return h * 60 + m;
 };
 
-export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeetings = true }: { canManage: boolean; canOpenEvents?: boolean; canOpenMeetings?: boolean }) {
+/** Nilai dasar tampilan satu pemakaian di papan: warna, judul, baris kedua, dan apakah itu peminjaman. */
+const toneOf = (it: Item) => (it.kind === "LOAN" ? LOAN_TONE : it.kind === "REHEARSAL" ? REHEARSAL_TONE : toneFor(it.title));
+const labelOf = (it: Item) => (it.kind === "LOAN" ? it.title : it.kind === "REHEARSAL" ? `Latihan ${it.seq} · ${it.title.replace(/^ibadah\s+/i, "")}` : toneFor(it.title).short);
+const hoverOf = (it: Item) => (it.kind === "LOAN" ? `Peminjaman: ${it.title} (${it.loan?.groupName ?? ""})${it.loan?.borrowerName ? ` · ${it.loan.borrowerName}` : ""}` : `${it.title} (${it.number})${it.status === "DRAFT" ? " · Draf" : ""}`);
+
+export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeetings = true, canLoan = false }: { canManage: boolean; canOpenEvents?: boolean; canOpenMeetings?: boolean; /** Admin Ruangan dan Superadmin: boleh mencatat, mengubah, dan membatalkan peminjaman */ canLoan?: boolean }) {
   const today = ymd(new Date());
   const [date, setDate] = useState(today);
   const [strip, setStrip] = useState(today);
@@ -45,6 +52,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
   const [version, setVersion] = useState(0);
   const [listVersion, setListVersion] = useState(0);
   const [newOpen, setNewOpen] = useState(false);
+  const [loanDlg, setLoanDlg] = useState<LoanForm | null>(null);
   const [boardQ, setBoardQ] = useState("");
   const [boardFloor, setBoardFloor] = useState("");
 
@@ -89,6 +97,11 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
     window.addEventListener(NEW_ROOM_EVENT, open);
     return () => window.removeEventListener(NEW_ROOM_EVENT, open);
   }, []);
+
+  const openLoan = useCallback((it: Item) => {
+    if (!canLoan || !it.loan) return;
+    setLoanDlg({ id: it.loan.id, roomId: it.loan.roomId, date: ymd(it.startsAt), startTime: hmInput(it.startsAt), endTime: hmInput(it.endsAt), borrowerPersonId: it.loan.borrowerPersonId ?? null, borrowerName: it.loan.borrowerName ?? "", groupName: it.loan.groupName, purpose: it.loan.purpose });
+  }, [canLoan]);
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(strip, i));
   const pickDate = (d: string) => { setDate(d); if (d < strip || d > addDays(strip, 6)) setStrip(d); };
@@ -178,7 +191,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
         {rooms && rooms.length > 0 && (
           <div className="mt-3 flex flex-col gap-2.5 md:hidden">
             {shown.length === 0 && <p className="py-2 text-sm font-semibold text-[var(--ink-2)]">Tidak ada ruangan yang cocok dengan filter ini.</p>}
-            {boardPage.slice.map((r) => <RoomCardMobile key={r.id} room={r} date={date} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} />)}
+            {boardPage.slice.map((r) => <RoomCardMobile key={r.id} room={r} date={date} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} onLoan={canLoan ? openLoan : undefined} />)}
           </div>
         )}
         {rooms && rooms.length > 0 && (
@@ -193,7 +206,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
                 </div>
               </div>
               {shown.length === 0 && <p className="py-4 text-sm font-semibold text-[var(--ink-2)]">Tidak ada ruangan yang cocok dengan filter ini.</p>}
-              {boardPage.slice.map((r) => <RoomRow key={r.id} room={r} date={date} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} />)}
+              {boardPage.slice.map((r) => <RoomRow key={r.id} room={r} date={date} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} onLoan={canLoan ? openLoan : undefined} />)}
             </div>
           </div>
         )}
@@ -213,6 +226,14 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink-2)] max-md:min-w-0 max-md:flex-1">Mulai<input type="time" className={`${inputCls} !w-36 max-md:!w-full`} value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <label className="flex flex-col gap-1.5 text-xs font-semibold text-[var(--ink-2)] max-md:min-w-0 max-md:flex-1">Selesai<input type="time" className={`${inputCls} !w-36 max-md:!w-full`} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
           </div>
+          {canLoan && (
+            <div className="mt-3">
+              <button type="button" disabled={!checkRoom || !!avail?.inactive || avail?.available === false}
+                onClick={() => setLoanDlg({ roomId: checkRoom, date, startTime: start, endTime: end, borrowerPersonId: null, borrowerName: "", groupName: "", purpose: "" })}
+                className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50">＋ Catat peminjaman ruangan ini</button>
+              <p className="mt-1.5 text-xs font-medium text-[var(--ink-2)]">Memakai ruangan, tanggal, dan jam yang sedang dicek di atas. Klik blok hijau di papan untuk mengubah atau membatalkan peminjaman.</p>
+            </div>
+          )}
           <div className="mt-4" aria-live="polite">
             {availErr && <Banner tone="warn">{availErr}</Banner>}
             {avail && avail.inactive && <Banner tone="warn">{avail.roomName} sedang dinonaktifkan.</Banner>}
@@ -228,6 +249,7 @@ export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeet
         <div className="mt-4"><RoomManager canManage={canManage} version={listVersion} onChange={reload} /></div>
       </section>
 
+      {loanDlg && <LoanDialog rooms={active} initial={loanDlg} onClose={() => setLoanDlg(null)} onSaved={() => { setLoanDlg(null); reload(); }} />}
       {newOpen && <RoomDialog room={null} onClose={() => setNewOpen(false)} onSaved={() => { setNewOpen(false); reload(); setListVersion((v) => v + 1); }} />}
     </div>
   );
@@ -244,7 +266,7 @@ const Banner = ({ tone, children }: { tone: "ok" | "bad" | "warn"; children: Rea
   <p className={`flex items-center gap-2.5 rounded-xl px-4 py-3.5 text-sm font-bold ${tone === "ok" ? "bg-[#E3F4E8] text-[#1B6B34]" : tone === "bad" ? "bg-[#FDE8E8] text-[#9B1C1C]" : "bg-[#FFFBF0] text-[#6F4304]"}`}>{children}</p>
 );
 
-function RoomRow({ room, date, canOpenEvents, canOpenMeetings }: { room: Room; date: string; canOpenEvents: boolean; canOpenMeetings: boolean }) {
+function RoomRow({ room, date, canOpenEvents, canOpenMeetings, onLoan }: { room: Room; date: string; canOpenEvents: boolean; canOpenMeetings: boolean; onLoan?: (it: Item) => void }) {
   // tempatkan blok yang beririsan di baris (lajur) berbeda
   const placed = useMemo(() => {
     const lanes: number[] = [];
@@ -272,23 +294,25 @@ function RoomRow({ room, date, canOpenEvents, canOpenMeetings }: { room: Room; d
       <div>
         <div className="relative rounded-xl border border-[var(--line)] bg-[var(--surface-2)]" style={{ height, backgroundImage: "repeating-linear-gradient(to right, var(--line-2) 0 1px, transparent 1px 12.5%)" }}>
           {placed.vis.map(({ it, s, e, lane }) => {
-            const tone = it.kind === "REHEARSAL" ? REHEARSAL_TONE : toneFor(it.title);
-            const label = it.kind === "REHEARSAL" ? `Latihan ${it.seq} · ${it.title.replace(/^ibadah\s+/i, "")}` : toneFor(it.title).short;
+            const tone = toneOf(it);
+            const label = labelOf(it);
             const time = `${dot(hmInput(it.startsAt))}–${dot(hmInput(it.endsAt))}`;
-            const clickable = !it.restricted && (it.meeting ? canOpenMeetings : canOpenEvents);
+            const isLoan = it.kind === "LOAN";
+            const clickable = isLoan ? !!onLoan : !it.restricted && (it.meeting ? canOpenMeetings : canOpenEvents);
             const cls = `absolute flex flex-col justify-center overflow-hidden rounded-[10px] px-2.5 leading-tight ${clickable ? "hover:brightness-95" : "cursor-default"}`;
             const style = {
               left: `${((s - FROM) / SPAN) * 100}%`, width: `${Math.max(((e - s) / SPAN) * 100, 3)}%`, top: 6 + lane * (H + 6), height: H,
               background: tone.bg, color: tone.fg, border: `1.5px ${it.status === "DRAFT" ? "dashed" : "solid"} ${tone.dot}`,
             };
-            const title = `${it.title} (${it.number})${it.status === "DRAFT" ? " · Draf" : ""}`;
+            const title = hoverOf(it);
             const inner = (
               <>
                 <span className="truncate text-[13px] font-extrabold">{label}</span>
-                <span className="truncate text-xs font-semibold">{time}</span>
+                <span className="truncate text-xs font-semibold">{isLoan && it.loan ? `${time} · ${it.loan.groupName}` : time}</span>
               </>
             );
             const key = `${it.kind}-${it.eventId}-${it.startsAt}`;
+            if (isLoan && onLoan) return <button key={key} type="button" title={title} className={`${cls} text-left`} style={style} onClick={() => onLoan(it)}>{inner}</button>;
             return clickable ? (
               <Link key={key} href={it.meeting ? `/rapat/${it.eventId}` : `/jadwal/${it.eventId}`} title={title} className={cls} style={style}>{inner}</Link>
             ) : (
@@ -305,7 +329,7 @@ function RoomRow({ room, date, canOpenEvents, canOpenMeetings }: { room: Room; d
 }
 
 /** HP: satu kartu per ruangan. Ruangan kosong cukup satu baris; yang terpakai menampilkan bilah ringkas dan daftar jam. */
-function RoomCardMobile({ room, date, canOpenEvents, canOpenMeetings }: { room: Room; date: string; canOpenEvents: boolean; canOpenMeetings: boolean }) {
+function RoomCardMobile({ room, date, canOpenEvents, canOpenMeetings, onLoan }: { room: Room; date: string; canOpenEvents: boolean; canOpenMeetings: boolean; onLoan?: (it: Item) => void }) {
   const items = useMemo(() => [...room.items].sort((a, b) => a.startsAt.localeCompare(b.startsAt)), [room.items]);
   const meta = floorText(room.floor);
   const name = `${room.name}${room.isActive ? "" : " (nonaktif)"}`;
@@ -337,28 +361,30 @@ function RoomCardMobile({ room, date, canOpenEvents, canOpenMeetings }: { room: 
           const s = Math.max(dayMin(it.startsAt, date), FROM);
           const e = Math.min(dayMin(it.endsAt, date), TO);
           if (e <= s) return null;
-          const tone = it.kind === "REHEARSAL" ? REHEARSAL_TONE : toneFor(it.title);
+          const tone = toneOf(it);
           return <span key={`${it.kind}-${it.eventId}-${it.startsAt}`} className="absolute inset-y-0 rounded-full" style={{ left: `${((s - FROM) / SPAN) * 100}%`, width: `${Math.max(((e - s) / SPAN) * 100, 2)}%`, background: tone.dot }} />;
         })}
       </div>
       <div className="flex flex-col gap-1.5">
         {items.map((it) => {
-          const tone = it.kind === "REHEARSAL" ? REHEARSAL_TONE : toneFor(it.title);
-          const label = it.kind === "REHEARSAL" ? `Latihan ${it.seq} · ${it.title.replace(/^ibadah\s+/i, "")}` : toneFor(it.title).short;
+          const tone = toneOf(it);
+          const label = labelOf(it);
           const time = `${dot(hmInput(it.startsAt))}–${dot(hmInput(it.endsAt))}`;
-          const clickable = !it.restricted && (it.meeting ? canOpenMeetings : canOpenEvents);
+          const isLoan = it.kind === "LOAN";
+          const clickable = isLoan ? !!onLoan : !it.restricted && (it.meeting ? canOpenMeetings : canOpenEvents);
           const draft = it.status === "DRAFT";
           const cls = "flex items-center gap-2.5 rounded-lg px-2.5 py-2";
           const style = { background: tone.bg, color: tone.fg, border: `1.5px ${draft ? "dashed" : "solid"} ${tone.dot}` };
           const key = `${it.kind}-${it.eventId}-${it.startsAt}`;
-          const title = `${it.title} (${it.number})${draft ? " · Draf" : ""}`;
+          const title = hoverOf(it);
           const inner = (
             <>
               <span className="w-[84px] flex-none whitespace-nowrap text-xs font-bold tabular-nums">{time}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold">{label}</span>
-              {draft && <span className="flex-none text-[11px] font-bold opacity-80">Draf</span>}
+              {isLoan && it.loan ? <span className="max-w-[40%] flex-none truncate text-[11px] font-bold opacity-80">{it.loan.groupName}</span> : draft && <span className="flex-none text-[11px] font-bold opacity-80">Draf</span>}
             </>
           );
+          if (isLoan && onLoan) return <button key={key} type="button" title={title} className={`${cls} text-left active:brightness-95`} style={style} onClick={() => onLoan(it)}>{inner}</button>;
           return clickable
             ? <Link key={key} href={it.meeting ? `/rapat/${it.eventId}` : `/jadwal/${it.eventId}`} title={title} className={`${cls} active:brightness-95`} style={style}>{inner}</Link>
             : <div key={key} title={title} className={cls} style={style}>{inner}</div>;

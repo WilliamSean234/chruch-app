@@ -52,6 +52,7 @@ const ROLE_MAP: Record<string, { code: string; label: string }> = {
   penjadwal: { code: "PENJADWAL", label: "Penjadwal" },
   "admin tim": { code: "ADMIN_TIM", label: "Admin Tim" },
   "admin jemaat": { code: "ADMIN_JEMAAT", label: "Admin Jemaat" },
+  "admin ruangan": { code: "ADMIN_RUANGAN", label: "Admin Ruangan" },
   "petugas absen": { code: "PETUGAS_ABSEN", label: "Petugas Absen" },
   pelayan: { code: "PELAYAN", label: "Pelayan" },
 };

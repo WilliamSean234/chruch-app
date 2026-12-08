@@ -10,7 +10,7 @@ export default async function RuanganPage() {
   const canOpenMeetings = true; // rapat khusus anggota kelompok sudah ditandai "restricted" oleh server dan tidak bisa dibuka
   return (
     <AppShell active="ruangan" title="Ruangan" subtitle="Pemakaian ruangan untuk ibadah, latihan, dan rapat" actions={canManage ? <NewRoomButton /> : null}>
-      <RoomBoard canManage={canManage} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} />
+      <RoomBoard canManage={canManage} canOpenEvents={canOpenEvents} canOpenMeetings={canOpenMeetings} canLoan={can(u, "room.loan")} />
     </AppShell>
   );
 }

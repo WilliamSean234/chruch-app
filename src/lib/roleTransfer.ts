@@ -12,7 +12,7 @@ import { blockedByOwner } from "./ownerRules";
 import { audit } from "./audit";
 import { effectiveLimit, LIMITABLE_ROLES, SEAT_MAX, transferVerdict, validateLimits } from "./roleTransferRules";
 
-const ROLE_CODES = ["SUPERADMIN", "PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "PETUGAS_ABSEN", "PELAYAN", "PENGAWAS"] as const;
+const ROLE_CODES = ["SUPERADMIN", "PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PETUGAS_ABSEN", "PELAYAN", "PENGAWAS"] as const;
 const HOLDERS_MAX = 100; // daftar pemegang yang dikirim per role (jumlahnya tetap lengkap)
 
 const personOk = { OR: [{ personId: null }, { person: { is: { deletedAt: null } } }] };

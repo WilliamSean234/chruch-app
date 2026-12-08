@@ -3,6 +3,7 @@ import { openTitleSafe } from "./meetingCrypto";
 import { prisma } from "./prisma";
 import { conflict, badRequest, notFound } from "./errors";
 import { meetingPublicTitle } from "./meetingLabel";
+import { loanLabel } from "./roomLoanRules";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -31,6 +32,11 @@ export async function roomConflict(tenantId: string, roomId: string, startsAt: D
   if (!rows.length) return null;
   const labels: string[] = [];
   for (const r of rows) {
+    if (r.sourceType === "LOAN") {
+      const ln = await prisma.roomLoan.findUnique({ where: { id: r.sourceId }, select: { purpose: true, groupName: true } });
+      labels.push(`Peminjaman ${ln ? loanLabel(ln.purpose, ln.groupName) : "ruangan"} (${fmt(r.startsAt)}–${fmt(r.endsAt).slice(-5)})`);
+      continue;
+    }
     if (r.sourceType === "EVENT") {
       const ev = await prisma.event.findUnique({ where: { id: r.sourceId }, include: { group: { select: { name: true } } } });
       // rapat khusus anggota kelompok: nama kelompok dan topik tidak disebut kepada penanya
@@ -57,7 +63,7 @@ export async function assertRoomFree(tenantId: string, roomId: string, startsAt:
   if (c) throw conflict(`Ruangan sudah dipakai pada jam itu: ${c.join("; ")}.`, { conflicts: c });
 }
 
-export const bookRoom = (tx: Tx, a: { tenantId: string; roomId: string; startsAt: Date; endsAt: Date; sourceType: "EVENT" | "REHEARSAL"; sourceId: string }) =>
+export const bookRoom = (tx: Tx, a: { tenantId: string; roomId: string; startsAt: Date; endsAt: Date; sourceType: "EVENT" | "REHEARSAL" | "LOAN"; sourceId: string }) =>
   tx.booking.create({ data: { tenantId: a.tenantId, resourceType: "ROOM", resourceId: a.roomId, startsAt: a.startsAt, endsAt: a.endsAt, sourceType: a.sourceType, sourceId: a.sourceId } });
 
 /** Lepas pemakaian (soft delete) agar slot bisa dipakai lagi. */

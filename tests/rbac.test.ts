@@ -82,3 +82,18 @@ test("acara DRAFT hanya terlihat oleh yang mengatur acara (Superadmin dan Penjad
   assert.equal(canSeeDraftEvents(user([role("ADMIN_TIM", "tim-1")], ["assignment.write", "rehearsal.write", "person.write"])), false);
   assert.equal(canSeeDraftEvents(user([role("PELAYAN")])), false);
 });
+
+test("Admin Ruangan: hanya mengelola peminjaman ruangan, tanpa izin lain dan tanpa cakupan tim", () => {
+  const u = user([role("ADMIN_RUANGAN")], ["room.loan", "calendar.read", "schedule.read-own"]);
+  assert.equal(can(u, "room.loan"), true);
+  assert.equal(can(u, "calendar.read"), true);
+  // tidak ada akses ke hal lain
+  for (const p of ["person.write", "person.manage", "master.write", "event.write", "assignment.write", "rehearsal.write", "event.publish", "template.write", "attendance.write", "user.manage", "audit.read", "booking.override"]) {
+    assert.equal(can(u, p), false, p);
+  }
+  assert.deepEqual(teamScope(u), []); // tidak boleh mengatur tim mana pun
+  assert.equal(canManagePeople(u), false);
+  assert.equal(canSeeDraftEvents(u), false);
+  assert.throws(() => requirePermission(user([role("PELAYAN")]), "room.loan"));
+  assert.equal(can(user([role("SUPERADMIN", null, true)]), "room.loan"), true);
+});

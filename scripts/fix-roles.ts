@@ -14,6 +14,7 @@ const WANT: Record<string, string[]> = {
   ADMIN_TIM: ["person.write", "assignment.write", "rehearsal.write", "calendar.read", "schedule.read-own"],
   ADMIN_JEMAAT: ["person.write", "person.manage", "calendar.read", "schedule.read-own"],
   PETUGAS_ABSEN: ["attendance.write", "calendar.read", "schedule.read-own"],
+  ADMIN_RUANGAN: ["room.loan", "calendar.read", "schedule.read-own"],
   PELAYAN: ["calendar.read", "schedule.read-own"],
 };
 

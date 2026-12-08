@@ -304,6 +304,8 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "meeting.minutes.finalize": how = num(p.version) !== null ? `Versi ${p.version}` : null; break;
     case "meeting.minutes.revise": how = [num(p.version) !== null ? `Menjadi versi ${p.version}` : null, p.hasReason === true ? "disertai alasan" : null].filter(Boolean).join(" · ") || null; break;
     case "report.load.download": how = str(p.periode) ? `${p.periode}${num(p.orang) !== null ? ` · ${p.orang} orang` : ""}` : null; break;
+    case "room.loan.create": case "room.loan.update": how = [str(p.room), str(p.peminjam) ? `Peminjam: ${p.peminjam}` : null].filter(Boolean).join(" · ") || null; break;
+    case "room.loan.cancel": how = str(p.peminjam) ? `Peminjam: ${p.peminjam}` : null; break;
     case "report.load.rule": how = str(p.sebelum) && str(p.sesudah) ? `${p.sebelum} → ${p.sesudah}` : null; break;
     case "backup.download": how = num(p.lembar) !== null ? `${p.lembar} lembar · ${p.baris ?? 0} baris` : null; break;
     case "church.profile.update": how = str(p.name) ? `Nama gereja: ${p.name}` : null; break;

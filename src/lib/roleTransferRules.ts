@@ -2,7 +2,7 @@ import { blockedByOwner, OWNER_MESSAGE } from "./ownerRules";
 import { MAX_SUPERADMINS } from "./superadminLimit";
 
 /** Role yang kursinya bisa diatur Superadmin utama. Superadmin dikunci di kode (MAX_SUPERADMINS); Pelayan dan Petugas Absen jumlahnya banyak, jadi tanpa batas. */
-export const LIMITABLE_ROLES = ["PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "PENGAWAS"] as const;
+export const LIMITABLE_ROLES = ["PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENGAWAS"] as const;
 export const SEAT_MAX = 500;
 const limitable = (code: string) => (LIMITABLE_ROLES as readonly string[]).includes(code);
 

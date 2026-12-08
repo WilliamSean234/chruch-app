@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/session";
 import { requireRoomView } from "@/lib/roomAccess";
 import { roomAvailability } from "@/lib/roomUsage";
 
-const query = z.object({ roomId: z.string().uuid(), date: z.string(), start: z.string(), end: z.string() });
+const query = z.object({ roomId: z.string().uuid(), date: z.string(), start: z.string(), end: z.string(), excludeLoan: z.string().uuid().optional() });
 
 export const GET = handle(async (req: Request) => {
   const u = await requireUser(req);

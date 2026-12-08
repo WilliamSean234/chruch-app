@@ -15,7 +15,7 @@ const query = z.object({
   positionId: z.string().uuid().optional(),
   cgGroupId: z.union([z.string().uuid(), z.literal("NONE")]).optional(), // NONE = belum punya CG
   online: z.enum(["ON", "OFF"]).optional(), // status online akun (ON = sedang online, OFF = punya akun tapi tidak online)
-  role: z.enum(["NO_ACCOUNT", "NO_ROLE", "SUPERADMIN", "PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "PETUGAS_ABSEN", "PELAYAN", "PENGAWAS"]).optional(), // NO_ACCOUNT = belum punya akun, NO_ROLE = akun tanpa role
+  role: z.enum(["NO_ACCOUNT", "NO_ROLE", "SUPERADMIN", "PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PETUGAS_ABSEN", "PELAYAN", "PENGAWAS"]).optional(), // NO_ACCOUNT = belum punya akun, NO_ROLE = akun tanpa role
   groupId: z.union([z.string().uuid(), z.literal("NONE")]).optional(), // kelompok rapat; untuk yang berhak mengelola data orang
   gender: z.enum(["L", "P"]).optional(),
   origin: z.enum(["DALAM", "LUAR"]).optional(),

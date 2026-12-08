@@ -46,6 +46,8 @@ export function toneFor(title: string): EventTone {
   return { bg: "#E9ECF3", fg: "#2F3550", dot: "#5B6285", short };
 }
 export const REHEARSAL_TONE: EventTone = { bg: "#ECEEF4", fg: "#3A3F58", dot: "#6B7090", short: "Latihan" };
+/** Peminjaman ruangan (dicatat Admin Ruangan). */
+export const LOAN_TONE: EventTone = { bg: "#EAF3DD", fg: "#3F5F12", dot: "#7BA23A", short: "Pinjam" };
 
 export const STATUS_LABEL: Record<string, { text: string; bg: string; fg: string }> = {
   PUBLISHED: { text: "Terbit", bg: "#E3F3E7", fg: "#1B6B34" },
@@ -54,7 +56,7 @@ export const STATUS_LABEL: Record<string, { text: string; bg: string; fg: string
 };
 
 export const ROLE_LABEL: Record<string, string> = {
-  SUPERADMIN: "Superadmin", PENJADWAL: "Penjadwal", ADMIN_TIM: "Admin Tim", ADMIN_JEMAAT: "Admin Jemaat", PETUGAS_ABSEN: "Petugas Absen", PELAYAN: "Pelayan", PENGAWAS: "Pengawas",
+  SUPERADMIN: "Superadmin", PENJADWAL: "Penjadwal", ADMIN_TIM: "Admin Tim", ADMIN_JEMAAT: "Admin Jemaat", ADMIN_RUANGAN: "Admin Ruangan", PETUGAS_ABSEN: "Petugas Absen", PELAYAN: "Pelayan", PENGAWAS: "Pengawas",
 };
 
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
