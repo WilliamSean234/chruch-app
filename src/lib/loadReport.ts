@@ -8,15 +8,16 @@ import { sundayPair } from "./seatRules";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
-import { buildLoad, displayName, heavyRuleText, loadFileName, MAX_RANGE_DAYS, rangeError, seatLabel, teamsText, type IdlePerson, type LoadSeat } from "./loadStats";
-import { canEditHeavyRule, getHeavyRule } from "./loadRule";
+import { buildLoad, displayName, loadFileName, loadRuleText, MAX_RANGE_DAYS, rangeError, seatLabel, shiftDay, teamsText, type IdlePerson, type LoadSeat } from "./loadStats";
+import { canEditLoadRule, getLoadRule } from "./loadRule";
 
 export const loadQuery = z
   .object({
     from: z.string(),
     to: z.string(),
     team: z.string().uuid().optional(), // satu tim saja; kosong = semua tim yang boleh dilihat
-    sort: z.enum(["beban", "sedikit", "nama"]).default("beban"),
+    sort: z.enum(["beban", "sedikit", "nama", "tingkat"]).default("beban"),
+    level: z.enum(["TINGGI", "SEDANG", "WAJAR", "BELUM"]).optional(), // saring menurut tingkat beban; hanya untuk daftar di layar
     search: z.string().trim().max(80).optional(), // cari nama; hanya untuk daftar di layar
 
     format: z.enum(["xlsx"]).optional(),
@@ -79,7 +80,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
       },
       select: { personId: true, person: { select: { name: true, title: true } }, ministry: { select: { name: true, sortOrder: true } } },
     }),
-    getHeavyRule(u.tenantId),
+    getLoadRule(u.tenantId),
   ]);
 
   const truncated = seatRows.length > MAX_SEATS;
@@ -87,7 +88,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
     personId: s.personId!, personName: s.person ? displayName(s.person) : "Pelayan", eventId: s.eventId,
     // Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah
     unit: s.event.template && sundayPair(s.event.template.name) ? `minggu:${localParts(s.event.startsAt).date}` : s.eventId,
-    at: s.event.startsAt.toISOString(),
+    at: s.event.startsAt.toISOString(), day: localParts(s.event.startsAt).date,
     teamTypeId: s.teamTypeId, teamName: s.ministry.teamType.name, ministryName: s.ministry.name,
     title: s.event.title, seat: seatLabel(s.ministry.name, s.slotNo),
   }));
@@ -119,7 +120,26 @@ async function compute(u: AuthUser, q: LoadQuery) {
     for (const r of prev) if (r.personId && !lastBefore.has(r.personId)) lastBefore.set(r.personId, r.event.startsAt.toISOString());
   }
 
-  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule);
+  // hari tugas SEBELUM periode (sampai `mediumDays` hari ke belakang) bagi yang bertugas di periode ini, supaya tugas pertama di periode ikut dibandingkan
+  const prior = new Map<string, string[]>();
+  if (served.size) {
+    const back = await prisma.eventAssignment.findMany({
+      where: {
+        tenantId: u.tenantId, personId: { in: [...served] },
+        ...(teamFilter ? { teamTypeId: { in: teamFilter } } : {}),
+        event: { ...eventWhere, startsAt: { gte: zonedToUtc(shiftDay(q.from, -rule.mediumDays), "00:00"), lt: gte } },
+      },
+      select: { personId: true, event: { select: { startsAt: true } } },
+      take: MAX_SEATS,
+    });
+    for (const r of back) {
+      const list = prior.get(r.personId!) ?? [];
+      list.push(localParts(r.event.startsAt).date);
+      prior.set(r.personId!, list);
+    }
+  }
+
+  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior);
   return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
 }
 
@@ -128,12 +148,12 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
   const pg = resolvePaging(q);
   const d = await compute(u, q);
   const needle = q.search?.toLowerCase();
-  const rows = needle ? d.rows.filter((r) => r.name.toLowerCase().includes(needle)) : d.rows;
+  const rows = d.rows.filter((r) => (!needle || r.name.toLowerCase().includes(needle)) && (!q.level || r.level === q.level));
   return {
     ...pageOf(rows.slice(pg.skip, pg.skip + pg.take), rows.length, pg),
     summary: d.summary,
     rule: d.rule,
-    canEditRule: canEditHeavyRule(u),
+    canEditRule: canEditLoadRule(u),
     scoped: d.scoped,
     truncated: d.truncated,
     options: { teams: d.teams, years: d.years },
@@ -143,14 +163,14 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
 /** Berkas Excel: semua baris (tanpa paging) plus lembar petunjuk cara membaca angkanya. */
 export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
   const d = await compute(u, q);
-  const LEVEL = { BELUM: "Belum bertugas", TINGGI: "Beban tinggi", WAJAR: "" } as const;
+  const LEVEL = { BELUM: "Belum bertugas", TINGGI: "Beban tinggi", SEDANG: "Beban sedang", WAJAR: "" } as const;
   const table = tableSheet(
     "Beban pelayan",
     [
       { head: "Nama", width: 30 }, { head: "Posisi utama", width: 22 }, { head: "Ibadah", width: 10 }, { head: "Kursi", width: 10 },
-      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Keterangan", width: 16 }, { head: "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
+      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat (hari)", width: 14 }, { head: "Keterangan", width: 16 }, { head: "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
     ],
-    d.rows.map((r) => [r.name, r.main, r.events, r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", LEVEL[r.level],
+    d.rows.map((r) => [r.name, r.main, r.events, r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", r.closest ? r.closest.gap : "", LEVEL[r.level],
       r.services.map((x) => `${dateText(new Date(x.at))} ${timeText(new Date(x.at))} ${x.title} (${x.seat})`).join("; ")]),
   );
   const note = noteSheet("Petunjuk", [
@@ -160,7 +180,8 @@ export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
     "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah. Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama juga dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",
-    `- Beban tinggi: ${heavyRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}.`,
+    `- Tingkat beban memakai jarak antar hari bertugas, bukan rata-rata: ${loadRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}. Yang dilihat tugas sebelumnya, termasuk sebelum periode. Dua ibadah di hari yang sama bukan beban.`,
+    "- Jarak terdekat (hari): jarak paling pendek antara dua hari tugasnya. Tingkat orang = yang tertinggi di antara hari-hari tugasnya.",
     "- Belum bertugas: orang yang tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini. Tanggal terakhir diambil dari jadwal sebelum periode (dibatasi data yang dibaca).",
     `- Rentang paling lama ${MAX_RANGE_DAYS} hari.`,
     ...(d.truncated ? ["- Data dipotong karena terlalu banyak kursi. Persempit periodenya."] : []),

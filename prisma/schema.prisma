@@ -15,9 +15,10 @@ model Tenant {
   tagline   String? // baris kecil di bawah nama gereja (bawaan: "Penjadwalan gereja")
   address   String?
   phone     String?
-  /// Batas "beban tinggi" di statistik beban pelayan (lib/loadStats): sedikitnya `loadHeavyMin` ibadah DAN sedikitnya `loadHeavyFactor` kali rata-rata. Kosong = angka bawaan (3 dan 1,5).
-  loadHeavyMin    Int?
-  loadHeavyFactor Float?
+  /// Tingkat beban pelayan menurut jarak hari (lib/loadStats): bertugas lagi paling lama `loadHighDays` hari setelah tugas sebelumnya = tinggi,
+  /// paling lama `loadMediumDays` hari = sedang. Kosong = angka bawaan (7 dan 14).
+  loadHighDays   Int?
+  loadMediumDays Int?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 }

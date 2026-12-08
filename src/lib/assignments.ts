@@ -12,6 +12,7 @@ import { nameKey } from "./names";
 import { afterResponse } from "./notify";
 import { notifySeatChange } from "./eventNotify";
 import { settleSwapsOnSeatChange } from "./swaps";
+import { loadHintsFor } from "./loadHints";
 
 export const assignBody = z.object({
   personId: z.string().uuid().nullable(), // null = kosongkan kursi
@@ -278,6 +279,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
   const conflicts = await personConflicts(u.tenantId, people.map((p) => p.id), ranges, { excludeAssignmentId: assignmentId, currentEventId: eventId });
   const others = await eventSeats(eventId, assignmentId);
   const ebm = await ebmPeople(u.tenantId, [...people.map((p) => p.id), ...others.map((o) => o.personId!)]);
+  const { hints } = await loadHintsFor(u, { id: eventId, startsAt: seat.event.startsAt }, people.map((p) => p.id)); // beban: sudah melayani dalam beberapa hari sebelum acara ini?
 
   const rows = people.map((p) => {
     const v = judgeAgainstEvent(seat, p, others, ebm);
@@ -289,6 +291,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
       isCurrent: seat.personId === p.id,
       conflicts: [...(v.blocked ? [v.blocked] : []), ...list.map((c) => c.label)],
       notes: [...v.notes, ...(v.ebmWarning ? [v.ebmWarning] : [])], // catatan, bukan larangan
+      load: hints.get(p.id) ?? null, // petunjuk beban; bukan larangan
     };
   });
   const sortCapableFirst = (a: (typeof rows)[number], b: (typeof rows)[number]) => Number(b.capable) - Number(a.capable);

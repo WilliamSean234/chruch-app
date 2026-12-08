@@ -3,45 +3,47 @@ import { prisma } from "./prisma";
 import { audit } from "./audit";
 import { ApiError, notFound } from "./errors";
 import { can, requirePermission, type AuthUser } from "./rbac";
-import { DEFAULT_HEAVY_RULE, heavyRuleError, isDefaultRule, type HeavyRule, type HeavyRuleInfo } from "./loadStats";
+import { DEFAULT_LOAD_RULE, isDefaultRule, loadRuleError, type LoadRule, type LoadRuleInfo } from "./loadStats";
 
-/** Batas "beban tinggi" di statistik beban pelayan, disimpan per gereja. Kosong = angka bawaan. Yang boleh mengubah: Superadmin dan Penjadwal (event.write). */
-
-export const heavyRuleBody = z.union([
+/**
+ * Batas tingkat beban pelayan menurut jarak hari, disimpan per gereja. Kosong = bawaan (7 hari = tinggi, 14 hari = sedang).
+ * Yang boleh mengubah: Superadmin dan Penjadwal (event.write).
+ */
+export const loadRuleBody = z.union([
   z.object({ reset: z.literal(true) }),
-  z.object({ min: z.number().int(), factor: z.number() }),
+  z.object({ highDays: z.number().int(), mediumDays: z.number().int() }),
 ]);
 
-export const canEditHeavyRule = (u: AuthUser): boolean => can(u, "event.write");
+export const canEditLoadRule = (u: AuthUser): boolean => can(u, "event.write");
 
-const info = (r: HeavyRule): HeavyRuleInfo => ({ ...r, isDefault: isDefaultRule(r) });
+const info = (r: LoadRule): LoadRuleInfo => ({ ...r, isDefault: isDefaultRule(r) });
 
 /** Angka yang berlaku untuk gereja ini; bagian yang kosong atau rusak memakai bawaan. */
-export function ruleOf(t: { loadHeavyMin: number | null; loadHeavyFactor: number | null } | null): HeavyRule {
-  const r: HeavyRule = { min: t?.loadHeavyMin ?? DEFAULT_HEAVY_RULE.min, factor: t?.loadHeavyFactor ?? DEFAULT_HEAVY_RULE.factor };
-  return heavyRuleError(r) ? DEFAULT_HEAVY_RULE : r;
+export function ruleOf(t: { loadHighDays: number | null; loadMediumDays: number | null } | null): LoadRule {
+  const r: LoadRule = { highDays: t?.loadHighDays ?? DEFAULT_LOAD_RULE.highDays, mediumDays: t?.loadMediumDays ?? DEFAULT_LOAD_RULE.mediumDays };
+  return loadRuleError(r) ? DEFAULT_LOAD_RULE : r;
 }
 
-export async function getHeavyRule(tenantId: string): Promise<HeavyRuleInfo> {
-  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { loadHeavyMin: true, loadHeavyFactor: true } });
+export async function getLoadRule(tenantId: string): Promise<LoadRuleInfo> {
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { loadHighDays: true, loadMediumDays: true } });
   return info(ruleOf(t));
 }
 
-export async function setHeavyRule(u: AuthUser, body: z.infer<typeof heavyRuleBody>): Promise<HeavyRuleInfo> {
+export async function setLoadRule(u: AuthUser, body: z.infer<typeof loadRuleBody>): Promise<LoadRuleInfo> {
   requirePermission(u, "event.write");
-  const before = await getHeavyRule(u.tenantId);
-  const next: HeavyRule = "reset" in body ? DEFAULT_HEAVY_RULE : { min: body.min, factor: body.factor };
-  const bad = heavyRuleError(next);
+  const before = await getLoadRule(u.tenantId);
+  const next: LoadRule = "reset" in body ? DEFAULT_LOAD_RULE : { highDays: body.highDays, mediumDays: body.mediumDays };
+  const bad = loadRuleError(next);
   if (bad) throw new ApiError(422, "VALIDATION", bad);
   const res = await prisma.tenant.updateMany({
     where: { id: u.tenantId, deletedAt: null },
     // sama dengan bawaan = simpan kosong, supaya bila bawaan nanti berubah gereja ini ikut
-    data: isDefaultRule(next) ? { loadHeavyMin: null, loadHeavyFactor: null } : { loadHeavyMin: next.min, loadHeavyFactor: next.factor },
+    data: isDefaultRule(next) ? { loadHighDays: null, loadMediumDays: null } : { loadHighDays: next.highDays, loadMediumDays: next.mediumDays },
   });
   if (res.count === 0) throw notFound("Gereja");
   await audit({
     tenantId: u.tenantId, userId: u.userId, action: "report.load.rule", entity: "Tenant", entityId: u.tenantId,
-    payload: { sebelum: `${before.min} ibadah, ${before.factor}x`, sesudah: `${next.min} ibadah, ${next.factor}x` },
+    payload: { sebelum: `tinggi ${before.highDays} hari, sedang ${before.mediumDays} hari`, sesudah: `tinggi ${next.highDays} hari, sedang ${next.mediumDays} hari` },
   });
   return info(next);
 }

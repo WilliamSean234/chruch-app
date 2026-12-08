@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { callApi, errMsg, inputCls, btnPrimary, btnGhost } from "./api";
 import { initials } from "@/lib/ui";
 import NewPersonInline from "@/components/master/NewPersonInline";
+import { HintBadge, HintPanel } from "./LoadHint";
+import type { LoadHint } from "@/lib/loadStats";
 
 type Service = { team: string; items: { name: string; current: boolean }[] };
-type Cand = { id: string; name: string; services: Service[]; capable: boolean; isCurrent: boolean; conflicts: string[]; notes?: string[] };
+type Cand = { id: string; name: string; services: Service[]; capable: boolean; isCurrent: boolean; conflicts: string[]; notes?: string[]; load?: LoadHint | null };
 
 /** Saran orang untuk satu kursi: tersedia / tidak tersedia pada jam acara (dan jam latihan bila wajib). */
 export default function SeatPicker({ eventId, seatId, seatLabel, timeLabel, canAddPerson, onPick, onClose }: {
@@ -42,7 +44,10 @@ export default function SeatPicker({ eventId, seatId, seatLabel, timeLabel, canA
       <div className="flex items-center gap-3 px-2.5 py-2">
         <span className={`grid size-9 flex-none place-items-center rounded-full text-xs font-bold ${busy ? "bg-[#ECEEF4] text-[#8B90AA]" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`} aria-hidden="true">{initials(c.name)}</span>
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className={`truncate text-sm font-bold ${busy ? "text-[#8B90AA]" : ""}`}>{c.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={`truncate text-sm font-bold ${busy ? "text-[#8B90AA]" : ""}`}>{c.name}</span>
+            <HintBadge hint={c.load} />
+          </span>
           <span className={`${busy ? "line-clamp-3" : "truncate"} text-xs ${busy ? "text-[#B05A1C]" : "text-[var(--ink-2)]"}`} title={busy ? c.conflicts[0] : undefined}>{sub(c, busy)}</span>
           {!busy && c.notes && c.notes.length > 0 && <span className="text-xs font-semibold text-[#6F4304]">{c.notes.join(" ")}</span>}
           <button type="button" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}
@@ -56,6 +61,7 @@ export default function SeatPicker({ eventId, seatId, seatLabel, timeLabel, canA
       </div>
       {open === c.id && (
         <div className="mx-2.5 mb-2 ml-[58px] flex flex-col gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-[13px]">
+          {c.load && c.load.recent.length > 0 && <HintPanel hint={c.load} />}
           {c.services.length === 0 && <span className="text-[var(--ink-2)]">Belum ada pelayanan tercatat.</span>}
           {c.services.map((g) => (
             <div key={g.team} className="flex flex-col">

@@ -8,14 +8,13 @@ import { showNotice } from "@/components/ui/NoticeHost";
 import { showToast } from "@/components/ui/Toast";
 import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { btnGhost } from "@/components/jadwal/api";
-import HeavyRuleDialog from "@/components/jadwal/HeavyRuleDialog";
-import { DEFAULT_HEAVY_RULE, heavyRuleText, teamsText, type HeavyRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
+import LoadRuleDialog from "@/components/jadwal/LoadRuleDialog";
+import { LEVEL_STYLE } from "@/components/jadwal/LoadHint";
+import { DEFAULT_LOAD_RULE, loadRuleText, teamsText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
 import { dayShort, hm, monthRange, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
-type Extra = { summary: LoadSummary; rule: HeavyRuleInfo; canEditRule: boolean; scoped: boolean; truncated: boolean; options: Options };
-
-const dec = (n: number) => String(n).replace(".", ",");
+type Extra = { summary: LoadSummary; rule: LoadRuleInfo; canEditRule: boolean; scoped: boolean; truncated: boolean; options: Options };
 
 /** Hari (MIN..SAB), angka tanggal, dan tanggal ISO dalam zona gereja; sama dengan rekap di bawah kalender. */
 function dateBits(iso: string) {
@@ -25,21 +24,30 @@ function dateBits(iso: string) {
   return { iso: key, day: d!, weekday: WEEKDAYS[wd]!, sunday: wd === 0 };
 }
 
-function Stat({ label, value, tone }: { label: string; value: string | number; tone?: "warn" }) {
-  return (
-    <div className="flex flex-col gap-1 rounded-2xl border border-[var(--line)] bg-white px-4 py-3" style={tone === "warn" ? { background: "#FBEFD6", borderColor: "#E7C27A" } : undefined}>
-      <span className="text-xs font-bold text-[var(--ink-2)]" style={tone === "warn" ? { color: "#6F4304" } : undefined}>{label}</span>
-      <span className="text-2xl font-extrabold leading-none" style={tone === "warn" ? { color: "#6F4304" } : undefined}>{value}</span>
-    </div>
+/** Kartu angka. Bila `level` diberikan dan angkanya > 0, kartu diwarnai menurut tingkat; kartu bisa diklik untuk menyaring daftar. */
+function Stat({ label, value, level, active, onClick }: { label: string; value: string | number; level?: LoadLevel; active?: boolean; onClick?: () => void }) {
+  const st = level && Number(value) > 0 ? LEVEL_STYLE[level] : null;
+  const style = st ? { background: st.bg, borderColor: st.dot, color: st.fg } : undefined;
+  const body = (
+    <>
+      <span className="flex items-center gap-1.5 text-xs font-bold" style={st ? { color: st.fg } : { color: "var(--ink-2)" }}>
+        {level && <span className="size-2 flex-none rounded-full" style={{ background: LEVEL_STYLE[level].dot }} aria-hidden="true" />}{label}
+      </span>
+      <span className="text-2xl font-extrabold leading-none">{value}</span>
+    </>
   );
+  const cls = `flex flex-col gap-1 rounded-2xl border bg-white px-4 py-3 text-left ${active ? "ring-2 ring-[var(--primary)]" : ""} border-[var(--line)]`;
+  return onClick
+    ? <button type="button" onClick={onClick} aria-pressed={!!active} className={cls} style={style}>{body}</button>
+    : <div className={cls} style={style}>{body}</div>;
 }
 
-/** Badge jumlah di kanan baris: biru = wajar, kuning = beban tinggi, abu-abu = belum bertugas. Lebar tetap di HP supaya sejajar. */
+/** Lencana di kanan baris: warna menurut tingkat (merah tinggi, kuning sedang, hijau wajar, abu-abu belum bertugas). Lebar tetap di HP supaya sejajar. */
 function Count({ r }: { r: LoadRow }) {
-  const base = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold max-md:w-[100px] max-md:px-1.5 max-md:text-[11.5px]";
-  if (r.level === "BELUM") return <span className={`${base} bg-[#ECEEF4] text-[#3A3F58]`}>Belum bertugas</span>;
-  if (r.level === "TINGGI") return <span className={`${base} bg-[#FBEFD6] text-[#6F4304]`}>{r.events} ibadah</span>;
-  return <span className={`${base} bg-[var(--primary-soft)] text-[var(--primary-ink)]`}>{r.events} ibadah</span>;
+  const base = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold max-md:w-[132px] max-md:px-1.5 max-md:text-[11.5px]";
+  const st = LEVEL_STYLE[r.level];
+  const text = r.level === "BELUM" ? "Belum bertugas" : r.level === "WAJAR" ? `${r.events} ibadah` : `${r.events} ibadah · ${r.level === "TINGGI" ? "Tinggi" : "Sedang"}`;
+  return <span className={base} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
 }
 
 /** Statistik beban pelayan: berapa ibadah tiap orang bertugas di satu bulan (atau rentang), dengan rincian tanggal dan per tim. */
@@ -50,18 +58,19 @@ export default function LoadStats() {
   const [to, setTo] = useState(def.to);
   const [team, setTeam] = useState("");
   const [sort, setSort] = useState("");
+  const [level, setLevel] = useState<LoadLevel | "">("");
   const [q, setQ] = useState("");
   const search = useDebounced(q.trim());
   const [busy, setBusy] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
   const rows = useOpenRows();
 
-  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search });
+  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level });
   const sum = list.data?.summary;
   const opts = list.data?.options;
-  const rule = list.data?.rule ?? { ...DEFAULT_HEAVY_RULE, isDefault: true };
-  const dirty = !!(q || team || sort || from !== def.from || to !== def.to);
-  const reset = () => { setQ(""); setTeam(""); setSort(""); setFrom(def.from); setTo(def.to); };
+  const rule = list.data?.rule ?? { ...DEFAULT_LOAD_RULE, isDefault: true };
+  const dirty = !!(q || team || sort || level || from !== def.from || to !== def.to);
+  const reset = () => { setQ(""); setTeam(""); setSort(""); setLevel(""); setFrom(def.from); setTo(def.to); };
 
   async function download() {
     setBusy(true);
@@ -98,7 +107,7 @@ export default function LoadStats() {
         <FSelect label="Tim" value={team} onChange={setTeam} allLabel={list.data?.scoped ? "Semua tim saya" : "Semua tim"}
           options={(opts?.teams ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         <FSelect label="Urutan" value={sort} onChange={setSort} allLabel="Paling sering bertugas"
-          options={[{ value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
+          options={[{ value: "tingkat", label: "Beban tertinggi dulu" }, { value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
       </FilterBar>
       {list.error && <Alert>{list.error}</Alert>}
 
@@ -106,9 +115,9 @@ export default function LoadStats() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label="Pelayan bertugas" value={sum.serving} />
           <Stat label="Ibadah di periode" value={sum.events} />
-          <Stat label="Rata-rata ibadah" value={dec(sum.average)} />
-          <Stat label="Beban tinggi" value={sum.heavy} tone={sum.heavy > 0 ? "warn" : undefined} />
-          <Stat label="Belum bertugas" value={sum.idle} />
+          <Stat label="Beban tinggi" value={sum.high} level="TINGGI" active={level === "TINGGI"} onClick={() => setLevel(level === "TINGGI" ? "" : "TINGGI")} />
+          <Stat label="Beban sedang" value={sum.medium} level="SEDANG" active={level === "SEDANG"} onClick={() => setLevel(level === "SEDANG" ? "" : "SEDANG")} />
+          <Stat label="Belum bertugas" value={sum.idle} level="BELUM" active={level === "BELUM"} onClick={() => setLevel(level === "BELUM" ? "" : "BELUM")} />
         </div>
       )}
 
@@ -122,11 +131,21 @@ export default function LoadStats() {
         </div>
 
         <div className="flex flex-col gap-2 px-4 py-3">
-          <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">Klik nama untuk melihat tanggal, ibadah, dan posisinya. Lencana kuning = beban tinggi, abu-abu = belum bertugas.</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[var(--ink-2)]">
+            <span>Klik nama untuk melihat tanggal dan jaraknya.</span>
+            {(["TINGGI", "SEDANG", "WAJAR", "BELUM"] as const).map((k) => (
+              <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: LEVEL_STYLE[k].dot }} aria-hidden="true" />{LEVEL_STYLE[k].label}</span>
+            ))}
+          </div>
+          {level && (
+            <p className="m-0 text-xs font-bold" style={{ color: LEVEL_STYLE[level].fg }}>
+              Disaring: {LEVEL_STYLE[level].label}. <button type="button" className="underline" onClick={() => setLevel("")}>Tampilkan semua</button>
+            </p>
+          )}
 
           {list.items === null && <p className="py-6 text-center text-sm text-[var(--ink-2)]">Memuat…</p>}
           {list.items?.length === 0 && (
-            <p className="py-6 text-center text-sm font-semibold text-[var(--ink-2)]">{search ? "Tidak ada nama yang cocok." : "Tidak ada data untuk periode dan tim ini."}</p>
+            <p className="py-6 text-center text-sm font-semibold text-[var(--ink-2)]">{search || level ? "Tidak ada nama yang cocok." : "Tidak ada data untuk periode dan tim ini."}</p>
           )}
 
           {!!list.items?.length && (
@@ -163,6 +182,11 @@ export default function LoadStats() {
                           </p>
                         )}
                         {r.can.length > 0 && <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">Bisa: {r.can.join(", ")}</p>}
+                        {r.closest && (
+                          <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: LEVEL_STYLE[r.level].bg, color: LEVEL_STYLE[r.level].fg }}>
+                            Jarak terdekat {r.closest.gap} hari: {dayShort(`${r.closest.from}T05:00:00Z`)} → {dayShort(`${r.closest.to}T05:00:00Z`)}.
+                          </p>
+                        )}
                         {r.services.length === 0 && (
                           <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">
                             Belum bertugas di periode ini. {r.last ? `Terakhir bertugas sebelumnya: ${dayShort(r.last)}.` : "Belum ada jadwal sebelumnya yang tercatat."}
@@ -185,6 +209,11 @@ export default function LoadStats() {
                                     <span className="min-w-0 truncate">{hm(s.at)} {t.short}</span>
                                     <span className="ml-auto flex-none font-semibold opacity-80">{s.seat}</span>
                                   </span>
+                                  <span className="w-[74px] flex-none whitespace-nowrap rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-extrabold"
+                                    style={s.gap !== null && s.level !== "WAJAR" ? { background: LEVEL_STYLE[s.level].bg, color: LEVEL_STYLE[s.level].fg } : { color: "var(--ink-2)" }}
+                                    title={s.gap === null ? "Tidak ada tugas dalam beberapa hari sebelumnya" : `${s.gap} hari setelah tugas sebelumnya`}>
+                                    {s.gap === null ? "—" : `+${s.gap} hari`}
+                                  </span>
                                 </li>
                               );
                             })}
@@ -204,12 +233,12 @@ export default function LoadStats() {
       <div className="flex flex-col gap-1.5 text-xs font-semibold leading-relaxed text-[var(--ink-2)]">
         <p className="m-0">Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.</p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah; Ibadah Minggu 1 dan 2 di hari yang sama juga dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
-        <p className="m-0">Beban tinggi: {heavyRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
+        <p className="m-0">Tingkat beban dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama bukan beban. Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
         {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}
         {list.data?.truncated && <p className="m-0 text-[#6F4304]">Datanya terlalu banyak sehingga dipotong. Persempit periodenya.</p>}
       </div>
       {ruleOpen && sum && (
-        <HeavyRuleDialog rule={rule} average={sum.average} onClose={() => setRuleOpen(false)} onSaved={list.reload} />
+        <LoadRuleDialog rule={rule} onClose={() => setRuleOpen(false)} onSaved={list.reload} />
       )}
     </div>
   );

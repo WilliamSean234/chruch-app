@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stickyPage } from "@/components/ui/sticky";
 import Switch from "./Switch";
 import SeatPicker from "./SeatPicker";
+import { HintIcon, HintPanel } from "./LoadHint";
+import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
 import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import RoomOptions from "@/components/ui/RoomOptions";
@@ -53,6 +55,8 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [overrideReason, setOverrideReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
+  const [hints, setHints] = useState<{ rule: { mediumDays: number }; byPerson: Record<string, LoadHint> } | null>(null); // info beban tiap orang yang dijadwalkan
+  const [hintOpen, setHintOpen] = useState<Set<string>>(new Set());
   const [addSeatTeam, setAddSeatTeam] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -89,6 +93,18 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const top = topRef.current;
     if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
   }, [tab]);
+
+  // Info beban: dimuat ulang tiap daftar orang atau waktu acara berubah. Hanya untuk yang boleh mengatur petugas.
+  const hintKey = d && perms.assign ? `${d.startsAt}|${d.seats.map((s) => s.person?.id ?? "").filter(Boolean).sort().join(",")}` : "";
+  useEffect(() => {
+    if (!hintKey || !hintKey.split("|")[1]) { setHints(null); return; }
+    let live = true;
+    callApi("GET", `/api/v1/events/${eventId}/load-hints`).then((r) => {
+      if (live && r.ok) setHints({ rule: r.data.rule, byPerson: r.data.hints });
+    });
+    return () => { live = false; };
+  }, [eventId, hintKey]);
+  const toggleHint = (id: string) => setHintOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const editable = !!d && d.status !== "CANCELLED" && !d.locked;
   const infoDirty = JSON.stringify(f) !== JSON.stringify(base);
@@ -584,6 +600,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-md:order-3 max-md:basis-full">
                             <span className="grid size-8 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-bold text-[var(--primary-ink)]" aria-hidden="true">{initials(s.person.name)}</span>
                             <span className="min-w-0 break-words text-sm font-bold">{s.person.name}</span>
+                            {perms.assign && hints && <HintIcon hint={hints.byPerson[s.person.id]} open={hintOpen.has(s.id)} onToggle={() => toggleHint(s.id)} label={s.person.name} />}
                             {s.ministryName === "Pembicara" && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={s.person.originChurch ?? undefined}>{s.person.origin === "LUAR" ? <>Luar{s.person.originChurch && <span className="hidden md:inline"> · {s.person.originChurch}</span>}</> : "Dalam"}</span>}
                           </div>
                         ) : (
@@ -606,6 +623,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                         )}
                         {perms.editEvent && editable && <button onClick={() => removeSeat(s.id, s.label)} aria-label={`Hapus posisi ${s.label}`} className="grid size-7 flex-none place-items-center rounded-lg max-md:order-2 text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
                       </div>
+                      {s.person && hints && hintOpen.has(s.id) && hints.byPerson[s.person.id] && <HintPanel hint={hints.byPerson[s.person.id]!} mediumDays={hints.rule.mediumDays} />}
                       {picker === s.id && (
                         <SeatPicker canAddPerson={perms.addPerson} eventId={eventId} seatId={s.id} seatLabel={s.label} timeLabel={timeLabel} onClose={() => setPicker(null)} onPick={(pid) => void assignSeat(s, pid)} />
                       )}

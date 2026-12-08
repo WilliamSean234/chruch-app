@@ -1,6 +1,6 @@
 /**
- * Bagian murni statistik beban pelayan (tanpa database), supaya mudah diuji: cara menghitung, mengurutkan, menandai beban tinggi,
- * dan memeriksa rentang tanggal. Pengambilan data dari database ada di loadReport.ts.
+ * Bagian murni statistik beban pelayan (tanpa database), supaya mudah diuji: cara menghitung, mengurutkan, menandai tingkat beban,
+ * dan memeriksa rentang tanggal. Pengambilan data dari database ada di loadReport.ts dan loadHints.ts.
  *
  * Aturan hitung:
  * - Angka utama = jumlah IBADAH tempat seseorang bertugas. Dua kursi di ibadah yang sama (mis. keyboard dan MC) dihitung satu ibadah,
@@ -8,6 +8,12 @@
  * - Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama dihitung SATU ibadah (satuan hitung `unit`); tanggal dan posisinya tetap tampil di rincian.
  * - Rincian per tim memakai aturan yang sama di dalam tiap tim, jadi jumlah rincian bisa lebih besar dari angka utama
  *   (satu ibadah bisa melibatkan orang yang sama di dua tim).
+ *
+ * TINGKAT BEBAN memakai jarak antar hari bertugas, bukan rata-rata orang lain:
+ * - Pada tiap hari ia bertugas, lihat hari tugas sebelumnya. Bila jaraknya paling lama `highDays` hari (bawaan 7) = beban TINGGI;
+ *   paling lama `mediumDays` hari (bawaan 14) = beban SEDANG; selebihnya WAJAR.
+ * - Tingkat satu orang di sebuah periode = yang tertinggi di antara hari-hari tugasnya. Tugas sebelum periode ikut dilihat (sampai `mediumDays` hari ke belakang).
+ * - Hari dihitung per tanggal: dua ibadah di hari yang sama (mis. Minggu 1 dan 2) satu hari tugas, jaraknya 0 dan tidak dianggap beban.
  */
 
 export type LoadSeat = {
@@ -18,6 +24,8 @@ export type LoadSeat = {
   unit?: string;
   /** Waktu mulai ibadah (ISO UTC). */
   at: string;
+  /** Tanggal ibadah di zona waktu gereja (YYYY-MM-DD); dasar jarak antar hari bertugas. */
+  day: string;
   teamTypeId: string;
   teamName: string;
   ministryName: string;
@@ -27,9 +35,79 @@ export type LoadSeat = {
 };
 /** Orang yang tercatat bisa melayani di tim yang sedang dilihat (urut menurut posisi). Yang belum bertugas di periode ini ikut ditampilkan; yang sudah bertugas hanya dipakai untuk daftar "Bisa". */
 export type IdlePerson = { id: string; name: string; ministries: string[] };
-export type LoadService = { eventId: string; at: string; title: string; seat: string; team: string };
+
+// ───────── Tingkat beban menurut jarak hari ─────────
+
+export type GapLevel = "TINGGI" | "SEDANG" | "WAJAR";
+export type LoadLevel = "BELUM" | GapLevel;
+export type LoadRule = { highDays: number; mediumDays: number };
+/** Aturan yang berlaku plus keterangan apakah masih angka bawaan (dikirim ke layar). */
+export type LoadRuleInfo = LoadRule & { isDefault: boolean };
+export const DEFAULT_LOAD_RULE: LoadRule = { highDays: 7, mediumDays: 14 };
+/** Rentang yang boleh dipilih untuk kedua angka hari. */
+export const LOAD_LIMITS = { low: 1, high: 60 } as const;
+export const isDefaultRule = (r: LoadRule): boolean => r.highDays === DEFAULT_LOAD_RULE.highDays && r.mediumDays === DEFAULT_LOAD_RULE.mediumDays;
+
+/** Pesan galat untuk angka yang tidak boleh dipakai; null bila boleh. */
+export function loadRuleError(r: LoadRule): string | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= LOAD_LIMITS.low && n <= LOAD_LIMITS.high;
+  if (!ok(r.highDays)) return `Hari untuk beban tinggi harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
+  if (!ok(r.mediumDays)) return `Hari untuk beban sedang harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
+  if (r.mediumDays <= r.highDays) return "Hari untuk beban sedang harus lebih banyak dari hari beban tinggi.";
+  return null;
+}
+
+/** Kalimat aturan untuk layar dan lembar petunjuk Excel. */
+export const loadRuleText = (r: LoadRule): string => `bertugas lagi paling lama ${r.highDays} hari setelah tugas sebelumnya = beban tinggi, paling lama ${r.mediumDays} hari = beban sedang`;
+
+const DAY_MS = 86_400_000;
+const dayMs = (d: string): number => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+/** Selisih hari kalender dari `from` ke `to` (YYYY-MM-DD); positif bila `to` lebih akhir. */
+export const dayGap = (from: string, to: string): number => Math.round((dayMs(to) - dayMs(from)) / DAY_MS);
+/** Tanggal (YYYY-MM-DD) digeser `n` hari. */
+export const shiftDay = (d: string, n: number): string => new Date(dayMs(d) + n * DAY_MS).toISOString().slice(0, 10);
+
+/** Tingkat untuk jarak `gap` hari dari tugas sebelumnya; null (tidak ada tugas sebelumnya yang dekat) = WAJAR. */
+export function levelOfGap(gap: number | null, rule: LoadRule = DEFAULT_LOAD_RULE): GapLevel {
+  if (gap === null || gap < 1) return "WAJAR";
+  if (gap <= rule.highDays) return "TINGGI";
+  if (gap <= rule.mediumDays) return "SEDANG";
+  return "WAJAR";
+}
+const RANK: Record<LoadLevel, number> = { TINGGI: 3, SEDANG: 2, WAJAR: 1, BELUM: 0 };
+export const levelRank = (l: LoadLevel): number => RANK[l];
+
+/** Tugas terdekat SEBELUM `day` (tanggal yang lebih awal) dan tingkat bebannya. */
+export function gapBefore(day: string, others: Iterable<string>, rule: LoadRule = DEFAULT_LOAD_RULE): { level: GapLevel; gap: number | null; previous: string | null } {
+  let previous: string | null = null;
+  for (const o of others) if (o < day && (previous === null || o > previous)) previous = o;
+  const gap = previous === null ? null : dayGap(previous, day);
+  return { level: levelOfGap(gap, rule), gap, previous };
+}
+
+// ───────── Petunjuk saat menyusun jadwal ─────────
+
+export type HintService = { day: string; title: string; seat: string; draft?: boolean };
+export type LoadHint = { level: GapLevel; /** Jarak ke tugas terdekat sebelum acara ini; null = tidak ada dalam `mediumDays` hari. */ gap: number | null; recent: (HintService & { ago: number })[] };
+
+/**
+ * Petunjuk beban untuk satu orang yang dijadwalkan pada hari `eventDay`: tugas-tugas dalam `mediumDays` hari sebelum hari itu
+ * (tugas di hari yang sama tidak dihitung) dan tingkatnya menurut tugas terdekat.
+ */
+export function loadHint(eventDay: string, services: readonly HintService[], rule: LoadRule = DEFAULT_LOAD_RULE): LoadHint {
+  const recent = services
+    .map((x) => ({ ...x, ago: dayGap(x.day, eventDay) }))
+    .filter((x) => x.ago >= 1 && x.ago <= rule.mediumDays)
+    .sort((a, b) => a.ago - b.ago || a.title.localeCompare(b.title, "id") || a.seat.localeCompare(b.seat, "id"));
+  const gap = recent[0]?.ago ?? null;
+  return { level: levelOfGap(gap, rule), gap, recent };
+}
+
+// ───────── Daftar beban ─────────
+
+export type LoadService = { eventId: string; at: string; title: string; seat: string; team: string; /** Tingkat hari tugas ini menurut jarak dari tugas sebelumnya. */ level: GapLevel; /** Jarak hari dari tugas sebelumnya (null = tidak ada yang dekat). */ gap: number | null };
 export type TeamLoad = { teamTypeId: string; team: string; events: number; seats: number };
-export type LoadLevel = "BELUM" | "TINGGI" | "WAJAR";
+export type Closest = { gap: number; from: string; to: string };
 export type LoadRow = {
   personId: string; name: string;
   events: number; seats: number;
@@ -42,6 +120,8 @@ export type LoadRow = {
   services: LoadService[];
   /** Tanggal ibadah terakhir ia bertugas (di periode ini; bagi yang belum bertugas: sebelum periode, bila ada). */
   last: string | null;
+  /** Jarak terdekat antar dua hari tugasnya (termasuk dari tugas sebelum periode); null bila tidak ada pasangan hari. */
+  closest: Closest | null;
   level: LoadLevel;
 };
 export type LoadSummary = {
@@ -49,57 +129,23 @@ export type LoadSummary = {
   serving: number;
   /** Jumlah ibadah berbeda di periode ini (dari kursi yang dihitung). */
   events: number;
-  /** Rata-rata ibadah per orang yang bertugas, satu desimal. */
-  average: number;
   /** Orang yang mampu melayani tetapi belum bertugas. */
   idle: number;
-  /** Orang yang bebannya jauh di atas rata-rata. */
-  heavy: number;
+  /** Orang dengan beban tinggi dan sedang. */
+  high: number;
+  medium: number;
   /** Ibadah terbanyak yang dipegang satu orang (untuk skala batang). */
   max: number;
 };
-export type LoadSort = "beban" | "sedikit" | "nama";
-
-/**
- * Beban tinggi: sedikitnya `min` ibadah DAN sedikitnya `factor` kali rata-rata orang yang bertugas.
- * Bawaan 3 ibadah dan 1,5 kali; Penjadwal dan Superadmin bisa mengubahnya (disimpan per gereja, lib/loadRule.ts).
- */
-export type HeavyRule = { min: number; factor: number };
-/** Aturan yang berlaku plus keterangan apakah masih angka bawaan (dikirim ke layar). */
-export type HeavyRuleInfo = HeavyRule & { isDefault: boolean };
-export const HEAVY_MIN = 3;
-export const HEAVY_FACTOR = 1.5;
-export const DEFAULT_HEAVY_RULE: HeavyRule = { min: HEAVY_MIN, factor: HEAVY_FACTOR };
-/** Rentang angka yang boleh dipilih: min bilangan bulat 1–20, factor 1–5 dengan satu desimal. */
-export const HEAVY_LIMITS = { minLow: 1, minHigh: 20, factorLow: 1, factorHigh: 5 } as const;
-export const isHeavy = (events: number, average: number, rule: HeavyRule = DEFAULT_HEAVY_RULE): boolean => events >= rule.min && events >= average * rule.factor;
-export const isDefaultRule = (r: HeavyRule): boolean => r.min === HEAVY_MIN && r.factor === HEAVY_FACTOR;
-
-/** Pesan galat untuk angka yang tidak boleh dipakai; null bila boleh. */
-export function heavyRuleError(r: HeavyRule): string | null {
-  if (!Number.isInteger(r.min) || r.min < HEAVY_LIMITS.minLow || r.min > HEAVY_LIMITS.minHigh) return `Jumlah ibadah paling sedikit harus bilangan bulat ${HEAVY_LIMITS.minLow}–${HEAVY_LIMITS.minHigh}.`;
-  if (!Number.isFinite(r.factor) || r.factor < HEAVY_LIMITS.factorLow || r.factor > HEAVY_LIMITS.factorHigh) return `Kelipatan rata-rata harus antara ${HEAVY_LIMITS.factorLow} dan ${HEAVY_LIMITS.factorHigh}.`;
-  if (Math.round(r.factor * 10) / 10 !== r.factor) return "Kelipatan rata-rata paling banyak satu angka di belakang koma.";
-  return null;
-}
-
-/** Jumlah ibadah terkecil yang kena tanda beban tinggi bila rata-ratanya `average` (untuk contoh di layar). */
-export function heavyThreshold(average: number, rule: HeavyRule = DEFAULT_HEAVY_RULE): number {
-  return Math.max(rule.min, Math.ceil(average * rule.factor));
-}
-
-const decId = (n: number) => String(n).replace(".", ",");
-/** Kalimat aturan untuk layar dan lembar petunjuk Excel. */
-export const heavyRuleText = (r: HeavyRule): string => `sedikitnya ${r.min} ibadah dan sedikitnya ${decId(r.factor)} kali rata-rata orang yang bertugas`;
+export type LoadSort = "beban" | "sedikit" | "nama" | "tingkat";
 
 const byName = (a: string, b: string) => a.localeCompare(b, "id");
-const round1 = (n: number) => Math.round(n * 10) / 10;
 
 type Acc = {
   name: string; events: Set<string>; seats: number; last: string;
   teams: Map<string, { team: string; events: Set<string>; seats: number }>;
   ministries: Map<string, number>;
-  services: LoadService[];
+  services: { eventId: string; at: string; day: string; title: string; seat: string; team: string }[];
 };
 
 /** Posisi yang paling sering muncul; bila sama banyak, yang urutan hurufnya lebih awal. */
@@ -113,14 +159,19 @@ export function sortLoad(rows: LoadRow[], sort: LoadSort): LoadRow[] {
   const out = [...rows];
   if (sort === "nama") return out.sort((a, b) => byName(a.name, b.name));
   if (sort === "sedikit") return out.sort((a, b) => a.events - b.events || a.seats - b.seats || byName(a.name, b.name));
+  if (sort === "tingkat") return out.sort((a, b) => levelRank(b.level) - levelRank(a.level) || (a.closest?.gap ?? 999) - (b.closest?.gap ?? 999) || b.events - a.events || byName(a.name, b.name));
   return out.sort((a, b) => b.events - a.events || b.seats - a.seats || byName(a.name, b.name));
 }
 
 /**
  * Susun daftar beban dari kursi yang sudah diisi. `idle` = calon yang bisa melayani; yang ternyata sudah bertugas dilewati.
  * `lastBefore` = tanggal terakhir bertugas sebelum periode (hanya dipakai untuk yang belum bertugas).
+ * `prior` = hari-hari tugas SEBELUM periode (sampai `mediumDays` hari ke belakang) per orang, supaya tugas pertama di periode tetap dibandingkan dengan tugas sebelumnya.
  */
-export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: ReadonlyMap<string, string> = new Map(), sort: LoadSort = "beban", rule: HeavyRule = DEFAULT_HEAVY_RULE): { rows: LoadRow[]; summary: LoadSummary } {
+export function buildLoad(
+  seats: LoadSeat[], idle: IdlePerson[], lastBefore: ReadonlyMap<string, string> = new Map(), sort: LoadSort = "beban",
+  rule: LoadRule = DEFAULT_LOAD_RULE, prior: ReadonlyMap<string, readonly string[]> = new Map(),
+): { rows: LoadRow[]; summary: LoadSummary } {
   const by = new Map<string, Acc>();
   for (const s of seats) {
     let a = by.get(s.personId);
@@ -133,30 +184,40 @@ export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: Rea
     t.events.add(s.unit ?? s.eventId);
     t.seats += 1;
     a.ministries.set(s.ministryName, (a.ministries.get(s.ministryName) ?? 0) + 1);
-    a.services.push({ eventId: s.eventId, at: s.at, title: s.title, seat: s.seat, team: s.teamName });
+    a.services.push({ eventId: s.eventId, at: s.at, day: s.day, title: s.title, seat: s.seat, team: s.teamName });
   }
   const canOf = new Map(idle.map((p) => [p.id, p.ministries]));
-
-  let sum = 0;
-  for (const a of by.values()) sum += a.events.size;
-  const average = by.size ? sum / by.size : 0;
 
   const rows: LoadRow[] = [];
   for (const [id, a] of by) {
     const events = a.events.size;
+    // jarak tiap hari tugas ke hari tugas sebelumnya (termasuk sebelum periode)
+    const days = new Set(a.services.map((x) => x.day));
+    const all = new Set([...(prior.get(id) ?? []), ...days]);
+    const perDay = new Map<string, { level: GapLevel; gap: number | null; previous: string | null }>();
+    let worst: GapLevel = "WAJAR";
+    let closest: Closest | null = null;
+    for (const d of [...days].sort()) {
+      const g = gapBefore(d, all, rule);
+      perDay.set(d, g);
+      if (levelRank(g.level) > levelRank(worst)) worst = g.level;
+      if (g.gap !== null && g.previous !== null && (closest === null || g.gap < closest.gap)) closest = { gap: g.gap, from: g.previous, to: d };
+    }
     rows.push({
       personId: id, name: a.name, events, seats: a.seats, main: mostOften(a.ministries),
       teams: [...a.teams].map(([teamTypeId, t]) => ({ teamTypeId, team: t.team, events: t.events.size, seats: t.seats })).sort((x, y) => y.events - x.events || byName(x.team, y.team)),
       can: canOf.get(id) ?? [],
-      services: a.services.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : byName(x.seat, y.seat))),
+      services: a.services
+        .sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : byName(x.seat, y.seat)))
+        .map((x) => ({ eventId: x.eventId, at: x.at, title: x.title, seat: x.seat, team: x.team, level: perDay.get(x.day)!.level, gap: perDay.get(x.day)!.gap })),
       last: a.last || null,
-      level: isHeavy(events, average, rule) ? "TINGGI" : "WAJAR",
+      closest,
+      level: worst,
     });
   }
-  const heavy = rows.filter((r) => r.level === "TINGGI").length;
   const idleRows: LoadRow[] = idle
     .filter((p) => !by.has(p.id))
-    .map((p) => ({ personId: p.id, name: p.name, events: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, level: "BELUM" as const }));
+    .map((p) => ({ personId: p.id, name: p.name, events: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, closest: null, level: "BELUM" as const }));
 
   const all = sortLoad([...rows, ...idleRows], sort);
   return {
@@ -164,9 +225,9 @@ export function buildLoad(seats: LoadSeat[], idle: IdlePerson[], lastBefore: Rea
     summary: {
       serving: by.size,
       events: new Set(seats.map((s) => s.unit ?? s.eventId)).size,
-      average: round1(average),
       idle: idleRows.length,
-      heavy,
+      high: rows.filter((r) => r.level === "TINGGI").length,
+      medium: rows.filter((r) => r.level === "SEDANG").length,
       max: rows.reduce((m, r) => Math.max(m, r.events), 0),
     },
   };
