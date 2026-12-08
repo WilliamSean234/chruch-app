@@ -165,36 +165,78 @@ async function markedKeys(userId: string, keys: string[]): Promise<Set<string>> 
 const writeMarkers = (tenantId: string, userId: string, kind: NotifKind, keys: string[], label: string) =>
   keys.length ? prisma.notificationLog.createMany({ data: keys.map((dedupeKey) => ({ tenantId, userId, kind, dedupeKey, title: "Penanda pengingat", body: label.slice(0, 200), devices: 0 })), skipDuplicates: true }) : Promise.resolve();
 
-/** Kehadiran belum diisi: sekali setelah acara selesai, dan sekali lagi bila sudah 3 hari atau lebih. Acara 7 hari terakhir saja. */
-export async function remindAttendance(tenantId: string, now = new Date()) {
+type UnfilledEvent = { id: string; title: string; startsAt: Date };
+
+/** Ibadah terbit 7 hari terakhir yang sudah selesai tetapi kehadirannya belum diisi sama sekali. */
+async function unfilledAttendance(tenantId: string, now: Date): Promise<UnfilledEvent[]> {
   const today = localParts(now).date;
   const events = await prisma.event.findMany({
     where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", endsAt: { lt: now }, startsAt: { gte: zonedToUtc(addDaysYmd(today, -7), "00:00") } },
     select: { id: true, title: true, startsAt: true, attendanceSummary: { select: { id: true } }, attendances: { select: { id: true }, take: 1 } },
     orderBy: { startsAt: "asc" },
   });
-  const unfilled = events.filter((e) => !e.attendanceSummary && e.attendances.length === 0);
+  return events.filter((e) => !e.attendanceSummary && e.attendances.length === 0).map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt }));
+}
+
+/**
+ * Kirim pengingat kehadiran ke satu akun untuk acara-acara ini: sekali setelah acara selesai, dan sekali lagi bila sudah 3 hari atau lebih.
+ * `prefix` memisahkan penanda pengingat Penjadwal ("hadir") dari Petugas Absen ("absen"), jadi akun dengan dua peran tidak saling menutupi.
+ * Mengembalikan true bila ada pesan yang terkirim.
+ */
+async function sendAttendanceReminder(tenantId: string, userId: string, events: UnfilledEvent[], today: string, kind: "PENJADWAL_KEHADIRAN" | "ABSEN_BELUM", prefix: "hadir" | "absen"): Promise<boolean> {
+  const marked = await markedKeys(userId, events.flatMap((e) => [`${prefix}:${e.id}:1`, `${prefix}:${e.id}:2`]));
+  const need: { e: UnfilledEvent; stage: 1 | 2 }[] = [];
+  for (const e of events) {
+    const stage = attendanceStage(diffDaysYmd(today, localParts(e.startsAt).date), { first: marked.has(`${prefix}:${e.id}:1`), second: marked.has(`${prefix}:${e.id}:2`) });
+    if (stage) need.push({ e, stage });
+  }
+  if (!need.length) return false;
+  const again = need.some((n) => n.stage === 2);
+  const staff = kind === "ABSEN_BELUM";
+  const r = await notifyUsers(tenantId, [userId], {
+    kind, dedupeKey: `${prefix}:run:${today}`,
+    title: staff ? (again ? "Kehadiran acara Anda masih kosong" : "Mohon isi kehadiran acara") : again ? "Kehadiran masih belum diisi" : "Kehadiran belum diisi",
+    body: `${limitedList(need.map((n) => `${n.e.title} (${shortDay(n.e.startsAt)})`), 3)}.`,
+    url: staff ? (need.length === 1 ? `/hadir/${need[0]!.e.id}` : "/saya") : "/jadwal",
+  });
+  if (!r.sent.length) return false;
+  await writeMarkers(tenantId, userId, kind, need.flatMap((n) => (n.stage === 2 ? [`${prefix}:${n.e.id}:1`, `${prefix}:${n.e.id}:2`] : [`${prefix}:${n.e.id}:1`])), need.map((n) => n.e.title).join("; "));
+  return true;
+}
+
+/** Kehadiran belum diisi, untuk Superadmin dan Penjadwal (semua acara). Acara 7 hari terakhir saja. */
+export async function remindAttendance(tenantId: string, now = new Date()) {
+  const today = localParts(now).date;
+  const unfilled = await unfilledAttendance(tenantId, now);
   const out = { events: unfilled.length, recipients: 0, sent: 0 };
   if (!unfilled.length) return out;
   const users = await schedulerUserIds(tenantId);
   out.recipients = users.length;
-  await inBatches(users, 5, async (userId) => {
-    const marked = await markedKeys(userId, unfilled.flatMap((e) => [`hadir:${e.id}:1`, `hadir:${e.id}:2`]));
-    const need: { e: (typeof unfilled)[number]; stage: 1 | 2 }[] = [];
-    for (const e of unfilled) {
-      const stage = attendanceStage(diffDaysYmd(today, localParts(e.startsAt).date), { first: marked.has(`hadir:${e.id}:1`), second: marked.has(`hadir:${e.id}:2`) });
-      if (stage) need.push({ e, stage });
-    }
-    if (!need.length) return;
-    const again = need.some((n) => n.stage === 2);
-    const r = await notifyUsers(tenantId, [userId], {
-      kind: "PENJADWAL_KEHADIRAN", dedupeKey: `hadir:run:${today}`,
-      title: again ? "Kehadiran masih belum diisi" : "Kehadiran belum diisi",
-      body: `${limitedList(need.map((n) => `${n.e.title} (${shortDay(n.e.startsAt)})`), 3)}.`, url: "/jadwal",
-    });
-    if (!r.sent.length) return;
-    out.sent++;
-    await writeMarkers(tenantId, userId, "PENJADWAL_KEHADIRAN", need.flatMap((n) => (n.stage === 2 ? [`hadir:${n.e.id}:1`, `hadir:${n.e.id}:2`] : [`hadir:${n.e.id}:1`])), need.map((n) => n.e.title).join("; "));
+  await inBatches(users, 5, async (userId) => { if (await sendAttendanceReminder(tenantId, userId, unfilled, today, "PENJADWAL_KEHADIRAN", "hadir")) out.sent++; });
+  return out;
+}
+
+/** Kehadiran belum diisi, untuk Petugas Absen: hanya acara tempat ia ditugaskan (itu satu-satunya yang boleh ia isi). Penjadwal tidak ikut di sini. */
+export async function remindAttendanceStaff(tenantId: string, now = new Date()) {
+  const today = localParts(now).date;
+  const unfilled = await unfilledAttendance(tenantId, now);
+  const out = { events: unfilled.length, recipients: 0, sent: 0 };
+  if (!unfilled.length) return out;
+  const [users, schedulers] = await Promise.all([
+    prisma.user.findMany({ where: { tenantId, isActive: true, deletedAt: null, personId: { not: null }, roles: { some: { role: { code: "PETUGAS_ABSEN" } } } }, select: { id: true, personId: true } }),
+    schedulerUserIds(tenantId),
+  ]);
+  const skip = new Set(schedulers); // yang juga Penjadwal sudah menerima pengingat semua acara
+  const staff = users.filter((u) => !skip.has(u.id));
+  if (!staff.length) return out;
+  const seats = await prisma.eventAssignment.findMany({ where: { tenantId, eventId: { in: unfilled.map((e) => e.id) }, personId: { in: staff.map((u) => u.personId!) } }, select: { eventId: true, personId: true } });
+  const mine = new Map<string, Set<string>>();
+  for (const s of seats) mine.set(s.personId!, (mine.get(s.personId!) ?? new Set()).add(s.eventId));
+  out.recipients = staff.length;
+  await inBatches(staff, 5, async (u) => {
+    const ids = mine.get(u.personId!);
+    if (!ids?.size) return;
+    if (await sendAttendanceReminder(tenantId, u.id, unfilled.filter((e) => ids.has(e.id)), today, "ABSEN_BELUM", "absen")) out.sent++;
   });
   return out;
 }
@@ -309,7 +351,7 @@ export async function remindBackup(tenantId: string, now = new Date()) {
  * Hanya jenis yang kuncinya terikat tanggal (satu pesan per hari atau bulan): setelah lewat, kunci itu tidak pernah dicek lagi.
  * Dibiarkan: pemberitahuan dan pembatalan yang terikat acara, serta "Penanda pengingat" (mencegah pengumuman ulang untuk hal yang masih berlaku).
  */
-const DATE_BOUND_KINDS: NotifKind[] = ["CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN"];
+const DATE_BOUND_KINDS: NotifKind[] = ["CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN", "ABSEN_BELUM", "RUANGAN_H1", "RUANGAN_CATAT"];
 export async function pruneNotificationLog(tenantId: string, now = new Date()) {
   const r = await prisma.notificationLog.deleteMany({
     where: { tenantId, kind: { in: DATE_BOUND_KINDS }, createdAt: { lt: logCutoff(now) }, NOT: { title: "Penanda pengingat" } },

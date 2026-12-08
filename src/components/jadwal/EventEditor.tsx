@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stickyPage } from "@/components/ui/sticky";
 import Switch from "./Switch";
 import SeatPicker from "./SeatPicker";
-import { HintIcon, HintPanel } from "./LoadHint";
+import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
 import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
@@ -176,11 +176,16 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     run(() => callApi("PUT", `/api/v1/events/${eventId}/seats/${seatId}/person`, { personId, override: ov, mirror }), () => setPicker(null), personId ? (reason) => assign(seatId, personId, { reason }, mirror).then(() => undefined) : undefined);
 
   /** Isi, ganti, atau kosongkan satu kursi. Mengganti atau mengosongkan orang yang sudah ada meminta konfirmasi dulu. */
-  async function assignSeat(s: Seat, personId: string | null): Promise<boolean> {
+  async function assignSeat(s: Seat, personId: string | null, pick?: { name: string; load: LoadHint | null }): Promise<boolean> {
     if (s.person) {
       const clearing = personId === null;
       const q = clearing ? `Kosongkan ${s.label}? ${s.person.name} dilepas dari posisi ini.` : `Ganti ${s.person.name} di ${s.label}? Orang yang dipilih akan menggantikannya.`;
       if (!(await askConfirm(q, { danger: clearing, confirmLabel: clearing ? "Kosongkan" : "Ganti" }))) { setPicker(null); return false; }
+    }
+    // orang yang sudah melayani dalam 7/14 hari sebelum atau sesudah acara ini (termasuk jadwal draf): minta konfirmasi dulu
+    if (personId && pick?.load && pick.load.level !== "WAJAR") {
+      const high = pick.load.level === "TINGGI";
+      if (!(await askConfirm(hintWarning(pick.name, pick.load), { title: high ? "Beban tinggi" : "Beban sedang", confirmLabel: "Tetap tambahkan", cancelLabel: "Batal", danger: high }))) { return false; }
     }
     // kursi yang sama di ibadah pasangan masih sama dengan sebelum diubah: tanyakan apakah ikut diubah
     const twin = d?.pair?.seats.find((x) => x.ministryId === s.ministryId && x.slotNo === s.slotNo);
@@ -625,7 +630,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                       </div>
                       {s.person && hints && hintOpen.has(s.id) && hints.byPerson[s.person.id] && <HintPanel hint={hints.byPerson[s.person.id]!} mediumDays={hints.rule.mediumDays} />}
                       {picker === s.id && (
-                        <SeatPicker canAddPerson={perms.addPerson} eventId={eventId} seatId={s.id} seatLabel={s.label} timeLabel={timeLabel} onClose={() => setPicker(null)} onPick={(pid) => void assignSeat(s, pid)} />
+                        <SeatPicker canAddPerson={perms.addPerson} eventId={eventId} seatId={s.id} seatLabel={s.label} timeLabel={timeLabel} onClose={() => setPicker(null)} onPick={(pid, info) => void assignSeat(s, pid, info)} />
                       )}
                     </div>
                   ))}

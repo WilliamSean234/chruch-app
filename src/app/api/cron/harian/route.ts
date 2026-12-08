@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { pruneNotificationLog, remindAttendance, remindNewViolations, remindTomorrowMeetings, remindTomorrowOnline, remindTomorrowStaff, safely } from "@/lib/notifyJobs";
+import { pruneNotificationLog, remindAttendance, remindAttendanceStaff, remindNewViolations, remindTomorrowMeetings, remindTomorrowOnline, remindTomorrowStaff, safely } from "@/lib/notifyJobs";
+import { remindTomorrowRoomLoans } from "@/lib/notifyRoom";
 import { pruneTransientData } from "@/lib/housekeeping";
 import { cronGuard } from "../auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Cron harian (sekitar 17.00 WIB): pengingat H-1, kehadiran belum diisi, dan pelanggaran aturan baru; lalu membersihkan catatan notifikasi dan data sementara yang sudah lama. */
+/** Cron harian (sekitar 17.00 WIB): pengingat H-1 (pelayan, rapat, ibadah online, peminjaman ruangan), kehadiran belum diisi (Penjadwal dan Petugas Absen), dan pelanggaran aturan baru; lalu membersihkan catatan notifikasi dan data sementara yang sudah lama. */
 export async function GET(req: Request) {
   const denied = cronGuard(req);
   if (denied) return denied;
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
       onlineH1: await safely("onlineH1", () => remindTomorrowOnline(t.id)),
       rapatH1: await safely("rapatH1", () => remindTomorrowMeetings(t.id)),
       kehadiran: await safely("kehadiran", () => remindAttendance(t.id)),
+      kehadiranPetugas: await safely("kehadiranPetugas", () => remindAttendanceStaff(t.id)),
+      ruanganH1: await safely("ruanganH1", () => remindTomorrowRoomLoans(t.id)),
       aturan: await safely("aturan", () => remindNewViolations(t.id)),
       bersihLog: await safely("bersihLog", () => pruneNotificationLog(t.id)),
       bersihData: await safely("bersihData", () => pruneTransientData(t.id)),

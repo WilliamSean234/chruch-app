@@ -5,8 +5,8 @@ import { loadHint, seatLabel, shiftDay, type HintService, type LoadHint, type Lo
 import { getLoadRule } from "./loadRule";
 
 /**
- * Petunjuk beban untuk orang-orang yang dijadwalkan pada satu acara: apakah mereka sudah melayani dalam beberapa hari sebelum acara ini
- * (tinggi = dalam `highDays` hari, sedang = dalam `mediumDays` hari). Dipakai editor acara dan pemilih orang, supaya Penjadwal tidak perlu
+ * Petunjuk beban untuk orang-orang yang dijadwalkan pada satu acara: apakah mereka melayani dalam beberapa hari SEBELUM atau SESUDAH acara ini
+ * (tinggi = dalam `highDays` hari, sedang = dalam `mediumDays` hari). Jadi mengedit acara yang lebih awal pun melihat tugas minggu-minggu berikutnya. Dipakai editor acara dan pemilih orang, supaya Penjadwal tidak perlu
  * membuka halaman Beban dulu. Acara yang masih draf IKUT dihitung (jadwal sedang disusun), yang dibatalkan tidak. Tugas di hari acara yang
  * sama (mis. Ibadah Minggu 1 dan 2) tidak dihitung. Admin Tim hanya melihat tugas di timnya sendiri, seperti di halaman Beban.
  */
@@ -20,7 +20,7 @@ export async function loadHintsFor(u: AuthUser, ev: { id: string; startsAt: Date
     where: {
       tenantId: u.tenantId, personId: { in: personIds },
       ...(scope ? { teamTypeId: { in: scope } } : {}),
-      event: { deletedAt: null, kind: "IBADAH", status: { not: "CANCELLED" }, id: { not: ev.id }, startsAt: { gte: zonedToUtc(shiftDay(day, -r.mediumDays), "00:00"), lt: zonedToUtc(day, "00:00") } },
+      event: { deletedAt: null, kind: "IBADAH", status: { not: "CANCELLED" }, id: { not: ev.id }, startsAt: { gte: zonedToUtc(shiftDay(day, -r.mediumDays), "00:00"), lt: zonedToUtc(shiftDay(day, r.mediumDays + 1), "00:00") } },
     },
     select: { personId: true, slotNo: true, ministry: { select: { name: true } }, event: { select: { startsAt: true, title: true, status: true } } },
     take: 5_000,

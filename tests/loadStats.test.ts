@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLoad, DEFAULT_LOAD_RULE, dayGap, displayName, gapBefore, isDefaultRule, levelOfGap, loadFileName, loadHint, loadRuleError, loadRuleText, rangeError, seatLabel, shiftDay, sortLoad, teamsText, type LoadSeat } from "../src/lib/loadStats";
+import { agoText, buildLoad, DEFAULT_LOAD_RULE, dayGap, displayName, gapBefore, hintText, isDefaultRule, levelOfGap, loadFileName, loadHint, loadRuleError, loadRuleText, rangeError, seatLabel, shiftDay, sortLoad, teamsText, type LoadSeat } from "../src/lib/loadStats";
 
 const seat = (personId: string, eventId: string, at: string, team: string, ministry: string, name = personId.toUpperCase()): LoadSeat =>
   ({ personId, personName: name, eventId, at, day: at.slice(0, 10), teamTypeId: `t-${team}`, teamName: team, ministryName: ministry, title: `Ibadah ${eventId}`, seat: ministry });
@@ -228,12 +228,24 @@ test("urutan 'tingkat': tinggi, sedang, wajar, belum; seri jarak terdekat lalu j
   assert.deepEqual(rows.map((r) => r.personId), ["h", "m", "w", "z"]);
 });
 
-test("petunjuk saat menyusun jadwal: tugas dalam 14 hari sebelum hari acara, tugas di hari yang sama diabaikan", () => {
+test("petunjuk saat menyusun jadwal: tugas dalam 14 hari SEBELUM dan SESUDAH acara, tugas di hari yang sama diabaikan", () => {
   const sv = (day: string, title = "Ibadah Minggu 1", seat = "Keyboard") => ({ day, title, seat });
   const h = loadHint("2026-12-13", [sv("2026-12-06"), sv("2026-11-29"), sv("2026-12-13", "Ibadah Minggu 2"), sv("2026-12-20")]);
   assert.equal(h.level, "TINGGI");
   assert.equal(h.gap, 7);
-  assert.deepEqual(h.recent.map((x) => [x.day, x.ago]), [["2026-12-06", 7], ["2026-11-29", 14]]); // 13 Des sendiri dan 20 Des (sesudah) tidak ikut
+  // 6 Des (7 hari lalu) dan 20 Des (7 hari lagi) sama dekat: yang sebelum dulu; 29 Nov (14 hari lalu) menyusul; hari yang sama tidak ikut
+  assert.deepEqual(h.recent.map((x) => [x.day, x.ago]), [["2026-12-06", 7], ["2026-12-20", -7], ["2026-11-29", 14]]);
+});
+
+test("petunjuk: acara yang diedit lebih awal tetap kena beban dari tugas sesudahnya (termasuk draf)", () => {
+  const sv = (day: string, draft = false) => ({ day, title: "Ibadah Minggu 1", seat: "Gitar", draft });
+  const after = loadHint("2026-12-06", [sv("2026-12-10", true)]); // 4 hari lagi, masih draf
+  assert.equal(after.level, "TINGGI");
+  assert.equal(after.gap, 4);
+  assert.equal(after.recent[0]!.ago, -4);
+  assert.equal(after.recent[0]!.draft, true);
+  assert.equal(loadHint("2026-12-06", [sv("2026-12-20")]).level, "SEDANG"); // 14 hari lagi
+  assert.equal(loadHint("2026-12-06", [sv("2026-12-21")]).level, "WAJAR"); // 15 hari lagi
 });
 
 test("petunjuk: sedang pada 14 hari, wajar bila tidak ada tugas dalam 14 hari", () => {
@@ -246,11 +258,22 @@ test("petunjuk: sedang pada 14 hari, wajar bila tidak ada tugas dalam 14 hari", 
   assert.equal(none.gap, null);
   assert.deepEqual(none.recent, []);
   assert.equal(loadHint("2026-12-13", []).level, "WAJAR");
-  // beberapa tugas: yang terdekat menentukan tingkat, daftar urut dari yang terbaru
+  // beberapa tugas: yang terdekat menentukan tingkat, daftar urut dari yang terdekat
   const many = loadHint("2026-12-13", [sv("2026-11-30"), sv("2026-12-10"), sv("2026-12-06")]);
   assert.equal(many.level, "TINGGI");
   assert.equal(many.gap, 3);
   assert.deepEqual(many.recent.map((x) => x.ago), [3, 7, 13]);
+});
+
+test("teks jarak: kemarin, hari lalu, besok, hari lagi", () => {
+  assert.equal(agoText(1), "kemarin");
+  assert.equal(agoText(7), "7 hari lalu");
+  assert.equal(agoText(-1), "besok");
+  assert.equal(agoText(-5), "5 hari lagi");
+  const sv = (day: string) => ({ day, title: "Ibadah Minggu 1", seat: "Gitar" });
+  assert.equal(hintText(loadHint("2026-12-13", [sv("2026-12-06")])), "Melayani 7 hari lalu.");
+  assert.equal(hintText(loadHint("2026-12-13", [sv("2026-12-18")])), "Sudah dijadwalkan melayani 5 hari lagi.");
+  assert.equal(hintText(loadHint("2026-12-13", [])), "Tidak ada tugas di sekitar acara ini.");
 });
 
 test("aturan hari bisa diatur: validasi dan kalimat", () => {

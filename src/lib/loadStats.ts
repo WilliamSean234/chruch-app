@@ -88,19 +88,35 @@ export function gapBefore(day: string, others: Iterable<string>, rule: LoadRule 
 // ───────── Petunjuk saat menyusun jadwal ─────────
 
 export type HintService = { day: string; title: string; seat: string; draft?: boolean };
-export type LoadHint = { level: GapLevel; /** Jarak ke tugas terdekat sebelum acara ini; null = tidak ada dalam `mediumDays` hari. */ gap: number | null; recent: (HintService & { ago: number })[] };
+/** `ago` bertanda: positif = tugas itu SEBELUM acara ini (7 = 7 hari lalu), negatif = SESUDAH acara ini (-5 = 5 hari lagi). */
+export type LoadHint = { level: GapLevel; /** Jarak (hari, tanpa tanda) ke tugas terdekat, sebelum maupun sesudah; null = tidak ada dalam `mediumDays` hari. */ gap: number | null; recent: (HintService & { ago: number })[] };
 
 /**
- * Petunjuk beban untuk satu orang yang dijadwalkan pada hari `eventDay`: tugas-tugas dalam `mediumDays` hari sebelum hari itu
- * (tugas di hari yang sama tidak dihitung) dan tingkatnya menurut tugas terdekat.
+ * Petunjuk beban untuk satu orang yang dijadwalkan pada hari `eventDay`: tugas-tugas dalam `mediumDays` hari SEBELUM dan SESUDAH hari itu
+ * (tugas di hari yang sama tidak dihitung) dan tingkatnya menurut tugas terdekat di salah satu sisi. Jadi mengubah acara yang lebih awal
+ * pun memperhitungkan tugas orang itu di minggu-minggu berikutnya, termasuk yang masih draf.
  */
 export function loadHint(eventDay: string, services: readonly HintService[], rule: LoadRule = DEFAULT_LOAD_RULE): LoadHint {
   const recent = services
     .map((x) => ({ ...x, ago: dayGap(x.day, eventDay) }))
-    .filter((x) => x.ago >= 1 && x.ago <= rule.mediumDays)
-    .sort((a, b) => a.ago - b.ago || a.title.localeCompare(b.title, "id") || a.seat.localeCompare(b.seat, "id"));
-  const gap = recent[0]?.ago ?? null;
+    .filter((x) => x.ago !== 0 && Math.abs(x.ago) <= rule.mediumDays)
+    .sort((a, b) => Math.abs(a.ago) - Math.abs(b.ago) || b.ago - a.ago || a.title.localeCompare(b.title, "id") || a.seat.localeCompare(b.seat, "id"));
+  const gap = recent[0] ? Math.abs(recent[0].ago) : null;
   return { level: levelOfGap(gap, rule), gap, recent };
+}
+
+/** "kemarin", "7 hari lalu", "besok", "5 hari lagi" untuk `ago` bertanda (lihat LoadHint). */
+export function agoText(ago: number): string {
+  if (ago === 1) return "kemarin";
+  if (ago === -1) return "besok";
+  return ago > 0 ? `${ago} hari lalu` : `${-ago} hari lagi`;
+}
+
+/** Kalimat ringkas tugas terdekat, mis. "Melayani 7 hari lalu." atau "Sudah dijadwalkan melayani 5 hari lagi." */
+export function hintText(h: LoadHint): string {
+  const n = h.recent[0];
+  if (!n) return "Tidak ada tugas di sekitar acara ini.";
+  return n.ago > 0 ? `Melayani ${agoText(n.ago)}.` : `Sudah dijadwalkan melayani ${agoText(n.ago)}.`;
 }
 
 // ───────── Daftar beban ─────────

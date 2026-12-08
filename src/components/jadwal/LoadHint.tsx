@@ -1,7 +1,7 @@
 "use client";
 
 import { dayShort } from "@/lib/ui";
-import type { GapLevel, LoadHint as Hint } from "@/lib/loadStats";
+import { agoText, hintText, type GapLevel, type LoadHint as Hint } from "@/lib/loadStats";
 
 /** Warna tingkat beban; dipakai sama di halaman Beban, dialog, dan editor acara. */
 export const LEVEL_STYLE: Record<GapLevel | "BELUM", { bg: string; fg: string; dot: string; label: string }> = {
@@ -11,12 +11,13 @@ export const LEVEL_STYLE: Record<GapLevel | "BELUM", { bg: string; fg: string; d
   BELUM: { bg: "#ECEEF4", fg: "#3A3F58", dot: "#8A90AB", label: "Belum bertugas" },
 };
 
-const agoText = (n: number) => (n === 1 ? "kemarin" : `${n} hari lalu`);
-
 /** Kalimat ringkas untuk hint: mengapa tingkatnya begini. */
-export function hintSummary(h: Hint): string {
-  if (h.gap === null) return "Tidak melayani dalam beberapa hari sebelum acara ini.";
-  return `Terakhir melayani ${agoText(h.gap)}.`;
+export const hintSummary = hintText;
+
+/** Kalimat untuk dialog konfirmasi saat orang berbeban tinggi/sedang akan ditambahkan. */
+export function hintWarning(name: string, h: Hint): string {
+  const lines = h.recent.slice(0, 3).map((x) => `${dayShort(`${x.day}T05:00:00Z`)} ${x.title} (${x.seat}), ${agoText(x.ago)}${x.draft ? ", draf" : ""}`);
+  return `${name} ${h.level === "TINGGI" ? "berbeban tinggi" : "berbeban sedang"}: ${lines.join("; ")}. Tetap ditambahkan?`;
 }
 
 /** Ikon info bulat berwarna sesuai tingkat; klik untuk membuka rincian. Wajar dibuat tenang (hijau pucat). */
@@ -39,10 +40,10 @@ export function HintPanel({ hint, mediumDays }: { hint: Hint; mediumDays?: numbe
     <div role="status" className="mt-1.5 flex flex-col gap-1 rounded-xl px-3 py-2 text-xs font-semibold leading-relaxed" style={{ background: st.bg, color: st.fg }}>
       <span className="flex items-center gap-1.5 font-extrabold"><span className="size-2 rounded-full" style={{ background: st.dot }} aria-hidden="true" />{st.label}</span>
       {hint.recent.length === 0 ? (
-        <span>Tidak ada tugas dalam {mediumDays ?? "beberapa"} hari sebelum acara ini.</span>
+        <span>Tidak ada tugas dalam {mediumDays ?? "beberapa"} hari sebelum maupun sesudah acara ini.</span>
       ) : (
         <>
-          <span>{hintSummary(hint)} Tugas dalam {mediumDays ?? "beberapa"} hari sebelumnya:</span>
+          <span>{hintSummary(hint)} Tugas di sekitar acara ini (sampai {mediumDays ?? "beberapa"} hari sebelum atau sesudahnya):</span>
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {hint.recent.map((x, i) => (
               <li key={`${x.day}-${i}`}>{dayShort(`${x.day}T05:00:00Z`)} · {x.title} ({x.seat}) · {agoText(x.ago)}{x.draft ? " · draf" : ""}</li>
@@ -61,7 +62,7 @@ export function HintBadge({ hint }: { hint: Hint | null | undefined }) {
   return (
     <span className="flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-extrabold" style={{ background: st.bg, color: st.fg }}
       title={hintSummary(hint)}>
-      {hint.level === "TINGGI" ? "Tinggi" : "Sedang"} · {agoText(hint.gap!)}
+      {hint.level === "TINGGI" ? "Tinggi" : "Sedang"} · {agoText(hint.recent[0]!.ago)}
     </span>
   );
 }

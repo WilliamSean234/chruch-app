@@ -12,7 +12,7 @@ type Cand = { id: string; name: string; services: Service[]; capable: boolean; i
 
 /** Saran orang untuk satu kursi: tersedia / tidak tersedia pada jam acara (dan jam latihan bila wajib). */
 export default function SeatPicker({ eventId, seatId, seatLabel, timeLabel, canAddPerson, onPick, onClose }: {
-  eventId: string; seatId: string; seatLabel: string; timeLabel: string; canAddPerson: boolean; onPick: (personId: string) => void; onClose: () => void;
+  eventId: string; seatId: string; seatLabel: string; timeLabel: string; canAddPerson: boolean; onPick: (personId: string, info?: { name: string; load: LoadHint | null }) => void; onClose: () => void;
 }) {
   const [q, setQ] = useState("");
   const [others, setOthers] = useState(false);
@@ -55,7 +55,7 @@ export default function SeatPicker({ eventId, seatId, seatLabel, timeLabel, canA
             Pelayanan ({total(c)}) {open === c.id ? "▴" : "▾"}
           </button>
         </span>
-        <button type="button" onClick={() => onPick(c.id)} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${busy ? "text-[#B05A1C] hover:bg-[#FFF5E8]" : "text-[var(--primary)] hover:bg-white"}`}>
+        <button type="button" onClick={() => onPick(c.id, { name: c.name, load: c.load ?? null })} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${busy ? "text-[#B05A1C] hover:bg-[#FFF5E8]" : "text-[var(--primary)] hover:bg-white"}`}>
           {busy ? "Bentrok" : "Pilih"}
         </button>
       </div>

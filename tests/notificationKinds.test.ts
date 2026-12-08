@@ -8,10 +8,12 @@ test("setiap jenis notifikasi punya kunci unik", () => {
 
 test("jenis yang ditampilkan mengikuti peran akun", () => {
   assert.deepEqual(kindsFor(["PELAYAN"]).map((k) => k.audience), ["PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN"]);
-  assert.ok(kindsFor(["SEMUA", "PELAYAN", "PENJADWAL", "PENGELOLA", "SUPERADMIN", "KELOMPOK"]).length === NOTIF_KINDS.length);
+  assert.ok(kindsFor(["SEMUA", "PELAYAN", "PENJADWAL", "PENGELOLA", "SUPERADMIN", "KELOMPOK", "ABSEN", "RUANGAN"]).length === NOTIF_KINDS.length);
   assert.deepEqual(kindsFor(["SEMUA"]).map((k) => k.kind), ["ULANG_TAHUN", "ONLINE_H1"]);
   assert.deepEqual(kindsFor(["PENGELOLA"]).map((k) => k.kind), ["TUKAR_MASUK"]); // Penjadwal dan Admin Tim
-  assert.deepEqual(kindsFor(["SUPERADMIN"]).map((k) => k.kind), ["CADANGAN_BULANAN"]);
+  assert.deepEqual(kindsFor(["SUPERADMIN"]).map((k) => k.kind), ["CADANGAN_BULANAN", "PENDAFTARAN_BARU"]);
+  assert.deepEqual(kindsFor(["RUANGAN"]).map((k) => k.kind), ["RUANGAN_H1", "RUANGAN_CATAT"]); // Admin Ruangan
+  assert.deepEqual(kindsFor(["ABSEN"]).map((k) => k.kind), ["ABSEN_BELUM"]); // Petugas Absen
   assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "TUKAR_DITOLAK"));
   assert.equal(kindsFor([]).length, 0);
 });

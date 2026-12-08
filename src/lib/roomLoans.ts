@@ -6,6 +6,8 @@ import { requirePermission, type AuthUser } from "./rbac";
 import { assertRoomFree, assertRoomUsable, bookRoom, releaseBookings, translateOverlap } from "./booking";
 import { DATE_RE, localParts, TIME_RE, zonedToUtc } from "./time";
 import { displayName } from "./loadStats";
+import { afterResponse } from "./notify";
+import { notifyLoanChange } from "./notifyRoom";
 import { LOAN_LIMITS, loanLabel, loanTimeError, tidy } from "./roomLoanRules";
 
 /**
@@ -62,6 +64,7 @@ export async function createLoan(u: AuthUser, b: LoanBody) {
     }),
   "Ruangan sudah dipakai pada jam itu. Pilih ruangan atau jam lain.");
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "room.loan.create", entity: "RoomLoan", entityId: row.id, payload: { name: loanLabel(b.purpose, b.groupName), room: room.name, peminjam: who.name, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } });
+  afterResponse(() => notifyLoanChange(u.tenantId, u.userId, { action: "catat", loanId: row.id, room: room.name, startsAt, endsAt, purpose: b.purpose, groupName: b.groupName, borrower: who.name }));
   return loanDto(row);
 }
 
@@ -90,6 +93,7 @@ export async function updateLoan(u: AuthUser, id: string, b: LoanBody) {
     }),
   "Ruangan sudah dipakai pada jam itu. Pilih ruangan atau jam lain.");
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "room.loan.update", entity: "RoomLoan", entityId: id, payload: { name: loanLabel(b.purpose, b.groupName), room: room.name, peminjam: who.name, dulu: loanLabel(cur.purpose, cur.groupName) } });
+  afterResponse(() => notifyLoanChange(u.tenantId, u.userId, { action: "ubah", loanId: id, room: room.name, startsAt, endsAt, purpose: b.purpose, groupName: b.groupName, borrower: who.name }));
   return loanDto(row);
 }
 
@@ -102,5 +106,7 @@ export async function cancelLoan(u: AuthUser, id: string) {
     await releaseBookings(tx, { sourceType: "LOAN", sourceId: id });
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "room.loan.cancel", entity: "RoomLoan", entityId: id, payload: { name: loanLabel(cur.purpose, cur.groupName), peminjam: cur.borrowerName } });
+  const roomRow = await prisma.room.findFirst({ where: { id: cur.roomId, tenantId: u.tenantId }, select: { name: true } });
+  afterResponse(() => notifyLoanChange(u.tenantId, u.userId, { action: "batal", loanId: id, room: roomRow?.name ?? "Ruangan", startsAt: cur.startsAt, endsAt: cur.endsAt, purpose: cur.purpose, groupName: cur.groupName, borrower: cur.borrowerName }));
   return { ok: true };
 }

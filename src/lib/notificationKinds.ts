@@ -1,5 +1,5 @@
 /** Jenis notifikasi dan untuk siapa. Aman dipakai di sisi browser (tanpa impor server). */
-export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERADMIN" | "KELOMPOK";
+export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERADMIN" | "KELOMPOK" | "ABSEN" | "RUANGAN";
 
 export const NOTIF_KINDS = [
   { kind: "ULANG_TAHUN", audience: "SEMUA", label: "Ulang tahun jemaat", hint: "Pagi hari ketika ada jemaat yang berulang tahun. Satu pesan gabungan bila lebih dari satu orang; ulang tahun Anda sendiri tidak diberitahukan ke Anda." },
@@ -13,11 +13,15 @@ export const NOTIF_KINDS = [
   { kind: "TUKAR_MASUK", audience: "PENGELOLA", label: "Permintaan pengganti baru", hint: "Saat seorang pelayan meminta kursinya digantikan di tim Anda. Satu pesan per permintaan." },
   { kind: "TUKAR_DITOLAK", audience: "PELAYAN", label: "Permintaan pengganti ditolak", hint: "Saat permintaan pengganti Anda ditolak. Bila disetujui, Anda menerima pemberitahuan jadwal diganti seperti biasa." },
   { kind: "CADANGAN_BULANAN", audience: "SUPERADMIN", label: "Pengingat unduh cadangan", hint: "Tanggal 1 tiap bulan: ingatkan mengunduh cadangan data ke Excel. Tidak dikirim bila Anda sudah mengunduh dalam 25 hari terakhir." },
+  { kind: "PENDAFTARAN_BARU", audience: "SUPERADMIN", label: "Permintaan akun baru", hint: "Saat seseorang mengajukan akun lewat halaman Daftar dan menunggu persetujuan. Satu pesan per permintaan." },
+  { kind: "ABSEN_BELUM", audience: "ABSEN", label: "Kehadiran acara Anda belum diisi", hint: "Sekali setelah acara tempat Anda ditugaskan selesai, dan sekali lagi paling lama 3 hari kemudian bila masih kosong." },
+  { kind: "RUANGAN_H1", audience: "RUANGAN", label: "Pengingat peminjaman ruangan", hint: "Sore sebelum hari ada peminjaman ruangan. Satu pesan gabungan; tidak ada pesan bila besok tidak ada peminjaman." },
+  { kind: "RUANGAN_CATAT", audience: "RUANGAN", label: "Peminjaman dicatat, diubah, atau dibatalkan", hint: "Saat Admin Ruangan lain (atau Superadmin) mencatat, mengubah, atau membatalkan peminjaman, supaya Anda tidak menjawab dengan jadwal yang sudah berubah." },
   { kind: "KELOMPOK_H1", audience: "KELOMPOK", label: "Pengingat rapat kelompok", hint: "Sehari sebelum rapat atau acara kelompok Anda." },
 ] as const;
 
 export type NotifKind = (typeof NOTIF_KINDS)[number]["kind"];
-export const AUDIENCE_LABEL: Record<Audience, string> = { SEMUA: "Untuk semua", PELAYAN: "Sebagai pelayan", PENJADWAL: "Sebagai penjadwal", PENGELOLA: "Sebagai pengelola jadwal (Penjadwal dan Admin Tim)", SUPERADMIN: "Sebagai Superadmin", KELOMPOK: "Sebagai anggota kelompok" };
+export const AUDIENCE_LABEL: Record<Audience, string> = { SEMUA: "Untuk semua", PELAYAN: "Sebagai pelayan", PENJADWAL: "Sebagai penjadwal", PENGELOLA: "Sebagai pengelola jadwal (Penjadwal dan Admin Tim)", SUPERADMIN: "Sebagai Superadmin", KELOMPOK: "Sebagai anggota kelompok", ABSEN: "Sebagai petugas absen", RUANGAN: "Sebagai pengelola ruangan (Admin Ruangan)" };
 
 const KINDS = new Set<string>(NOTIF_KINDS.map((k) => k.kind));
 export const isNotifKind = (v: string): v is NotifKind => KINDS.has(v);
