@@ -31,14 +31,32 @@ test("satu ibadah: hari, jam WIB, tempat, latihan, petugas per tim; tanpa info w
   assert.ok(!t.includes("masih draf"));
 });
 
-test("Ibadah Minggu 1 dan 2: satu pengumuman, tanggal sekali, tiap ibadah punya jam dan petugasnya", () => {
+test("Ibadah Minggu 1 dan 2: satu daftar petugas; yang sama ditulis sekali, yang berbeda diberi tanda ibadahnya di baris yang sama", () => {
   const t = buildAnnouncement({ services: [m1, m2], rehearsals: [rehearsal] });
-  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I & II\*\nHari\/tanggal: Minggu, 20 Desember 2026\n/);
+  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I & II\*\nHari\/tanggal: Minggu, 20 Desember 2026\nIbadah I: 08\.00–10\.00 WIB\nIbadah II: 10\.30–12\.30 WIB\nTempat: Ruang Ibadah Utama\n/);
   assert.equal(t.match(/Hari\/tanggal/g)!.length, 1);
-  assert.match(t, /\*Latihan\*\n• Sabtu, 19 Des/); // satu latihan bersama
-  assert.match(t, /\*Ibadah Minggu I\*\nPukul: 08\.00–10\.00 WIB\nTempat: Ruang Ibadah Utama\n\*Petugas\*\n_Praise & Worship_\n• Keyboard: Andi/);
-  assert.match(t, /\*Ibadah Minggu II\*\nPukul: 10\.30–12\.30 WIB\nTempat: Ruang Ibadah Utama\n\*Petugas\*\n_Praise & Worship_\n• Keyboard: Dewi/);
-  assert.ok(t.indexOf("Ibadah Minggu I*\nPukul") < t.indexOf("Ibadah Minggu II*\nPukul"));
+  assert.equal(t.match(/Tempat:/g)!.length, 1); // ruangan sama: ditulis sekali
+  assert.equal(t.match(/\*Petugas\*/g)!.length, 1);
+  assert.equal(t.match(/_Praise & Worship_/g)!.length, 1);
+  assert.match(t, /• Keyboard: Andi \(Ibadah I\), Dewi \(Ibadah II\)\n/); // beda orang: satu baris
+  assert.match(t, /• Singer: Sari, Budi \(Ibadah I\)\n/); // tanda yang sama digabung
+  assert.match(t, /• Penerima tamu: Citra \(Ibadah I\)\n/);
+  assert.ok(!t.includes("*Ibadah Minggu I*\nPukul"));
+});
+
+test("orang yang sama di kedua ibadah ditulis tanpa tanda; sebagian saja diberi tanda", () => {
+  const a: AnnounceService = { ...m1, teams: [{ team: "Tim", seats: [{ position: "Drum", names: ["Wil"] }, { position: "Singer", names: ["Vania", "Leo"] }] }] };
+  const b: AnnounceService = { ...m2, teams: [{ team: "Tim", seats: [{ position: "Drum", names: ["Wil"] }, { position: "Singer", names: ["Vania"] }] }] };
+  const t = buildAnnouncement({ services: [a, b], rehearsals: [] });
+  assert.match(t, /• Drum: Wil\n/);
+  assert.match(t, /• Singer: Vania, Leo \(Ibadah I\)\n/);
+  assert.equal(t.match(/Drum/g)!.length, 1);
+});
+
+test("ruangan tiap ibadah berbeda: ruangan ditulis di baris jam masing-masing", () => {
+  const t = buildAnnouncement({ services: [m1, { ...m2, room: "Aula" }], rehearsals: [] });
+  assert.match(t, /Ibadah I: 08\.00–10\.00 WIB, Ruang Ibadah Utama\nIbadah II: 10\.30–12\.30 WIB, Aula\n/);
+  assert.ok(!t.includes("Tempat:"));
 });
 
 test("tanpa latihan tidak ada bagian latihan; tim kosong dilewati; kelompok penerima masuk judul; draf diberi catatan", () => {

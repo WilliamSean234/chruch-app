@@ -32,31 +32,64 @@ export function pairTitle(titles: string[]): string {
   return titles.join(" & ");
 }
 
-function teamLines(teams: AnnounceTeam[], out: string[]) {
-  const list = teams.filter((t) => t.seats.length > 0);
-  if (list.length === 0) return;
-  out.push("*Petugas*");
-  list.forEach((t, i) => {
-    if (i > 0) out.push("");
-    out.push(`_${t.team}_`);
-    for (const s of t.seats) out.push(`• ${s.position}: ${s.names.join(", ")}`);
+/** "Ibadah Minggu I" → "Ibadah I" (label singkat dalam kurung); nama lain dipakai apa adanya. */
+export const serviceTag = (title: string): string => title.replace(/^ibadah\s+minggu\s+/i, "Ibadah ");
+
+/** Nama dengan tanda ibadah yang sama digabung: "Sari, Budi (Ibadah I)"; yang bertugas di semua ibadah tanpa tanda. */
+function groupNames(names: Map<string, Set<number>>, services: AnnounceService[], all: number): string {
+  const groups = new Map<string, { at: number[]; names: string[] }>();
+  for (const [name, at] of names) {
+    const key = [...at].sort().join(",");
+    const g = groups.get(key) ?? { at: [...at].sort(), names: [] };
+    g.names.push(name);
+    groups.set(key, g);
+  }
+  const ordered = [...groups.values()].sort((x, y) => Number(y.at.length === all) - Number(x.at.length === all)); // yang tanpa tanda dulu
+  return ordered.map((g) => (all > 1 && g.at.length < all ? `${g.names.join(", ")} (${g.at.map((i) => serviceTag(services[i]!.title)).join(" & ")})` : g.names.join(", "))).join(", ");
+}
+
+/**
+ * Petugas semua ibadah digabung dalam SATU daftar: tiap posisi satu baris. Orang yang bertugas di semua ibadah ditulis namanya saja;
+ * yang hanya di sebagian diberi tanda kurung ibadahnya, mis. "Keyboard: Richard (Ibadah I), Dewi (Ibadah II)".
+ */
+function mergedTeams(services: AnnounceService[]): { team: string; seats: { position: string; text: string }[] }[] {
+  const teams: { team: string; seats: Map<string, Map<string, Set<number>>> }[] = [];
+  services.forEach((s, idx) => {
+    for (const t of s.teams) {
+      let team = teams.find((x) => x.team === t.team);
+      if (!team) { team = { team: t.team, seats: new Map() }; teams.push(team); }
+      for (const seat of t.seats) {
+        const names = team.seats.get(seat.position) ?? new Map<string, Set<number>>();
+        for (const n of seat.names) names.set(n, (names.get(n) ?? new Set()).add(idx));
+        team.seats.set(seat.position, names);
+      }
+    }
   });
+  const all = services.length;
+  return teams.map((t) => ({
+    team: t.team,
+    seats: [...t.seats].map(([position, names]) => ({
+      position,
+      text: groupNames(names, services, all),
+    })),
+  }));
 }
 
 export function buildAnnouncement(a: AnnounceInput): string {
   const first = a.services[0];
   if (!first) return "";
+  const multi = a.services.length > 1;
+  const sameRoom = a.services.every((x) => x.room === first.room);
   const lines: string[] = [];
   lines.push(`*Jadwal Pelayanan${a.audienceLabel ? ` — ${a.audienceLabel}` : ""}*`);
-
-  if (a.services.length === 1) {
-    lines.push(`*${first.title}*`);
-    lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
+  lines.push(`*${multi ? pairTitle(a.services.map((x) => x.title)) : first.title}*`);
+  lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
+  if (multi) {
+    for (const x of a.services) lines.push(`${serviceTag(x.title)}: ${clock(x.startsAt)}–${clock(x.endsAt)} WIB${sameRoom ? "" : `, ${x.room}`}`);
+    if (sameRoom) lines.push(`Tempat: ${first.room}`);
+  } else {
     lines.push(`Pukul: ${clock(first.startsAt)}–${clock(first.endsAt)} WIB`);
     lines.push(`Tempat: ${first.room}`);
-  } else {
-    lines.push(`*${pairTitle(a.services.map((s) => s.title))}*`);
-    lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
   }
 
   if (a.rehearsals.length > 0) {
@@ -64,15 +97,14 @@ export function buildAnnouncement(a: AnnounceInput): string {
     a.rehearsals.forEach((r, i) => lines.push(`${a.rehearsals.length > 1 ? `${i + 1}. ` : "• "}${dayMid(r.startsAt)}, ${clock(r.startsAt)}–${clock(r.endsAt)} WIB, ${r.room}`));
   }
 
-  if (a.services.length === 1) {
-    const t: string[] = [];
-    teamLines(first.teams, t);
-    if (t.length) lines.push("", ...t);
-  } else {
-    for (const s of a.services) {
-      lines.push("", `*${s.title}*`, `Pukul: ${clock(s.startsAt)}–${clock(s.endsAt)} WIB`, `Tempat: ${s.room}`);
-      teamLines(s.teams, lines);
-    }
+  const teams = mergedTeams(a.services).filter((t) => t.seats.length > 0);
+  if (teams.length > 0) {
+    lines.push("", "*Petugas*");
+    teams.forEach((t, i) => {
+      if (i > 0) lines.push("");
+      lines.push(`_${t.team}_`);
+      for (const s of t.seats) lines.push(`• ${s.position}: ${s.text}`);
+    });
   }
 
   lines.push("");
