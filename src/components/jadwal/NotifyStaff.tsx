@@ -7,7 +7,34 @@ import { showToast } from "@/components/ui/Toast";
 import { STAFF_AUDIENCES, type StaffAudience } from "@/lib/notifyAudience";
 import { btnPrimary, callApi, errMsg } from "./api";
 
-type Info = { status: string; ended: boolean; audiences: { audience: StaffAudience; people: number; reachable: number }[]; lastSentAt: string | null };
+type Status = "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT";
+type Member = { name: string; positions: string[]; status: Status };
+type Info = { status: string; ended: boolean; audiences: { audience: StaffAudience; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
+
+/** Bagian yang bisa dilipat di dalam dialog. */
+function Fold({ title, badge, open, onToggle, children }: { title: string; badge?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--line)]">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-12 w-full items-center gap-2 bg-[#F7F8FC] px-3.5 py-2.5 text-left">
+        <span className="flex-1 text-sm font-bold">{title}</span>
+        {badge && <span className="text-xs font-bold text-[var(--ink-2)]">{badge}</span>}
+        <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && <div className="flex flex-col gap-3 border-t border-[var(--line)] p-3.5">{children}</div>}
+    </div>
+  );
+}
+
+function MemberRow({ m }: { m: Member }) {
+  const note = m.status === "EMAIL" ? "lewat email" : m.status === "NONE" ? "belum mengaktifkan notifikasi" : m.status === "NOACCOUNT" ? "belum punya akun" : "";
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 text-sm">
+      <span className="font-bold">{m.name}</span>
+      <span className="text-xs font-medium text-[var(--ink-2)]">{m.positions.join(", ")}</span>
+      {note && <span className="text-xs font-semibold text-[var(--ink-2)]">· {note}</span>}
+    </li>
+  );
+}
 
 const fmt = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 
@@ -17,6 +44,9 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState<StaffAudience>("ALL");
   const [busy, setBusy] = useState(false);
+  const [listOpen, setListOpen] = useState(false); // daftar status notifikasi: tertutup dulu
+  const [draftOpen, setDraftOpen] = useState(true);
+  const [edited, setEdited] = useState<Partial<Record<StaffAudience, string>>>({}); // draf yang sudah diubah, per kelompok penerima
 
   useEffect(() => {
     void callApi("GET", `/api/v1/events/${eventId}/notify`).then((r) => (r.ok ? setInfo(r.data) : setError(errMsg(r.data))));
@@ -24,6 +54,23 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
 
   const count = (a: StaffAudience) => info?.audiences.find((x) => x.audience === a);
   const chosen = count(pick);
+  const draft = edited[pick] ?? chosen?.draft ?? "";
+  const active = chosen?.members.filter((m) => m.status === "PUSH" || m.status === "EMAIL") ?? [];
+  const inactive = chosen?.members.filter((m) => m.status === "NONE" || m.status === "NOACCOUNT") ?? [];
+
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(draft);
+    } catch {
+      const ta = document.createElement("textarea"); // cadangan untuk browser yang menolak clipboard
+      ta.value = draft; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (!ok) { showToast("Tidak bisa menyalin otomatis. Tekan lama pada teks draf lalu pilih Salin.", "error"); return; }
+    }
+    showToast("Draf disalin. Tempel di grup WhatsApp pelayan.");
+  }
 
   const send = async () => {
     if (!chosen || chosen.people === 0) return;
@@ -69,6 +116,38 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
               );
             })}
           </fieldset>
+
+          {chosen && chosen.people > 0 && (
+            <>
+              <Fold title="Status notifikasi pelayan" badge={`${active.length} dari ${chosen.people} aktif`} open={listOpen} onToggle={() => setListOpen((v) => !v)}>
+                {active.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="w-fit rounded-full px-2.5 py-0.5 text-xs font-extrabold" style={{ background: "#E3F4E8", color: "#1B6B34" }}>Sudah mengaktifkan ({active.length})</span>
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0">{active.map((m, i) => <MemberRow key={`a${i}`} m={m} />)}</ul>
+                  </div>
+                )}
+                {inactive.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="w-fit rounded-full px-2.5 py-0.5 text-xs font-extrabold" style={{ background: "#FBEFD6", color: "#6F4304" }}>Belum bisa dijangkau ({inactive.length})</span>
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0">{inactive.map((m, i) => <MemberRow key={`i${i}`} m={m} />)}</ul>
+                    <p className="m-0 text-xs font-medium leading-snug text-[var(--ink-2)]">Mereka tidak menerima notifikasi dari aplikasi. Umumkan lewat grup WhatsApp memakai draf di bawah.</p>
+                  </div>
+                )}
+              </Fold>
+
+              <Fold title="Draf pengumuman WhatsApp" badge={edited[pick] !== undefined ? "diubah" : undefined} open={draftOpen} onToggle={() => setDraftOpen((v) => !v)}>
+                <p className="m-0 text-xs font-medium leading-snug text-[var(--ink-2)]">Untuk grup pelayan. Teks bisa diubah dulu; cetak tebal dan miring mengikuti format WhatsApp. Draf mengikuti penerima yang dipilih di atas.</p>
+                <textarea value={draft} onChange={(e) => setEdited((c) => ({ ...c, [pick]: e.target.value }))} rows={14} spellCheck={false} aria-label="Draf pengumuman"
+                  className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 font-mono text-[13px] leading-relaxed" />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnPrimary} onClick={() => void copyDraft()}>Salin draf</button>
+                  {edited[pick] !== undefined && (
+                    <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)]" onClick={() => setEdited((c) => { const n = { ...c }; delete n[pick]; return n; })}>Kembalikan draf awal</button>
+                  )}
+                </div>
+              </Fold>
+            </>
+          )}
         </div>
       )}
     </Modal>

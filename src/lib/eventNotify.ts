@@ -4,6 +4,7 @@ import { notifyUsers, userIdsForPersons } from "./notify";
 import { mailConfigured } from "./mailer";
 import { seatInAudience, STAFF_AUDIENCES, type StaffAudience } from "./notifyAudience";
 import { dayShort, hm } from "./ui";
+import { buildAnnouncement, type AnnounceTeam } from "./announcement";
 import type { AuthUser } from "./rbac";
 
 const PREFIX = (eventId: string) => `diberitahu:${eventId}:`;
@@ -13,8 +14,8 @@ async function loadEvent(tenantId: string, eventId: string) {
     where: { id: eventId, tenantId, deletedAt: null, kind: "IBADAH" },
     include: {
       room: { select: { name: true } },
-      rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true } },
-      assignments: { where: { personId: { not: null } }, include: { ministry: { select: { name: true, teamType: { select: { name: true } } } } }, orderBy: { sortOrder: "asc" } },
+      rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true, endsAt: true, room: { select: { name: true } } } },
+      assignments: { where: { personId: { not: null } }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true } } } } }, orderBy: { sortOrder: "asc" } },
     },
   });
   if (!e) throw notFound("Acara");
@@ -35,6 +36,26 @@ function peopleFor(e: LoadedEvent, audience: StaffAudience) {
   return out;
 }
 
+/** Draf pengumuman WhatsApp untuk satu kelompok penerima: petugas dikelompokkan per tim dan posisi. */
+function draftFor(e: LoadedEvent, audience: StaffAudience): string {
+  const teams: AnnounceTeam[] = [];
+  for (const s of e.assignments) {
+    if (!s.personId || !s.person || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
+    let t = teams.find((x) => x.team === s.ministry.teamType.name);
+    if (!t) { t = { team: s.ministry.teamType.name, seats: [] }; teams.push(t); }
+    let seat = t.seats.find((x) => x.position === s.ministry.name);
+    if (!seat) { seat = { position: s.ministry.name, names: [], rehearsal: false }; t.seats.push(seat); }
+    if (!seat.names.includes(s.person.name)) seat.names.push(s.person.name);
+    seat.rehearsal ||= s.rehearsalRequired;
+  }
+  return buildAnnouncement({
+    title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, room: e.room.name,
+    rehearsals: e.rehearsals.map((r) => ({ startsAt: r.startsAt, endsAt: r.endsAt, room: r.room.name })),
+    teams, draft: e.status !== "PUBLISHED",
+    audienceLabel: audience === "ALL" ? undefined : STAFF_AUDIENCES.find((a) => a.value === audience)?.label,
+  });
+}
+
 const when = (e: { startsAt: Date; endsAt: Date }) => `${dayShort(e.startsAt)}, ${hm(e.startsAt)}–${hm(e.endsAt)}`;
 
 /** Ringkasan untuk dialog: berapa orang per kelompok, berapa yang bisa dijangkau, dan kapan terakhir dikirim. */
@@ -47,17 +68,32 @@ export async function staffNotifyInfo(u: AuthUser, eventId: string) {
     ? await prisma.pushSubscription.findMany({ where: { userId: { in: [...accounts.values()] } }, select: { userId: true }, distinct: ["userId"] })
     : [];
   const withDevice = new Set(devices.map((d) => d.userId));
+  const pushUsers = new Set(withDevice); // yang notifikasi HP-nya aktif
   if (mailConfigured() && accounts.size) {
     // email terverifikasi juga bisa dijangkau (cadangan bila notifikasi HP belum aktif)
     const mails = await prisma.user.findMany({ where: { id: { in: [...accounts.values()] }, emailVerifiedAt: { not: null } }, select: { id: true } });
     for (const m of mails) withDevice.add(m.id);
   }
   const reachable = (ids: string[]) => ids.filter((pid) => { const uid = accounts.get(pid); return !!uid && withDevice.has(uid); }).length;
+  /** Keadaan notifikasi satu orang: HP aktif, hanya email, akun ada tetapi belum aktif, atau belum punya akun. */
+  const statusOf = (pid: string): "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT" => {
+    const uid = accounts.get(pid);
+    if (!uid) return "NOACCOUNT";
+    return pushUsers.has(uid) ? "PUSH" : withDevice.has(uid) ? "EMAIL" : "NONE";
+  };
+  const names = new Map(e.assignments.flatMap((s) => (s.personId && s.person ? [[s.personId, s.person.name] as const] : [])));
   const last = await prisma.notificationLog.findFirst({ where: { tenantId: u.tenantId, kind: "PELAYAN_DIBERITAHU", dedupeKey: { startsWith: PREFIX(eventId) } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   return {
     status: e.status,
     ended: e.endsAt.getTime() < Date.now(),
-    audiences: per.map((p) => ({ audience: p.audience, people: p.people.size, reachable: reachable([...p.people.keys()]) })),
+    audiences: per.map((p) => ({
+      audience: p.audience, people: p.people.size, reachable: reachable([...p.people.keys()]),
+      /** Daftar nama beserta posisi dan keadaan notifikasinya (urut nama), untuk daftar yang bisa dilipat di dialog. */
+      members: [...p.people.entries()]
+        .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: v.positions, status: statusOf(pid) }))
+        .sort((a, b) => a.name.localeCompare(b.name, "id")),
+      draft: draftFor(e, p.audience),
+    })),
     lastSentAt: last?.createdAt.toISOString() ?? null,
   };
 }
