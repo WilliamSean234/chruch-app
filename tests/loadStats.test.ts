@@ -131,7 +131,7 @@ test("nama bergelar dan nama kursi", () => {
   assert.equal(seatLabel("Gitar", 2), "Gitar 2");
 });
 
-test("Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah, tanggal tetap muncul di rincian", () => {
+test("Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah, rincian menggabung kursi yang sama", () => {
   const withUnit = (personId: string, eventId: string, at: string, unit: string, ministry: string): LoadSeat => ({ ...seat(personId, eventId, at, "Musik", ministry), unit });
   const { rows, summary } = buildLoad([
     withUnit("a", "m1", "2026-12-06T01:00:00.000Z", "minggu:2026-12-06", "Keyboard"), // Minggu 1
@@ -142,7 +142,7 @@ test("Ibadah Minggu 1 dan 2 di hari yang sama dihitung satu ibadah, tanggal teta
   const a = rows.find((r) => r.personId === "a")!;
   assert.equal(a.events, 2); // 6 Des (dua ibadah) + 13 Des
   assert.equal(a.seats, 3);
-  assert.equal(a.services.length, 3); // rincian tetap memuat ketiga tugas
+  assert.equal(a.services.length, 2); // Keyboard Minggu 1 dan 2 (6 Des) satu baris, ditambah 13 Des; jumlah kursi tetap 3
   assert.deepEqual(a.teams.map((t) => [t.team, t.events, t.seats]), [["Musik", 2, 3]]);
   assert.equal(summary.events, 2); // dua hari Minggu, bukan tiga ibadah
 });
@@ -287,4 +287,24 @@ test("aturan hari bisa diatur: validasi dan kalimat", () => {
   assert.notEqual(loadRuleError({ highDays: 14, mediumDays: 14 }), null); // sedang harus lebih panjang
   assert.notEqual(loadRuleError({ highDays: 7.5, mediumDays: 14 }), null);
   assert.equal(loadRuleText({ highDays: 7, mediumDays: 14 }), "bertugas lagi paling lama 7 hari setelah tugas sebelumnya = beban tinggi, paling lama 14 hari = beban sedang");
+});
+
+test("Ibadah Minggu 1 dan 2 di hari yang sama dengan kursi yang sama: satu baris rincian, bukan dua", () => {
+  const s = (eventId: string, title: string, at: string, ministry: string): LoadSeat => ({ ...mk("a", "2026-12-20", eventId, ministry), unit: "minggu:2026-12-20", title, at });
+  const { rows } = buildLoad([
+    s("m1", "Ibadah Minggu I", "2026-12-20T00:00:00.000Z", "Drum"), s("m2", "Ibadah Minggu II", "2026-12-20T02:30:00.000Z", "Drum"),
+    s("m1", "Ibadah Minggu I", "2026-12-20T00:00:00.000Z", "Keyboard"), // kursi lain, hanya di Minggu I
+  ], []);
+  const sv = rows[0]!.services;
+  assert.equal(sv.length, 2);
+  assert.deepEqual(sv.map((x) => `${x.title} | ${x.seat}`).sort(), ["Ibadah Minggu I & II | Drum", "Ibadah Minggu I | Keyboard"]);
+  assert.equal(rows[0]!.seats, 3); // jumlah kursi tetap apa adanya
+  assert.equal(rows[0]!.events, 1); // tetap satu ibadah
+});
+
+test("petunjuk: kursi yang sama di Minggu 1 dan 2 pada hari yang sama menjadi satu baris", () => {
+  const sv = (title: string) => ({ day: "2026-12-06", title, seat: "Drum" });
+  const h = loadHint("2026-12-13", [sv("Ibadah Minggu II"), sv("Ibadah Minggu I"), { day: "2026-12-06", title: "Ibadah Minggu I", seat: "Bass" }]);
+  assert.deepEqual(h.recent.map((x) => `${x.title} | ${x.seat}`).sort(), ["Ibadah Minggu I & II | Drum", "Ibadah Minggu I | Bass"]);
+  assert.equal(h.gap, 7);
 });

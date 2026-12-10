@@ -45,7 +45,12 @@ function groupNames(names: Map<string, Set<number>>, services: AnnounceService[]
     groups.set(key, g);
   }
   const ordered = [...groups.values()].sort((x, y) => Number(y.at.length === all) - Number(x.at.length === all)); // yang tanpa tanda dulu
-  return ordered.map((g) => (all > 1 && g.at.length < all ? `${g.names.join(", ")} (${g.at.map((i) => serviceTag(services[i]!.title)).join(" & ")})` : g.names.join(", "))).join(", ");
+  const mixed = ordered.some((g) => g.at.length === all) && ordered.some((g) => g.at.length < all); // ada yang di semua ibadah DAN yang hanya sebagian
+  return ordered.map((g) => {
+    if (all <= 1 || g.at.length === all) return g.names.join(", ");
+    const tag = g.at.map((i) => serviceTag(services[i]!.title)).join(" & ");
+    return mixed ? g.names.map((n) => `${n} (${tag})`).join(", ") : `${g.names.join(", ")} (${tag})`; // campuran: tanda per nama agar tidak ambigu
+  }).join(", ");
 }
 
 /**

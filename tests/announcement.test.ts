@@ -79,3 +79,9 @@ test("judul pasangan: Minggu I & II; nama lain digabung apa adanya", () => {
   assert.equal(pairTitle(["Ibadah Minggu 1", "Ibadah Minggu 2"]), "Ibadah Minggu 1 & 2");
   assert.equal(pairTitle(["Ibadah Pagi", "Kebaktian Sore"]), "Ibadah Pagi & Kebaktian Sore");
 });
+
+test("baris campuran (ada yang di kedua ibadah dan ada yang sebagian): tanda per nama agar tidak ambigu", () => {
+  const a: AnnounceService = { ...m1, teams: [{ team: "Tim", seats: [{ position: "Singer", names: ["Vania", "Leo", "Sari"] }] }] };
+  const b: AnnounceService = { ...m2, teams: [{ team: "Tim", seats: [{ position: "Singer", names: ["Vania"] }] }] };
+  assert.match(buildAnnouncement({ services: [a, b], rehearsals: [] }), /• Singer: Vania, Leo \(Ibadah I\), Sari \(Ibadah I\)\n/);
+});

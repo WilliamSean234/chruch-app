@@ -4,7 +4,7 @@ import { notifyUsers, userIdsForPersons } from "./notify";
 import { mailConfigured } from "./mailer";
 import { seatInAudience, STAFF_AUDIENCES, type StaffAudience } from "./notifyAudience";
 import { dayShort, hm } from "./ui";
-import { buildAnnouncement, pairTitle, type AnnounceTeam } from "./announcement";
+import { buildAnnouncement, pairTitle, serviceTag, type AnnounceTeam } from "./announcement";
 import { findPairEvent } from "./events";
 import type { AuthUser } from "./rbac";
 
@@ -36,8 +36,6 @@ async function loadWithPair(tenantId: string, eventId: string, onlyPublished: bo
   return [e, pair].sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
 }
 
-const shortTitle = (t: string) => t.replace(/^ibadah\s+/i, "");
-
 type PersonSeats = { parts: { event: LoadedEvent; positions: string[] }[]; rehearsal: boolean };
 
 /** Orang yang punya kursi di acara-acara ini untuk satu kelompok penerima, beserta posisinya per ibadah. */
@@ -57,8 +55,15 @@ function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
   return out;
 }
 
-/** Posisi untuk daftar di dialog: bila ada dua ibadah, diberi nama ibadahnya ("Minggu I: Keyboard"). */
-const positionList = (p: PersonSeats, paired: boolean): string[] => p.parts.flatMap((x) => (paired ? [`${shortTitle(x.event.title)}: ${x.positions.join(", ")}`] : x.positions));
+/**
+ * Posisi satu orang sebagai teks. Posisi yang dipegang di SEMUA ibadah yang dihitung (`total`) ditulis apa adanya ("Drum"),
+ * tidak diulang per ibadah; yang hanya di sebagian diberi tanda ibadahnya ("PIC (Ibadah I)").
+ */
+function positionsText(parts: PersonSeats["parts"], total: number): string {
+  const at = new Map<string, LoadedEvent[]>();
+  for (const x of parts) for (const pos of x.positions) at.set(pos, [...(at.get(pos) ?? []), x.event]);
+  return [...at].map(([pos, evs]) => (total > 1 && evs.length < total ? `${pos} (${evs.map((e) => serviceTag(e.title)).join(" & ")})` : pos)).join(", ");
+}
 
 /** Latihan semua acara digabung; sesi kembar (jam dan ruangan sama) dihitung satu. */
 function mergedRehearsals(events: LoadedEvent[]) {
@@ -99,7 +104,6 @@ const when = (e: { startsAt: Date; endsAt: Date }) => `${dayShort(e.startsAt)}, 
 export async function staffNotifyInfo(u: AuthUser, eventId: string) {
   const events = await loadWithPair(u.tenantId, eventId, false);
   const e = events.find((x) => x.id === eventId)!;
-  const paired = events.length > 1;
   const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(events, a.value) }));
   const all = new Set(per.flatMap((p) => [...p.people.keys()]));
   const accounts = await userIdsForPersons(u.tenantId, [...all]);
@@ -134,7 +138,7 @@ export async function staffNotifyInfo(u: AuthUser, eventId: string) {
       audience: p.audience, people: p.people.size, reachable: reachable([...p.people.keys()]),
       /** Daftar nama beserta posisi dan keadaan notifikasinya (urut nama), untuk daftar yang bisa dilipat di dialog. */
       members: [...p.people.entries()]
-        .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: positionList(v, paired), status: statusOf(pid) }))
+        .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: [positionsText(v.parts, events.length)], status: statusOf(pid) }))
         .sort((a, b) => a.name.localeCompare(b.name, "id")),
       draft: draftFor(events, p.audience),
     })),
@@ -158,7 +162,6 @@ export async function sendStaffNotice(u: AuthUser, eventId: string, audience: St
   const rehearsals = mergedRehearsals(events).slice(0, 3).map((r) => `${dayShort(r.startsAt)} ${hm(r.startsAt)}`).join("; ");
   const stamp = Date.now();
   const out = { total: people.size, sent: 0, noAccount: 0, noDevice: 0, off: 0, failed: 0 };
-  const paired = events.length > 1;
 
   const entries = [...people.entries()];
   for (let i = 0; i < entries.length; i += 5) {
@@ -167,10 +170,11 @@ export async function sendStaffNotice(u: AuthUser, eventId: string, audience: St
       if (!userId) { out.noAccount++; return; }
       const rehearsalText = info.rehearsal && rehearsals ? ` Latihan: ${rehearsals}.` : "";
       const mine = info.parts.map((x) => x.event); // ibadah tempat orang ini bertugas
-      // satu ibadah: "Min, 20 Des, 08.00–10.00 · Ruang. Posisi: A." Dua ibadah: tiap ibadah dengan jam, ruangan, dan posisinya sendiri.
-      const body = mine.length === 1 && !paired
-        ? `${when(mine[0]!)} · ${mine[0]!.room.name}. Posisi: ${info.parts[0]!.positions.join(", ")}.${rehearsalText}`
-        : `${dayShort(mine[0]!.startsAt)}. ${info.parts.map((x) => `${shortTitle(x.event.title)} ${hm(x.event.startsAt)}–${hm(x.event.endsAt)} · ${x.event.room.name}: ${x.positions.join(", ")}`).join(". ")}.${rehearsalText}`;
+      // satu ibadah: "Min, 20 Des, 08.00–10.00 · Ruang. Posisi: A." Dua ibadah: jam keduanya sekali jalan, ruangan dan posisi tidak diulang.
+      const sameRoom = mine.every((x) => x.room.name === mine[0]!.room.name);
+      const body = mine.length === 1
+        ? `${when(mine[0]!)} · ${mine[0]!.room.name}. Posisi: ${positionsText(info.parts, 1)}.${rehearsalText}`
+        : `${dayShort(mine[0]!.startsAt)}, ${mine.map((x) => `${serviceTag(x.title)} ${hm(x.startsAt)}–${hm(x.endsAt)}${sameRoom ? "" : ` ${x.room.name}`}`).join(", ")}${sameRoom ? ` · ${mine[0]!.room.name}` : ""}. Posisi: ${positionsText(info.parts, mine.length)}.${rehearsalText}`;
       const title = `Jadwal pelayanan: ${pairTitle(mine.map((x) => x.title))}`;
       const r = await notifyUsers(u.tenantId, [userId], { kind: "PELAYAN_DIBERITAHU", dedupeKey: `${PREFIX(eventId)}${stamp}`, title, body, url: "/saya" });
       if (r.sent.length) out.sent++;

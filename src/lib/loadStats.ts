@@ -1,3 +1,5 @@
+import { pairTitle } from "./announcement";
+
 /**
  * Bagian murni statistik beban pelayan (tanpa database), supaya mudah diuji: cara menghitung, mengurutkan, menandai tingkat beban,
  * dan memeriksa rentang tanggal. Pengambilan data dari database ada di loadReport.ts dan loadHints.ts.
@@ -101,8 +103,14 @@ export function loadHint(eventDay: string, services: readonly HintService[], rul
     .map((x) => ({ ...x, ago: dayGap(x.day, eventDay) }))
     .filter((x) => x.ago !== 0 && Math.abs(x.ago) <= rule.mediumDays)
     .sort((a, b) => Math.abs(a.ago) - Math.abs(b.ago) || b.ago - a.ago || a.title.localeCompare(b.title, "id") || a.seat.localeCompare(b.seat, "id"));
-  const gap = recent[0] ? Math.abs(recent[0].ago) : null;
-  return { level: levelOfGap(gap, rule), gap, recent };
+  // dua ibadah di hari yang sama dengan posisi yang sama (Ibadah Minggu 1 dan 2) ditulis satu baris: "Ibadah Minggu I & II (Drum)"
+  const merged: typeof recent = [];
+  for (const x of recent) {
+    const dup = merged.find((m) => m.day === x.day && m.seat === x.seat);
+    if (dup) { dup.title = pairTitle([dup.title, x.title].sort()); dup.draft = dup.draft || x.draft; } else merged.push({ ...x });
+  }
+  const gap = merged[0] ? Math.abs(merged[0].ago) : null;
+  return { level: levelOfGap(gap, rule), gap, recent: merged };
 }
 
 /** "kemarin", "7 hari lalu", "besok", "5 hari lagi" untuk `ago` bertanda (lihat LoadHint). */
@@ -161,8 +169,19 @@ type Acc = {
   name: string; events: Set<string>; seats: number; last: string;
   teams: Map<string, { team: string; events: Set<string>; seats: number }>;
   ministries: Map<string, number>;
-  services: { eventId: string; at: string; day: string; title: string; seat: string; team: string }[];
+  services: { eventId: string; unit: string; at: string; day: string; title: string; seat: string; team: string }[];
 };
+
+/** Kursi yang sama di ibadah satu satuan hitung (Ibadah Minggu 1 dan 2 di hari yang sama) menjadi satu baris rincian: "Ibadah Minggu I & II · Drum". */
+function mergeUnits(list: Acc["services"]): Acc["services"] {
+  const out: Acc["services"] = [];
+  for (const x of [...list].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
+    const dup = out.find((o) => o.unit === x.unit && o.seat === x.seat && o.team === x.team && o.eventId !== x.eventId);
+    if (dup) dup.title = pairTitle([dup.title, x.title]);
+    else out.push({ ...x });
+  }
+  return out;
+}
 
 /** Posisi yang paling sering muncul; bila sama banyak, yang urutan hurufnya lebih awal. */
 function mostOften(counts: Map<string, number>): string {
@@ -200,7 +219,7 @@ export function buildLoad(
     t.events.add(s.unit ?? s.eventId);
     t.seats += 1;
     a.ministries.set(s.ministryName, (a.ministries.get(s.ministryName) ?? 0) + 1);
-    a.services.push({ eventId: s.eventId, at: s.at, day: s.day, title: s.title, seat: s.seat, team: s.teamName });
+    a.services.push({ eventId: s.eventId, unit: s.unit ?? s.eventId, at: s.at, day: s.day, title: s.title, seat: s.seat, team: s.teamName });
   }
   const canOf = new Map(idle.map((p) => [p.id, p.ministries]));
 
@@ -223,7 +242,7 @@ export function buildLoad(
       personId: id, name: a.name, events, seats: a.seats, main: mostOften(a.ministries),
       teams: [...a.teams].map(([teamTypeId, t]) => ({ teamTypeId, team: t.team, events: t.events.size, seats: t.seats })).sort((x, y) => y.events - x.events || byName(x.team, y.team)),
       can: canOf.get(id) ?? [],
-      services: a.services
+      services: mergeUnits(a.services)
         .sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : byName(x.seat, y.seat)))
         .map((x) => ({ eventId: x.eventId, at: x.at, title: x.title, seat: x.seat, team: x.team, level: perDay.get(x.day)!.level, gap: perDay.get(x.day)!.gap })),
       last: a.last || null,
