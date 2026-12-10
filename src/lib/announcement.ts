@@ -1,20 +1,20 @@
 /**
  * Draf pengumuman jadwal pelayanan untuk ditempel ke grup WhatsApp pelayan. Murni (tanpa database) supaya mudah diuji.
  * Memakai format WhatsApp: *tebal*. Zona waktu gereja (WIB).
+ * Ibadah Minggu 1 dan 2 di hari yang sama berpasangan, jadi dimuat dalam satu pengumuman (`services` berisi keduanya).
  */
 const TZ = "Asia/Jakarta";
 
-export type AnnounceTeam = { team: string; seats: { position: string; names: string[]; rehearsal: boolean }[] };
+export type AnnounceTeam = { team: string; seats: { position: string; names: string[] }[] };
+export type AnnounceService = { title: string; startsAt: Date | string; endsAt: Date | string; room: string; teams: AnnounceTeam[] };
 export type AnnounceInput = {
-  title: string;
-  startsAt: Date | string;
-  endsAt: Date | string;
-  room: string;
+  /** Satu ibadah, atau dua (Ibadah Minggu 1 dan 2) berurutan menurut jam. */
+  services: AnnounceService[];
+  /** Latihan (dipakai bersama bila berpasangan); yang kembar sudah digabung oleh pemanggil. */
   rehearsals: { startsAt: Date | string; endsAt: Date | string; room: string }[];
-  teams: AnnounceTeam[];
   /** Nama kelompok penerima bila bukan semua pelayan (mis. "Tim EBM"); muncul di judul. */
   audienceLabel?: string;
-  /** Acara belum terbit: tambahkan catatan bahwa jadwal masih bisa berubah. */
+  /** Ada acara yang belum terbit: tambahkan catatan bahwa jadwal masih bisa berubah. */
   draft?: boolean;
 };
 
@@ -22,29 +22,57 @@ const dayLong = (d: Date | string) => new Intl.DateTimeFormat("id-ID", { timeZon
 const dayMid = (d: Date | string) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, weekday: "long", day: "numeric", month: "short" }).format(new Date(d));
 const clock = (d: Date | string) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(d)).replace(":", ".");
 
+/** "Ibadah Minggu I" + "Ibadah Minggu II" → "Ibadah Minggu I & II"; selain pola itu digabung apa adanya. */
+export function pairTitle(titles: string[]): string {
+  if (titles.length <= 1) return titles[0] ?? "";
+  const [a, ...rest] = titles as [string, ...string[]];
+  const m = /^(.*\S)\s+(\S+)$/.exec(a);
+  const prefix = m?.[1];
+  if (prefix && rest.every((t) => t.startsWith(`${prefix} `))) return `${a} & ${rest.map((t) => t.slice(prefix.length + 1)).join(" & ")}`;
+  return titles.join(" & ");
+}
+
+function teamLines(teams: AnnounceTeam[], out: string[]) {
+  const list = teams.filter((t) => t.seats.length > 0);
+  if (list.length === 0) return;
+  out.push("*Petugas*");
+  list.forEach((t, i) => {
+    if (i > 0) out.push("");
+    out.push(`_${t.team}_`);
+    for (const s of t.seats) out.push(`• ${s.position}: ${s.names.join(", ")}`);
+  });
+}
+
 export function buildAnnouncement(a: AnnounceInput): string {
+  const first = a.services[0];
+  if (!first) return "";
   const lines: string[] = [];
   lines.push(`*Jadwal Pelayanan${a.audienceLabel ? ` — ${a.audienceLabel}` : ""}*`);
-  lines.push(`*${a.title}*`);
-  lines.push(`Hari/tanggal: ${dayLong(a.startsAt)}`);
-  lines.push(`Pukul: ${clock(a.startsAt)}–${clock(a.endsAt)} WIB`);
-  lines.push(`Tempat: ${a.room}`);
+
+  if (a.services.length === 1) {
+    lines.push(`*${first.title}*`);
+    lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
+    lines.push(`Pukul: ${clock(first.startsAt)}–${clock(first.endsAt)} WIB`);
+    lines.push(`Tempat: ${first.room}`);
+  } else {
+    lines.push(`*${pairTitle(a.services.map((s) => s.title))}*`);
+    lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
+  }
 
   if (a.rehearsals.length > 0) {
     lines.push("", "*Latihan*");
     a.rehearsals.forEach((r, i) => lines.push(`${a.rehearsals.length > 1 ? `${i + 1}. ` : "• "}${dayMid(r.startsAt)}, ${clock(r.startsAt)}–${clock(r.endsAt)} WIB, ${r.room}`));
   }
 
-  const teams = a.teams.filter((t) => t.seats.length > 0);
-  if (teams.length > 0) {
-    lines.push("", "*Petugas*");
-    const anyRehearsal = teams.some((t) => t.seats.some((s) => s.rehearsal));
-    teams.forEach((t, i) => {
-      if (i > 0) lines.push("");
-      lines.push(`_${t.team}_`);
-      for (const s of t.seats) lines.push(`• ${s.position}: ${s.names.join(", ")}${s.rehearsal && a.rehearsals.length > 0 ? " (latihan)" : ""}`);
-    });
-    if (anyRehearsal && a.rehearsals.length > 0) lines.push("", "(latihan) = wajib hadir latihan.");
+  if (a.services.length === 1) {
+    const t: string[] = [];
+    teamLines(first.teams, t);
+    if (t.length) lines.push("", ...t);
+  } else {
+    for (const s of a.services) {
+      lines.push("", `*${s.title}*`, `Pukul: ${clock(s.startsAt)}–${clock(s.endsAt)} WIB`, `Tempat: ${s.room}`);
+      teamLines(s.teams, lines);
+    }
   }
 
   lines.push("");

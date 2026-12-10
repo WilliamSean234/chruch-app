@@ -4,7 +4,8 @@ import { notifyUsers, userIdsForPersons } from "./notify";
 import { mailConfigured } from "./mailer";
 import { seatInAudience, STAFF_AUDIENCES, type StaffAudience } from "./notifyAudience";
 import { dayShort, hm } from "./ui";
-import { buildAnnouncement, type AnnounceTeam } from "./announcement";
+import { buildAnnouncement, pairTitle, type AnnounceTeam } from "./announcement";
+import { findPairEvent } from "./events";
 import type { AuthUser } from "./rbac";
 
 const PREFIX = (eventId: string) => `diberitahu:${eventId}:`;
@@ -23,35 +24,71 @@ async function loadEvent(tenantId: string, eventId: string) {
 }
 type LoadedEvent = Awaited<ReturnType<typeof loadEvent>>;
 
-/** Orang yang punya kursi di acara ini untuk satu kelompok penerima, beserta posisinya. */
-function peopleFor(e: LoadedEvent, audience: StaffAudience) {
-  const out = new Map<string, { positions: string[]; rehearsal: boolean }>();
-  for (const s of e.assignments) {
-    if (!s.personId || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
-    const cur = out.get(s.personId) ?? { positions: [], rehearsal: false };
-    if (!cur.positions.includes(s.ministry.name)) cur.positions.push(s.ministry.name);
-    cur.rehearsal ||= s.rehearsalRequired;
-    out.set(s.personId, cur);
+/**
+ * Acara ini beserta pasangannya (Ibadah Minggu 1 dan 2 di hari yang sama), urut menurut jam. Keduanya selalu berkaitan, jadi pemberitahuan
+ * dan draf pengumuman memuat keduanya. `onlyPublished`: pasangan yang belum terbit tidak ikut (untuk pesan yang benar-benar dikirim).
+ */
+async function loadWithPair(tenantId: string, eventId: string, onlyPublished: boolean): Promise<LoadedEvent[]> {
+  const e = await loadEvent(tenantId, eventId);
+  const hit = await findPairEvent(tenantId, e);
+  if (!hit || (onlyPublished && hit.status !== "PUBLISHED")) return [e];
+  const pair = await loadEvent(tenantId, hit.id);
+  return [e, pair].sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
+}
+
+const shortTitle = (t: string) => t.replace(/^ibadah\s+/i, "");
+
+type PersonSeats = { parts: { event: LoadedEvent; positions: string[] }[]; rehearsal: boolean };
+
+/** Orang yang punya kursi di acara-acara ini untuk satu kelompok penerima, beserta posisinya per ibadah. */
+function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
+  const out = new Map<string, PersonSeats>();
+  for (const e of events) {
+    for (const s of e.assignments) {
+      if (!s.personId || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
+      const cur = out.get(s.personId) ?? { parts: [], rehearsal: false };
+      let part = cur.parts.find((x) => x.event.id === e.id);
+      if (!part) { part = { event: e, positions: [] }; cur.parts.push(part); }
+      if (!part.positions.includes(s.ministry.name)) part.positions.push(s.ministry.name);
+      cur.rehearsal ||= s.rehearsalRequired;
+      out.set(s.personId, cur);
+    }
   }
   return out;
 }
 
-/** Draf pengumuman WhatsApp untuk satu kelompok penerima: petugas dikelompokkan per tim dan posisi. */
-function draftFor(e: LoadedEvent, audience: StaffAudience): string {
-  const teams: AnnounceTeam[] = [];
-  for (const s of e.assignments) {
-    if (!s.personId || !s.person || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
-    let t = teams.find((x) => x.team === s.ministry.teamType.name);
-    if (!t) { t = { team: s.ministry.teamType.name, seats: [] }; teams.push(t); }
-    let seat = t.seats.find((x) => x.position === s.ministry.name);
-    if (!seat) { seat = { position: s.ministry.name, names: [], rehearsal: false }; t.seats.push(seat); }
-    if (!seat.names.includes(s.person.name)) seat.names.push(s.person.name);
-    seat.rehearsal ||= s.rehearsalRequired;
+/** Posisi untuk daftar di dialog: bila ada dua ibadah, diberi nama ibadahnya ("Minggu I: Keyboard"). */
+const positionList = (p: PersonSeats, paired: boolean): string[] => p.parts.flatMap((x) => (paired ? [`${shortTitle(x.event.title)}: ${x.positions.join(", ")}`] : x.positions));
+
+/** Latihan semua acara digabung; sesi kembar (jam dan ruangan sama) dihitung satu. */
+function mergedRehearsals(events: LoadedEvent[]) {
+  const seen = new Set<string>();
+  const out: { startsAt: Date; endsAt: Date; room: string }[] = [];
+  for (const e of events) for (const r of e.rehearsals) {
+    const key = `${r.startsAt.getTime()}|${r.endsAt.getTime()}|${r.room.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ startsAt: r.startsAt, endsAt: r.endsAt, room: r.room.name });
   }
+  return out.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+}
+
+/** Draf pengumuman WhatsApp untuk satu kelompok penerima: petugas dikelompokkan per tim dan posisi, tiap ibadah sendiri-sendiri. */
+function draftFor(events: LoadedEvent[], audience: StaffAudience): string {
+  const services = events.map((e) => {
+    const teams: AnnounceTeam[] = [];
+    for (const s of e.assignments) {
+      if (!s.personId || !s.person || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
+      let t = teams.find((x) => x.team === s.ministry.teamType.name);
+      if (!t) { t = { team: s.ministry.teamType.name, seats: [] }; teams.push(t); }
+      let seat = t.seats.find((x) => x.position === s.ministry.name);
+      if (!seat) { seat = { position: s.ministry.name, names: [] }; t.seats.push(seat); }
+      if (!seat.names.includes(s.person.name)) seat.names.push(s.person.name);
+    }
+    return { title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, room: e.room.name, teams };
+  });
   return buildAnnouncement({
-    title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, room: e.room.name,
-    rehearsals: e.rehearsals.map((r) => ({ startsAt: r.startsAt, endsAt: r.endsAt, room: r.room.name })),
-    teams, draft: e.status !== "PUBLISHED",
+    services, rehearsals: mergedRehearsals(events), draft: events.some((e) => e.status !== "PUBLISHED"),
     audienceLabel: audience === "ALL" ? undefined : STAFF_AUDIENCES.find((a) => a.value === audience)?.label,
   });
 }
@@ -60,8 +97,10 @@ const when = (e: { startsAt: Date; endsAt: Date }) => `${dayShort(e.startsAt)}, 
 
 /** Ringkasan untuk dialog: berapa orang per kelompok, berapa yang bisa dijangkau, dan kapan terakhir dikirim. */
 export async function staffNotifyInfo(u: AuthUser, eventId: string) {
-  const e = await loadEvent(u.tenantId, eventId);
-  const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(e, a.value) }));
+  const events = await loadWithPair(u.tenantId, eventId, false);
+  const e = events.find((x) => x.id === eventId)!;
+  const paired = events.length > 1;
+  const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(events, a.value) }));
   const all = new Set(per.flatMap((p) => [...p.people.keys()]));
   const accounts = await userIdsForPersons(u.tenantId, [...all]);
   const devices = accounts.size
@@ -81,43 +120,59 @@ export async function staffNotifyInfo(u: AuthUser, eventId: string) {
     if (!uid) return "NOACCOUNT";
     return pushUsers.has(uid) ? "PUSH" : withDevice.has(uid) ? "EMAIL" : "NONE";
   };
-  const names = new Map(e.assignments.flatMap((s) => (s.personId && s.person ? [[s.personId, s.person.name] as const] : [])));
-  const last = await prisma.notificationLog.findFirst({ where: { tenantId: u.tenantId, kind: "PELAYAN_DIBERITAHU", dedupeKey: { startsWith: PREFIX(eventId) } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  const names = new Map(events.flatMap((x) => x.assignments.flatMap((s) => (s.personId && s.person ? [[s.personId, s.person.name] as const] : []))));
+  const last = await prisma.notificationLog.findFirst({
+    where: { tenantId: u.tenantId, kind: "PELAYAN_DIBERITAHU", OR: events.map((x) => ({ dedupeKey: { startsWith: PREFIX(x.id) } })) },
+    orderBy: { createdAt: "desc" }, select: { createdAt: true },
+  });
   return {
     status: e.status,
-    ended: e.endsAt.getTime() < Date.now(),
+    ended: events.every((x) => x.endsAt.getTime() < Date.now()),
+    /** Ibadah yang ikut dalam pemberitahuan dan draf (Ibadah Minggu 1 dan 2 berpasangan), untuk keterangan di dialog. */
+    services: events.map((x) => ({ title: x.title, status: x.status })),
     audiences: per.map((p) => ({
       audience: p.audience, people: p.people.size, reachable: reachable([...p.people.keys()]),
       /** Daftar nama beserta posisi dan keadaan notifikasinya (urut nama), untuk daftar yang bisa dilipat di dialog. */
       members: [...p.people.entries()]
-        .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: v.positions, status: statusOf(pid) }))
+        .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: positionList(v, paired), status: statusOf(pid) }))
         .sort((a, b) => a.name.localeCompare(b.name, "id")),
-      draft: draftFor(e, p.audience),
+      draft: draftFor(events, p.audience),
     })),
     lastSentAt: last?.createdAt.toISOString() ?? null,
   };
 }
 
-/** Kirim pemberitahuan jadwal ke pelayan di acara yang sudah terbit. Tiap orang menerima satu pesan berisi posisinya. */
+/**
+ * Kirim pemberitahuan jadwal ke pelayan di acara yang sudah terbit. Tiap orang menerima satu pesan berisi posisinya;
+ * untuk Ibadah Minggu 1 dan 2 (berpasangan, dan sama-sama terbit) satu pesan memuat posisi di kedua ibadah.
+ */
 export async function sendStaffNotice(u: AuthUser, eventId: string, audience: StaffAudience) {
-  const e = await loadEvent(u.tenantId, eventId);
+  const events = await loadWithPair(u.tenantId, eventId, true);
+  const e = events.find((x) => x.id === eventId)!;
   if (e.status !== "PUBLISHED") throw conflict("Hanya acara yang sudah terbit yang bisa diberitahukan ke pelayan. Terbitkan jadwalnya dulu.");
-  if (e.endsAt.getTime() < Date.now()) throw conflict("Acara ini sudah selesai.");
-  const people = peopleFor(e, audience);
+  if (events.every((x) => x.endsAt.getTime() < Date.now())) throw conflict("Acara ini sudah selesai.");
+  const people = peopleFor(events, audience);
   if (people.size === 0) throw conflict("Belum ada pelayan yang terjadwal untuk kelompok ini di acara tersebut.");
 
   const accounts = await userIdsForPersons(u.tenantId, [...people.keys()]);
-  const rehearsals = e.rehearsals.slice(0, 3).map((r) => `${dayShort(r.startsAt)} ${hm(r.startsAt)}`).join("; ");
+  const rehearsals = mergedRehearsals(events).slice(0, 3).map((r) => `${dayShort(r.startsAt)} ${hm(r.startsAt)}`).join("; ");
   const stamp = Date.now();
   const out = { total: people.size, sent: 0, noAccount: 0, noDevice: 0, off: 0, failed: 0 };
+  const paired = events.length > 1;
 
   const entries = [...people.entries()];
   for (let i = 0; i < entries.length; i += 5) {
     await Promise.all(entries.slice(i, i + 5).map(async ([personId, info]) => {
       const userId = accounts.get(personId);
       if (!userId) { out.noAccount++; return; }
-      const body = `${when(e)} · ${e.room.name}. Posisi: ${info.positions.join(", ")}.${info.rehearsal && rehearsals ? ` Latihan: ${rehearsals}.` : ""}`;
-      const r = await notifyUsers(u.tenantId, [userId], { kind: "PELAYAN_DIBERITAHU", dedupeKey: `${PREFIX(eventId)}${stamp}`, title: `Jadwal pelayanan: ${e.title}`, body, url: "/saya" });
+      const rehearsalText = info.rehearsal && rehearsals ? ` Latihan: ${rehearsals}.` : "";
+      const mine = info.parts.map((x) => x.event); // ibadah tempat orang ini bertugas
+      // satu ibadah: "Min, 20 Des, 08.00–10.00 · Ruang. Posisi: A." Dua ibadah: tiap ibadah dengan jam, ruangan, dan posisinya sendiri.
+      const body = mine.length === 1 && !paired
+        ? `${when(mine[0]!)} · ${mine[0]!.room.name}. Posisi: ${info.parts[0]!.positions.join(", ")}.${rehearsalText}`
+        : `${dayShort(mine[0]!.startsAt)}. ${info.parts.map((x) => `${shortTitle(x.event.title)} ${hm(x.event.startsAt)}–${hm(x.event.endsAt)} · ${x.event.room.name}: ${x.positions.join(", ")}`).join(". ")}.${rehearsalText}`;
+      const title = `Jadwal pelayanan: ${pairTitle(mine.map((x) => x.title))}`;
+      const r = await notifyUsers(u.tenantId, [userId], { kind: "PELAYAN_DIBERITAHU", dedupeKey: `${PREFIX(eventId)}${stamp}`, title, body, url: "/saya" });
       if (r.sent.length) out.sent++;
       else if (r.off.length) out.off++;
       else if (r.failed.length) out.failed++;
@@ -161,7 +216,7 @@ export async function notifySeatChange(tenantId: string, eventId: string, c: { r
 /** Kabari semua pelayan yang punya kursi di acara yang baru dibatalkan. Dipanggil hanya bila acaranya sudah terbit dan belum selesai. */
 export async function notifyEventCancelled(tenantId: string, eventId: string) {
   const e = await loadEvent(tenantId, eventId);
-  const people = peopleFor(e, "ALL");
+  const people = peopleFor([e], "ALL");
   if (people.size === 0) return;
   const accounts = await userIdsForPersons(tenantId, [...people.keys()]);
   const stamp = Date.now();
@@ -172,7 +227,7 @@ export async function notifyEventCancelled(tenantId: string, eventId: string) {
       if (!userId) return;
       await notifyUsers(tenantId, [userId], {
         kind: "PELAYAN_BATAL", dedupeKey: `batal:${eventId}:${stamp}`,
-        title: `Acara dibatalkan: ${e.title}`, body: `${when(e)} · ${e.room.name} dibatalkan. Tugas Anda (${info.positions.join(", ")}) tidak jadi.`, url: "/saya",
+        title: `Acara dibatalkan: ${e.title}`, body: `${when(e)} · ${e.room.name} dibatalkan. Tugas Anda (${info.parts[0]?.positions.join(", ")}) tidak jadi.`, url: "/saya",
       });
     }));
   }

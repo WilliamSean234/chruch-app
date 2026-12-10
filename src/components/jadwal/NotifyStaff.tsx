@@ -5,11 +5,12 @@ import Modal from "@/components/master/Modal";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import { STAFF_AUDIENCES, type StaffAudience } from "@/lib/notifyAudience";
+import { pairTitle } from "@/lib/announcement";
 import { btnPrimary, callApi, errMsg } from "./api";
 
 type Status = "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT";
 type Member = { name: string; positions: string[]; status: Status };
-type Info = { status: string; ended: boolean; audiences: { audience: StaffAudience; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
+type Info = { status: string; ended: boolean; services: { title: string; status: string }[]; audiences: { audience: StaffAudience; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
 
 /** Bagian yang bisa dilipat di dalam dialog. */
 function Fold({ title, badge, open, onToggle, children }: { title: string; badge?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
@@ -54,6 +55,9 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
 
   const count = (a: StaffAudience) => info?.audiences.find((x) => x.audience === a);
   const chosen = count(pick);
+  const paired = (info?.services.length ?? 0) > 1;
+  const names = info ? pairTitle(info.services.map((s) => s.title)) : title; // "Ibadah Minggu I & II" bila berpasangan
+  const pairDraft = info?.services.find((s) => s.status !== "PUBLISHED"); // pasangan yang belum terbit tidak ikut dikirimi pesan
   const draft = edited[pick] ?? chosen?.draft ?? "";
   const active = chosen?.members.filter((m) => m.status === "PUSH" || m.status === "EMAIL") ?? [];
   const inactive = chosen?.members.filter((m) => m.status === "NONE" || m.status === "NOACCOUNT") ?? [];
@@ -76,7 +80,7 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
     if (!chosen || chosen.people === 0) return;
     const label = STAFF_AUDIENCES.find((a) => a.value === pick)!.label.toLowerCase();
     if (info?.lastSentAt && !(await askConfirm(`Kirim lagi? Pemberitahuan untuk acara ini terakhir dikirim ${fmt(info.lastSentAt)}. Pelayan akan menerima pesan sekali lagi.`, { confirmLabel: "Kirim lagi" }))) return;
-    if (!(await askConfirm(`Kirim ke ${label}? ${chosen.people} orang akan diberi tahu jadwal dan posisinya di ${title}.`, { confirmLabel: "Kirim" }))) return;
+    if (!(await askConfirm(`Kirim ke ${label}? ${chosen.people} orang akan diberi tahu jadwal dan posisinya di ${names}.`, { confirmLabel: "Kirim" }))) return;
     setBusy(true);
     const r = await callApi("POST", `/api/v1/events/${eventId}/notify`, { audience: pick });
     setBusy(false);
@@ -95,7 +99,8 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
       </>}>
       {error ? <p className="text-sm font-semibold text-[var(--ink-2)]">{error}</p> : !info ? <p className="text-sm font-semibold text-[var(--ink-2)]">Memuat…</p> : (
         <div className="flex flex-col gap-4">
-          <p className="text-sm font-medium leading-relaxed text-[var(--ink-2)]">Pelayan yang dipilih menerima satu notifikasi berisi jadwal dan posisinya di <b>{title}</b>.</p>
+          <p className="text-sm font-medium leading-relaxed text-[var(--ink-2)]">Pelayan yang dipilih menerima satu notifikasi berisi jadwal dan posisinya di <b>{names}</b>.</p>
+          {paired && <p className="m-0 rounded-xl bg-[var(--primary-soft)] px-3.5 py-2.5 text-sm font-semibold leading-relaxed text-[var(--primary-ink)]">Ibadah Minggu I dan II berkaitan, jadi keduanya dimuat bersama: satu pesan per orang yang berisi posisinya di kedua ibadah, dan satu draf pengumuman.{pairDraft ? ` ${pairDraft.title} belum terbit: pesan hanya memuat ibadah yang sudah terbit, sedangkan draf pengumuman tetap memuat keduanya.` : ""}</p>}
           {info.status !== "PUBLISHED" && <p role="status" className="rounded-xl bg-[#FFFBF0] px-3.5 py-2.5 text-sm font-semibold text-[#6F4304]">Acara ini belum terbit. Terbitkan jadwalnya dulu.</p>}
           {info.ended && <p role="status" className="rounded-xl bg-[#FFFBF0] px-3.5 py-2.5 text-sm font-semibold text-[#6F4304]">Acara ini sudah selesai.</p>}
           {info.lastSentAt && <p className="text-xs font-semibold text-[var(--ink-2)]">Terakhir dikirim: {fmt(info.lastSentAt)}</p>}
