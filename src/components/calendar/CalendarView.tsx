@@ -8,7 +8,7 @@ import PersonFilter, { type PersonLite } from "@/components/PersonFilter";
 import { FSelect, FToggle, FToggles } from "@/components/ui/Filters";
 import ServiceSummary from "./ServiceSummary";
 import AssignDropDialog, { type DropPerms, type DropPerson } from "./AssignDropDialog";
-import PublishMonthDialog, { PublishMonthCard, type DraftItem } from "./PublishMonth";
+import PublishMonthDialog, { PublishMonthButton, type DraftItem } from "./PublishMonth";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type CalEvent = {
@@ -269,6 +269,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
             <button onClick={() => move(1)} className="grid size-9 place-items-center rounded-[9px] font-bold text-[var(--ink-2)] hover:bg-white/70" aria-label="Bulan berikutnya">›</button>
           </div>
           <button onClick={() => { setYear(start.y); setMonth0(start.m0); }} className="h-11 rounded-xl border border-[var(--line)] bg-white px-4 text-[13px] font-bold text-[var(--ink-2)] hover:bg-[#f3f4f9]">Hari ini</button>
+          {canPublish && <PublishMonthButton drafts={drafts} monthLabel={monthLabel} onOpen={() => setPublishOpen(true)} />}
           <span className="flex-1 max-md:hidden" />
           <div className="max-md:hidden">{viewSwitch}</div>
           <button type="button" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen}
@@ -336,7 +337,6 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
         />
       )}
 
-      {canPublish && <PublishMonthCard drafts={drafts} monthLabel={monthLabel} onOpen={() => setPublishOpen(true)} className="md:hidden" />}
       {publishOpen && drafts.length > 0 && (
         <PublishMonthDialog drafts={drafts} month0={month0} year={year} onClose={() => setPublishOpen(false)}
           onDone={() => { setDetailKey((k) => k + 1); setRefreshKey((k) => k + 1); void load(); }} />
@@ -494,7 +494,6 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
 
         <aside ref={asideRef} className={`${sheet ? "" : "max-md:hidden"} lg:sticky lg:top-[calc(var(--header-h)+16px)] lg:max-h-[calc(100vh-var(--header-h)-32px)] lg:self-start lg:overflow-y-auto flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-[18px] rounded-[20px] border border-[var(--line)] bg-white p-[22px] max-md:order-3 max-md:w-full max-md:min-w-0 max-md:max-w-none max-md:scroll-mt-28`} aria-live="polite">
           <button type="button" onClick={() => setSheet(false)} className="-mb-2 flex h-9 items-center gap-1.5 self-end rounded-lg px-2.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] md:hidden">Tutup ✕</button>
-          {canPublish && <PublishMonthCard drafts={drafts} monthLabel={monthLabel} onOpen={() => setPublishOpen(true)} className="max-md:hidden" />}
           {selBirthdayInfo ? (
             <BirthdayPanel b={selBirthdayInfo} />
           ) : selMeeting ? (

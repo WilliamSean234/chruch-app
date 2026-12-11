@@ -8,17 +8,14 @@ import { dayShort, hm, MONTHS, ymd } from "@/lib/ui";
 
 export type DraftItem = { id: string; number: string; title: string; startsAt: string; seatsTotal: number; seatsFilled: number };
 
-/** Kartu kecil di samping kalender: berapa acara bulan ini yang masih draf, dan tombol untuk menerbitkannya. Kosong bila tidak ada draf. */
-export function PublishMonthCard({ drafts, monthLabel, onOpen, className = "" }: { drafts: DraftItem[]; monthLabel: string; onOpen: () => void; className?: string }) {
+/** Tombol di toolbar kalender, di samping pemilih bulan: terbitkan acara draf bulan yang tampil. Tidak tampil bila tidak ada draf. */
+export function PublishMonthButton({ drafts, monthLabel, onOpen }: { drafts: DraftItem[]; monthLabel: string; onOpen: () => void }) {
   if (drafts.length === 0) return null;
   return (
-    <div className={`flex items-center justify-between gap-3 rounded-xl border border-[#EBDDB8] bg-[#FFFBF0] px-3.5 py-3 ${className}`}>
-      <div className="min-w-0">
-        <p className="m-0 text-[13.5px] font-extrabold text-[#6F4304]">{drafts.length} acara masih draf</p>
-        <p className="m-0 text-xs font-medium text-[#8A6A2F]">{monthLabel} · belum terlihat oleh pelayan</p>
-      </div>
-      <button type="button" onClick={onOpen} className="h-10 flex-none rounded-xl bg-[var(--primary)] px-4 text-[13px] font-bold text-white hover:brightness-110">Terbitkan…</button>
-    </div>
+    <button type="button" onClick={onOpen} title={`${drafts.length} acara ${monthLabel} masih draf dan belum terlihat oleh pelayan`}
+      className="flex h-11 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-[13px] font-bold text-white hover:brightness-110">
+      Terbitkan <span className="grid min-w-5 place-items-center rounded-full bg-white/25 px-1.5 text-xs font-extrabold">{drafts.length}</span>
+    </button>
   );
 }
 
