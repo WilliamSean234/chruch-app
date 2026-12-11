@@ -17,6 +17,7 @@ import { EBM_GROUP, syncEbmGroup } from "./ebmGroup";
 import { sundayPair, teamKind } from "./seatRules";
 import { nameKey } from "./names";
 import { isEditable } from "./eventStatusFlow";
+import { reopenEvent } from "./eventStatus";
 import { pendingByRawKey } from "./personRequests";
 import { FORMATS, MAX_SLOTS, MONTHS_ID, headerRow, matchName, normName, parseTeamSheet, withSlots, type Candidate, type RowAttrs, type TeamFormat } from "./teamFormats";
 import { PENATALAYAN_FORMAT, PEN_BASES, PEN_DEFAULT_COUNTS, PEN_ATTR, PEN_PADUS_MAX, PEN_THEME_MAX, isPenText, parsePenSheet, penLayout, penSheet, sanitizePenCounts, withPenSlots } from "./penatalayan";
@@ -277,6 +278,7 @@ export async function previewSchedule(u: AuthUser, formatKey: string, year: numb
     rows: parsed.rows.map((r) => ({ date: r.date, month: r.month, line: r.line, names: r.names, attrs: r.attrs ?? null, existing: existing.get(r.date) ?? {} })),
     names: nameRows,
     people: people.map((p) => p.personOpt),
+    canReopen: can(u, "event.publish"), // acara batal yang diisi di file otomatis aktif lagi (hanya yang berhak mengaktifkan)
   };
 }
 
@@ -297,7 +299,7 @@ export const aliasBody = z.object({
 });
 
 export type ServiceResult = {
-  n: 1 | 2; name: string; state: "dibuat" | "diubah" | "sama" | "dilewati"; reason?: string; changed: number; rejected: { column: string; message: string }[];
+  n: 1 | 2; name: string; state: "dibuat" | "diubah" | "sama" | "dilewati"; reason?: string; reopened?: boolean; changed: number; rejected: { column: string; message: string }[];
 };
 export type DateResult = { date: string; services: ServiceResult[] };
 
@@ -358,6 +360,20 @@ export async function applyDate(u: AuthUser, formatKey: string, b: z.infer<typeo
 
     let ev = await prisma.event.findFirst({ where: { tenantId: u.tenantId, templateId: tpl.id, startsAt, deletedAt: null }, select: { id: true, status: true } });
     let created = false;
+    if (ev?.status === "CANCELLED") {
+      // acara yang dulu dibatalkan hidup lagi (kembali ke draf) bila file mengisi nama untuk ibadah ini; baris kosong membiarkannya batal
+      if (!svcCols.some((c) => !!b.cells[c.key])) { res.state = "dilewati"; res.reason = "Acara ini dibatalkan. Isi nama di file bila ingin mengaktifkannya lagi."; continue; }
+      if (!can(u, "event.publish")) { res.state = "dilewati"; res.reason = "Acara ini dibatalkan. Minta Penjadwal mengaktifkannya lagi."; continue; }
+      try {
+        await reopenEvent(u, ev.id);
+        await audit({ tenantId: u.tenantId, userId: u.userId, action: "event.reopen", entity: "Event", entityId: ev.id, payload: { via: "unggah jadwal" } });
+        ev = { id: ev.id, status: "DRAFT" };
+        res.reopened = true;
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        res.state = "dilewati"; res.reason = `Acara ini dibatalkan dan belum bisa diaktifkan lagi: ${e.message}`; continue;
+      }
+    }
     if (ev && !isEditable(ev.status)) { res.state = "dilewati"; res.reason = "Acara ini dibatalkan."; continue; }
     if (!ev) {
       const r = await createOnDate(u, tpl, b.date);

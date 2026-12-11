@@ -25,9 +25,9 @@ type Extra = { key: string; label: string; suggested: string; exists: boolean; m
 type Preview = {
   teamShort: string; perService: boolean; pen?: boolean; penSlots?: Record<string, number> | null; slots: [number, number] | null; groups: { service: number; label: string; keys: string[] }[] | null;
   extras: Extra[]; year: number; sheetName: string | null; errors: { line?: number; message: string }[]; warnings: { line?: number; message: string }[];
-  columns: Col[]; newMinistries: string[]; services: { n: number; name: string; startTime: string }[]; rows: Row[]; names: NameRow[]; people: PersonOpt[];
+  columns: Col[]; newMinistries: string[]; services: { n: number; name: string; startTime: string }[]; rows: Row[]; names: NameRow[]; people: PersonOpt[]; canReopen?: boolean;
 };
-type SvcResult = { n: 1 | 2; name: string; state: string; reason?: string; changed: number; rejected: { column: string; message: string }[] };
+type SvcResult = { n: 1 | 2; name: string; state: string; reason?: string; reopened?: boolean; changed: number; rejected: { column: string; message: string }[] };
 type DateResult = { date: string; services: SvcResult[] };
 
 const thisYear = new Date().getFullYear();
@@ -163,12 +163,13 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
     return out;
   };
 
-  const stateOf = (row: Row, n: 1 | 2, cells: Record<string, string | null>): "baru" | "ubah" | "sama" | "lewat" | "batal" => {
+  const stateOf = (row: Row, n: 1 | 2, cells: Record<string, string | null>): "baru" | "ubah" | "sama" | "lewat" | "batal" | "aktif" => {
     const ex = row.existing[n];
     if (!ex) return "baru";
     if (ex.past) return "lewat";
-    if (ex.status === "CANCELLED") return "batal";
     const cn = cols.filter((c) => !c.service || c.service === n); // kolom milik ibadah ini
+    // acara yang pernah dibatalkan aktif lagi (jadi draf) bila file mengisi nama untuknya; baris kosong membiarkannya batal
+    if (ex.status === "CANCELLED") return pv?.canReopen && cn.some((c) => !!row.names[c.key]) ? "aktif" : "batal";
     const foreign = ex.seats.some((s) => !cn.some((c) => c.ministryId === s.ministryId && (c.slotNo ?? 1) === s.slotNo));
     const noBand = (row.attrs?.band ?? ex.bandMode) === "NO_BAND";
     const diff = cn.some((c) => {
@@ -196,10 +197,10 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
       for (const v of by.values()) if (v.cols.length > 1) doubles.push({ date: r.date, person: v.p, cols: v.cols });
     }
     const count = (s: string) => rows.filter((x) => x.s1 === s || x.s2 === s).length;
-    const todo = rows.filter((x) => x.s1 === "baru" || x.s1 === "ubah" || x.s2 === "baru" || x.s2 === "ubah");
+    const todo = rows.filter((x) => x.s1 === "baru" || x.s1 === "ubah" || x.s1 === "aktif" || x.s2 === "baru" || x.s2 === "ubah" || x.s2 === "aktif");
     const used = new Set(pv.rows.flatMap((r) => cols.map((c) => r.names[c.key]).filter(Boolean).map((x) => normName(x!))));
     const unresolved = pv.names.filter((n) => used.has(n.key) && !choice[n.key]).length;
-    return { rows, doubles, todo, unresolved, used, baru: count("baru"), ubah: count("ubah"), sama: rows.filter((x) => x.s1 === "sama" && x.s2 === "sama").length, lewat: rows.filter((x) => x.s1 === "lewat" || x.s2 === "lewat").length };
+    return { rows, doubles, todo, unresolved, used, baru: count("baru"), ubah: count("ubah"), aktif: count("aktif"), sama: rows.filter((x) => x.s1 === "sama" && x.s2 === "sama").length, lewat: rows.filter((x) => x.s1 === "lewat" || x.s2 === "lewat").length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pv, choice, dropped, cols]);
 
@@ -236,6 +237,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
     return {
       dibuat: all.filter((s) => s.state === "dibuat").length,
       diubah: all.filter((s) => s.state === "diubah").length,
+      diaktifkan: all.filter((s) => s.reopened).length,
       dilewati: all.filter((s) => s.state === "dilewati"),
       rejected: all.flatMap((s) => s.rejected.map((x) => ({ date: s.date, name: s.name, ...x }))),
     };
@@ -273,8 +275,8 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
   };
 
   const stateChip = (s: string) => {
-    const tone: Record<string, string> = { baru: "bg-[#E3F3E7] text-[#1B6B34]", ubah: "bg-[#FFF2CC] text-[#7A5200]", sama: "bg-[#EEF0F8] text-[#565B76]", lewat: "bg-[#EEF0F8] text-[#8A8FA8]", batal: "bg-[#FDECEC] text-[#A12B2B]" };
-    return <span className={`inline-block rounded-md px-1.5 py-0.5 text-[11px] font-extrabold ${tone[s]}`}>{s}</span>;
+    const tone: Record<string, string> = { baru: "bg-[#E3F3E7] text-[#1B6B34]", ubah: "bg-[#FFF2CC] text-[#7A5200]", sama: "bg-[#EEF0F8] text-[#565B76]", lewat: "bg-[#EEF0F8] text-[#8A8FA8]", batal: "bg-[#FDECEC] text-[#A12B2B]", aktif: "bg-[#E6EEFF] text-[#1F3F9E]" };
+    return <span className={`inline-block rounded-md px-1.5 py-0.5 text-[11px] font-extrabold ${tone[s]}`}>{s === "aktif" ? "aktif lagi" : s}</span>;
   };
 
   return (
@@ -394,7 +396,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
                   <div>
                     <h2 className="text-lg font-extrabold">3. Pratinjau per tanggal</h2>
                     <p className="mt-1 text-sm font-semibold text-[var(--ink-2)]">
-                      {view.baru} acara baru · {view.ubah} akan diubah · {view.sama} sama · {view.lewat} sudah lewat. Hanya tanggal yang baru atau berubah yang disimpan.
+                      {view.baru} acara baru · {view.ubah} akan diubah{view.aktif > 0 ? ` · ${view.aktif} diaktifkan lagi` : ""} · {view.sama} sama · {view.lewat} sudah lewat. Hanya tanggal yang baru atau berubah yang disimpan.
                     </p>
                   </div>
                   <button type="button" className={`${btnPrimary} max-md:hidden`} disabled={!canSave} onClick={save}>
@@ -573,7 +575,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
 
       {saved && summary && (
         <SavedDialog title="Jadwal tim tersimpan"
-          message={`${summary.dibuat} acara dibuat sebagai draf, ${summary.diubah} diperbarui.${summary.rejected.length ? ` ${summary.rejected.length} kursi ditolak, lihat daftarnya di halaman.` : ""}`}
+          message={`${summary.dibuat} acara dibuat sebagai draf, ${summary.diubah} diperbarui.${summary.diaktifkan ? ` ${summary.diaktifkan} acara yang tadinya batal diaktifkan lagi (jadi draf).` : ""}${summary.rejected.length ? ` ${summary.rejected.length} kursi ditolak, lihat daftarnya di halaman.` : ""}`}
           onClose={() => setSaved(false)}
           actions={[
             { label: "Tutup", onClick: () => setSaved(false) },
