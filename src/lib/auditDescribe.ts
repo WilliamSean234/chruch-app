@@ -151,7 +151,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
   // objek yang dikenai
   let target: string | null = null;
   switch (r.entity) {
-    case "Event": target = eventLabel(refs, r.entityId); break;
+    case "Event": target = a === "event.publish-bulk" ? "Jadwal satu bulan" : eventLabel(refs, r.entityId); break;
     case "Person": target = refs.persons.get(r.entityId) ?? str(p.name) ?? `Orang ${GONE}`; break;
     case "MeetingGroup": target = refs.names.groups.get(r.entityId) ?? str(p.name) ?? `Kelompok ${GONE}`; break;
     case "EventAssignment": {
@@ -228,6 +228,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
       how = [str(p.format) ? `Format ${p.format}` : null, str(p.date) ? `tanggal ${fmtDate(p.date as string)}` : null, cells !== null ? `${cells} petugas diisi` : null, evs ? `di ${evs} acara` : null].filter(Boolean).join(" · ") || null;
       break;
     }
+    case "event.publish-bulk": how = [num(p.count) !== null ? `${p.count} acara diterbitkan` : null, num(p.failed) ? `${p.failed} gagal` : null].filter(Boolean).join(" · ") || null; break;
     case "rehearsal.required": how = `Latihan wajib: ${yn(p.required)}`; break;
     case "rehearsal.required.bulk": how = [`Latihan wajib: ${yn(p.required)}`, num(p.updated) !== null ? `${p.updated} posisi diubah` : null, num(p.blocked) ? `${p.blocked} ditolak` : null].filter(Boolean).join(" · "); break;
     case "rehearsal.create": case "rehearsal.update": case "rehearsal.delete": how = null; break;
@@ -345,4 +346,26 @@ export async function loadRoleLabels(userIds: string[]): Promise<Map<string, str
   for (const r of rows) by.set(r.userId, [...(by.get(r.userId) ?? []), ROLE_LABEL[r.role.code] ?? r.role.code]);
   for (const [id, roles] of by) out.set(id, [...new Set(roles)].join(", "));
   return out;
+}
+
+/** Ringkasan satu kelompok catatan sejenis (mis. unggah jadwal tim untuk banyak tanggal) yang ditampilkan sebagai satu baris. */
+export function describeGroup(action: string, rows: { payload: unknown }[]): { target: string | null; how: string | null } {
+  const ps = rows.map((r) => (isObj(r.payload) ? r.payload : {}));
+  if (action === "assignment.upload") {
+    const dates = ps.map((p) => str(p.date)).filter((x): x is string => !!x).sort();
+    const formats = [...new Set(ps.map((p) => str(p.format)).filter((x): x is string => !!x))];
+    const cells = ps.reduce((n, p) => n + (isObj(p.cells) ? Object.values(p.cells).filter((x) => x).length : 0), 0);
+    const evs = new Set(ps.flatMap((p) => arr(p.events))).size;
+    const span = dates.length ? (dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]!) : `${fmtDate(dates[0]!)} sampai ${fmtDate(dates[dates.length - 1]!)}`) : null;
+    return {
+      target: `${new Set(dates).size || rows.length} tanggal`,
+      how: [formats.length ? `Format ${formats.join(", ")}` : null, span, `${cells} petugas diisi`, evs ? `di ${evs} acara` : null].filter(Boolean).join(" · "),
+    };
+  }
+  if (action.startsWith("person.request.")) {
+    const names = ps.map((p) => str(p.name)).filter((x): x is string => !!x);
+    const shown = names.slice(0, 4).join(", ");
+    return { target: `${rows.length} pengajuan`, how: names.length ? `${shown}${names.length > 4 ? ` dan ${names.length - 4} lainnya` : ""}` : null };
+  }
+  return { target: `${rows.length} kali`, how: null };
 }

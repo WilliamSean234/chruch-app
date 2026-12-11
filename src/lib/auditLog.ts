@@ -7,7 +7,8 @@ import { creatorNames } from "./creators";
 import { addMinutes, DATE_RE, localParts, zonedToUtc } from "./time";
 import { auditYears } from "./years";
 import { buildEventOptions, eventIdsOf, isOwnEdit } from "./auditEvents";
-import { describe, eventName, fmtDay, fmtTime, loadRefs, loadRoleLabels, wantedOf } from "./auditDescribe";
+import { describe, describeGroup, eventName, fmtDay, fmtTime, loadRefs, loadRoleLabels, wantedOf } from "./auditDescribe";
+import { groupRuns, GROUP_SCAN_LIMIT } from "./auditGroups";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 
 /**
@@ -152,9 +153,15 @@ export async function listAuditLogs(u: AuthUser, q: z.infer<typeof auditQuery>) 
     and.push({ OR: [{ action: { in: matching } }, { action: { contains: needle, mode: "insensitive" } }, { reason: { contains: q.search, mode: "insensitive" } }] });
   }
   if (and.length) where.AND = and;
-  const [total, rows, actors, years, events] = await Promise.all([
-    prisma.auditLog.count({ where }),
-    prisma.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, skip: pg.skip, take: pg.take }),
+  // catatan sejenis yang berurutan (mis. unggah jadwal 51 tanggal) dilipat jadi satu baris; halaman dan jumlah dihitung per baris tampilan
+  const rowCount = await prisma.auditLog.count({ where });
+  const runs = rowCount <= GROUP_SCAN_LIMIT ? groupRuns(await prisma.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true, action: true, userId: true } })) : null;
+  const pageRuns = runs ? runs.slice(pg.skip, pg.skip + pg.take) : null;
+  const total = runs ? runs.length : rowCount;
+  const [rows, actors, years, events] = await Promise.all([
+    pageRuns
+      ? prisma.auditLog.findMany({ where: { tenantId: u.tenantId, id: { in: pageRuns.flat().map((r) => r.id) } }, orderBy: { createdAt: "desc" } })
+      : prisma.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, skip: pg.skip, take: pg.take }),
     prisma.auditLog.findMany({ where: { tenantId: u.tenantId, userId: { not: null } }, distinct: ["userId"], select: { userId: true }, take: 200 }),
     auditYears(u.tenantId),
     eventOptions(u.tenantId, createdAt),
@@ -164,14 +171,26 @@ export async function listAuditLogs(u: AuthUser, q: z.infer<typeof auditQuery>) 
     loadRoleLabels(rows.map((r) => r.userId).filter((x): x is string => !!x)),
     loadRefs(u.tenantId, wantedOf(rows)),
   ]);
-  const items = rows.map((r) => {
+  const toItem = (r: (typeof rows)[number]) => {
     const d = describe(r, refs);
     return {
       id: r.id, at: r.createdAt.toISOString(), user: r.userId ? names.get(r.userId) ?? "Pengguna dihapus" : "Sistem",
       role: r.userId ? roles.get(r.userId) ?? null : null,
       action: r.action, label: actionLabel(r.action), target: d.target, how: d.how, reason: r.reason,
     };
-  });
+  };
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  type Item = ReturnType<typeof toItem> & { group?: { count: number; from: string; items: ReturnType<typeof toItem>[] } };
+  const items: Item[] = pageRuns
+    ? pageRuns.map((run) => {
+        const full = run.map((x) => byId.get(x.id)).filter((x): x is (typeof rows)[number] => !!x);
+        if (full.length < 2) return toItem(full[0]!);
+        const head = toItem(full[0]!); // terbaru
+        const g = describeGroup(head.action, full);
+        // isi kelompok dari yang paling awal, supaya terbaca urut seperti saat diunggah
+        return { ...head, target: g.target, how: g.how, reason: null, group: { count: full.length, from: full[full.length - 1]!.createdAt.toISOString(), items: [...full].reverse().map(toItem) } };
+      })
+    : rows.map(toItem);
   const users = actors.map((a) => ({ id: a.userId as string, name: names.get(a.userId as string) ?? "Pengguna dihapus" })).sort((x, y) => x.name.localeCompare(y.name));
   return { ...pageOf(items, total, pg), options: { categories: CATEGORIES.map((c) => ({ key: c.key, label: c.label })), users, years, events } };
 }

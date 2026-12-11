@@ -6,7 +6,9 @@ import Pager from "@/components/ui/Pager";
 import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { monthRange, ymd } from "@/lib/ui";
 
-type Row = { id: string; at: string; user: string; role: string | null; action: string; label: string; target: string | null; how: string | null; reason: string | null };
+type Base = { id: string; at: string; user: string; role: string | null; action: string; label: string; target: string | null; how: string | null; reason: string | null };
+/** Aksi besar (unggah jadwal banyak tanggal) datang sebagai satu baris yang memuat catatan-catatannya di group.items. */
+type Row = Base & { group?: { count: number; from: string; items: Base[] } };
 type Options = { categories: { key: string; label: string }[]; users: { id: string; name: string }[]; years: number[]; events: { value: string; label: string; group: string; parts?: { value: string; label: string; solo: boolean }[] }[] };
 
 const stamp = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
@@ -29,6 +31,8 @@ export default function AuditPanel() {
   const def = monthRange(ymd(new Date()));
   const [from, setFrom] = useState(def.from);
   const [to, setTo] = useState(def.to);
+  const [open, setOpen] = useState<Set<string>>(new Set()); // kelompok yang sedang dibuka; bawaannya tertutup
+  const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   const search = useDebounced(q.trim());
   const list = usePagedList<Row, { options: Options }>("/api/v1/audit-logs", { search, category, userId, eventId: part || eventId, from, to });
   const opts = list.data?.options;
@@ -80,18 +84,43 @@ export default function AuditPanel() {
         {list.items?.length === 0 && !list.error && <p className="px-6 py-10 text-center text-sm font-semibold text-[var(--ink-2)]">{dirty ? "Tidak ada aktivitas yang cocok dengan filter ini." : "Tidak ada aktivitas pada bulan ini."}</p>}
         {list.items?.map((r) => {
           const t = toneOf(r.action);
+          const g = r.group;
+          const isOpen = !!g && open.has(r.id);
           return (
-            <div key={r.id} className="flex flex-wrap items-start gap-x-4 gap-y-1.5 border-b border-[var(--line-2)] px-5 py-3.5 last:border-b-0">
-              <span className="w-[150px] flex-none pt-0.5 text-[12.5px] font-semibold text-[var(--ink-2)] max-md:w-full">{stamp(r.at)}</span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1 max-md:basis-full">
-                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="inline-block max-w-full truncate rounded-full px-2.5 py-[3px] text-xs font-extrabold" style={{ background: t.bg, color: t.fg }}>{r.label}</span>
-                  {r.target && <span className="min-w-0 break-words text-sm font-bold">{r.target}</span>}
-                </span>
-                {r.how && <span className="break-words text-[13px] font-medium text-[var(--ink)]">{r.how}</span>}
-                {r.reason && <span className="text-[13px] font-semibold text-[#6f4304]">Alasan: {r.reason}</span>}
-                <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Oleh <b className="font-bold text-[var(--ink)]">{r.user}</b>{r.role ? ` · ${r.role}` : ""}</span>
+            <div key={r.id} className="border-b border-[var(--line-2)] last:border-b-0">
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-1.5 px-5 py-3.5">
+                <span className="w-[150px] flex-none pt-0.5 text-[12.5px] font-semibold text-[var(--ink-2)] max-md:w-full">{stamp(r.at)}</span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1 max-md:basis-full">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="inline-block max-w-full truncate rounded-full px-2.5 py-[3px] text-xs font-extrabold" style={{ background: t.bg, color: t.fg }}>{r.label}</span>
+                    {r.target && <span className="min-w-0 break-words text-sm font-bold">{r.target}</span>}
+                  </span>
+                  {r.how && <span className="break-words text-[13px] font-medium text-[var(--ink)]">{r.how}</span>}
+                  {r.reason && <span className="text-[13px] font-semibold text-[#6f4304]">Alasan: {r.reason}</span>}
+                  <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Oleh <b className="font-bold text-[var(--ink)]">{r.user}</b>{r.role ? ` · ${r.role}` : ""}</span>
+                </div>
+                {g && (
+                  <button type="button" onClick={() => toggle(r.id)} aria-expanded={isOpen} aria-controls={`grp-${r.id}`}
+                    className="inline-flex h-8 flex-none items-center gap-1.5 rounded-full border border-[var(--line)] bg-white px-3 text-[12.5px] font-bold text-[var(--ink-2)] hover:border-[var(--primary)] hover:text-[var(--primary-ink)]">
+                    {isOpen ? "Sembunyikan" : `Lihat ${g.count} catatan`}
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`transition-transform ${isOpen ? "rotate-180" : ""}`}><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                )}
               </div>
+              {g && isOpen && (
+                <div id={`grp-${r.id}`} className="border-t border-[var(--line-2)] bg-[var(--bg-soft,#f7f8fb)] py-1 pl-8 pr-5">
+                  {g.items.map((c) => (
+                    <div key={c.id} className="flex flex-wrap items-start gap-x-4 gap-y-0.5 border-b border-[var(--line-2)] py-2.5 last:border-b-0">
+                      <span className="w-[130px] flex-none text-[12px] font-semibold text-[var(--ink-2)] max-md:w-full">{stamp(c.at)}</span>
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-md:basis-full">
+                        {c.target && <span className="break-words text-[13px] font-bold">{c.target}</span>}
+                        {c.how && <span className="break-words text-[12.5px] font-medium text-[var(--ink)]">{c.how}</span>}
+                        {c.reason && <span className="text-[12.5px] font-semibold text-[#6f4304]">Alasan: {c.reason}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
