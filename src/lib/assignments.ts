@@ -12,6 +12,7 @@ import { nameKey } from "./names";
 import { afterResponse } from "./notify";
 import { notifySeatChange } from "./eventNotify";
 import { settleSwapsOnSeatChange } from "./swaps";
+import { dropAlertsIfLeft } from "./serviceAlerts";
 import { loadHintsFor } from "./loadHints";
 
 export const assignBody = z.object({
@@ -124,6 +125,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
     });
     announceSeat(seat, null, opts);
     await settleSwapsOnSeatChange(u, assignmentId, seat.personId, null);
+    await dropAlertsIfLeft(u.tenantId, eventId, seat.personId); // pelayan yang dilepas: alert pribadinya ikut batal
     return { warnings: opts.mirror === false ? [] : await mirrorToPair(u, seat, null) };
   }
 
@@ -183,6 +185,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
 
   announceSeat(seat, person.id, opts);
   await settleSwapsOnSeatChange(u, assignmentId, seat.personId, person.id);
+  if (seat.personId && seat.personId !== person.id) await dropAlertsIfLeft(u.tenantId, eventId, seat.personId); // digantikan: alert pribadinya ikut batal
 
   if (found.length && body.override) {
     await audit({

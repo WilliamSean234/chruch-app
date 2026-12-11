@@ -7,7 +7,8 @@ test("setiap jenis notifikasi punya kunci unik", () => {
 });
 
 test("jenis yang ditampilkan mengikuti peran akun", () => {
-  assert.deepEqual(kindsFor(["PELAYAN"]).map((k) => k.audience), ["PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN"]);
+  assert.deepEqual(kindsFor(["PELAYAN"]).map((k) => k.audience), ["PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN"]);
+  assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "PELAYAN_ALERT")); // alert yang dipasang pelayan sendiri
   assert.ok(kindsFor(["SEMUA", "PELAYAN", "PENJADWAL", "PENGELOLA", "SUPERADMIN", "KELOMPOK", "ABSEN", "RUANGAN", "JEMAAT"]).length === NOTIF_KINDS.length);
   assert.deepEqual(kindsFor(["SEMUA"]).map((k) => k.kind), ["ULANG_TAHUN", "ONLINE_H1"]);
   assert.deepEqual(kindsFor(["PENGELOLA"]).map((k) => k.kind), ["TUKAR_MASUK", "ORANG_BARU_DIPUTUSKAN"]); // Penjadwal dan Admin Tim

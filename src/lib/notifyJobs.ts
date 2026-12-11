@@ -351,7 +351,7 @@ export async function remindBackup(tenantId: string, now = new Date()) {
  * Hanya jenis yang kuncinya terikat tanggal (satu pesan per hari atau bulan): setelah lewat, kunci itu tidak pernah dicek lagi.
  * Dibiarkan: pemberitahuan dan pembatalan yang terikat acara, serta "Penanda pengingat" (mencegah pengumuman ulang untuk hal yang masih berlaku).
  */
-const DATE_BOUND_KINDS: NotifKind[] = ["CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN", "ABSEN_BELUM", "RUANGAN_H1", "RUANGAN_CATAT"];
+const DATE_BOUND_KINDS: NotifKind[] = ["PELAYAN_ALERT", "CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN", "ABSEN_BELUM", "RUANGAN_H1", "RUANGAN_CATAT"];
 export async function pruneNotificationLog(tenantId: string, now = new Date()) {
   const r = await prisma.notificationLog.deleteMany({
     where: { tenantId, kind: { in: DATE_BOUND_KINDS }, createdAt: { lt: logCutoff(now) }, NOT: { title: "Penanda pengingat" } },

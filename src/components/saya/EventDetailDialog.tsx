@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { seatSections, type SeatLite, type TeamLite } from "@/lib/seatSections";
 import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
+import AlertSection from "./AlertSection";
 import { dayLong, hm, STATUS_LABEL } from "@/lib/ui";
 
 type Detail = {
@@ -194,6 +195,8 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
             )}
           </>
         )}
+
+        {target.kind === "SERVICE" && target.assignmentId && target.status === "PUBLISHED" && <AlertSection eventId={target.eventId} />}
 
         {target.kind === "SERVICE" && target.assignmentId && (target.canSwap || target.swap) && (
           <SwapRequestSection assignmentId={target.assignmentId} role={target.role ?? "pelayan"} canSwap={!!target.canSwap} swap={target.swap ?? null} />

@@ -49,6 +49,18 @@ Dokumen desain, schema, dan roadmap (W1T1 dst.) ada di dokumen "Desain Arsitektu
    npm run dev
    ```
 
+## Alert pelayan (butuh pemicu setiap 5 menit)
+
+Pelayan bisa memasang dua alert per acara di rincian jadwalnya (mis. 30 menit sebelum). Cron bawaan Vercel paket Hobby hanya boleh
+sekali sehari, jadi alert dikirim oleh endpoint `/api/cron/alert` yang harus dipanggil dari luar setiap 5 menit:
+
+1. Pastikan `CRON_SECRET` sudah diisi di Vercel (sama dengan yang dipakai cron lain).
+2. Daftar gratis di cron-job.org, buat cron job baru:
+   - URL: `https://<alamat-aplikasi>/api/cron/alert`
+   - Jadwal: setiap 5 menit
+   - Header tambahan: `Authorization` = `Bearer <isi CRON_SECRET>`
+3. Pesan yang terlambat lebih dari 15 menit dibuang, bukan dikirim terlambat. Tanpa pemicu ini alert tersimpan tetapi tidak pernah berbunyi.
+
 ## Akun dan kata sandi
 
 - Superadmin membuat akun lewat **Orang & pelayanan → pilih orang → Ubah data lengkap → Akun login** (email, kata sandi awal, role). Email akun bisa diubah kemudian lewat **Ubah email** (di sana atau di Pengaturan → Kelola akun); email baru ditandai belum terverifikasi dan tidak boleh dipakai akun lain.

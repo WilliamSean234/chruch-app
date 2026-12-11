@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { daysAgo, RETENTION_DAYS as R } from "./retention";
+import { pruneServiceAlerts } from "./serviceAlerts";
 
 /**
  * Bersih-bersih data sementara supaya penyimpanan database tidak naik tanpa batas (dipanggil dari cron harian).
@@ -8,7 +9,7 @@ import { daysAgo, RETENTION_DAYS as R } from "./retention";
  * Tidak disentuh: log aktivitas (AuditLog), acara termasuk yang dibatalkan, kehadiran, notulen.
  */
 export async function pruneTransientData(tenantId: string, now = new Date()) {
-  const [idempotensi, tokenEmail, pendaftaran, jadwalDilepas, permintaanPengganti, tandaOnline] = await Promise.all([
+  const [idempotensi, tokenEmail, pendaftaran, jadwalDilepas, permintaanPengganti, tandaOnline, alertLama] = await Promise.all([
     prisma.idempotencyKey.deleteMany({ where: { tenantId, createdAt: { lt: daysAgo(now, R.idempotencyKey) } } }),
     prisma.emailToken.deleteMany({
       where: { tenantId, OR: [{ expiresAt: { lt: daysAgo(now, R.emailToken) } }, { usedAt: { lt: daysAgo(now, R.emailToken) } }] },
@@ -26,6 +27,7 @@ export async function pruneTransientData(tenantId: string, now = new Date()) {
     prisma.swapRequest.deleteMany({ where: { tenantId, status: { not: "PENDING" }, createdAt: { lt: daysAgo(now, R.swapDecided) } } }),
     // sisa tanda online (tab yang mati tanpa sempat mengirim "offline"); yang dipakai aplikasi hanya yang berumur kurang dari semenit
     prisma.presence.deleteMany({ where: { tenantId, seenAt: { lt: new Date(now.getTime() - 3_600_000) } } }),
+    pruneServiceAlerts(tenantId, now), // alert pelayan untuk acara yang sudah lewat atau dihapus
   ]);
-  return { idempotensi: idempotensi.count, tokenEmail: tokenEmail.count, pendaftaran: pendaftaran.count, jadwalDilepas: jadwalDilepas.count, permintaanPengganti: permintaanPengganti.count, tandaOnline: tandaOnline.count };
+  return { idempotensi: idempotensi.count, tokenEmail: tokenEmail.count, pendaftaran: pendaftaran.count, jadwalDilepas: jadwalDilepas.count, permintaanPengganti: permintaanPengganti.count, tandaOnline: tandaOnline.count, alertLama: alertLama.dihapus };
 }

@@ -757,3 +757,20 @@ model MeetingSeries { // satu kali pembuatan rapat berulang. Tiap tanggal tetap 
 
   @@index([tenantId, groupId])
 }
+
+/// Alert pribadi pelayan untuk satu acara di jadwalnya sendiri (dua baris per acara, seperti pengingat di aplikasi kalender).
+/// Hanya kolom biasa (tanpa relasi). Alert hanya berlaku selama orangnya masih memegang kursi di acara itu dan acaranya terbit;
+/// bila dia batal atau digantikan, barisnya dihapus dan pengirim juga memeriksanya lagi sebelum mengirim.
+model ServiceAlert {
+  id            String   @id @default(uuid())
+  tenantId      String
+  personId      String
+  eventId       String
+  slot          Int // 1 atau 2
+  minutesBefore Int // 0 = saat acara dimulai
+  createdAt     DateTime @default(now())
+
+  @@unique([personId, eventId, slot])
+  @@index([eventId])
+  @@index([tenantId, personId])
+}
