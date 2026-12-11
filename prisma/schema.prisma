@@ -119,6 +119,30 @@ model RegistrationRequest {
   @@index([tenantId, email])
 }
 
+/// Pengajuan orang baru dari unggahan jadwal tim: nama di file belum ada di data jemaat. Penjadwal mengisi datanya, tetapi data belum
+/// masuk ke tabel Person sebelum Admin Jemaat atau Superadmin menyetujui. `data` = isian seperti formulir Orang & pelayanan (PersonInput),
+/// `slots` = tempat nama itu muncul di file (tanggal dan posisi), untuk ditampilkan ke peninjau.
+model PersonRequest {
+  id            String    @id @default(uuid())
+  tenantId      String
+  rawName       String // ejaan di file jadwal
+  rawKey        String // normName(rawName): satu nama satu pengajuan terbuka
+  data          Json
+  slots         Json      @default("[]")
+  source        String // mis. "Jadwal EBM 2027"
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  requestedById String // akun penjadwal yang mengajukan
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  decidedAt     DateTime? @db.Timestamptz(3)
+  decidedById   String?
+  rejectReason  String?
+  personId      String? // orang yang dibuat saat disetujui
+  pendingKey    String?   @unique // = tenantId:rawKey selama PENDING, kosong sesudahnya: satu nama hanya punya satu pengajuan terbuka
+
+  @@index([tenantId, status, createdAt])
+  @@index([requestedById, status])
+}
+
 /// Tautan verifikasi email sekali pakai. Yang disimpan hanya sidik token (SHA-256), bukan tokennya.
 model EmailToken {
   id        String    @id @default(uuid())

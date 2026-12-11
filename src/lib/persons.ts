@@ -39,7 +39,7 @@ export const personBody = z
 export type PersonInput = z.infer<typeof personBody>;
 
 /** Ejaan lain disimpan huruf kecil, tanpa duplikat. */
-const cleanAliases = (a: string[] | undefined) => [...new Set((a ?? []).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean))];
+export const cleanAliases = (a: string[] | undefined) => [...new Set((a ?? []).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean))];
 
 const include = {
   position: true,
@@ -80,7 +80,7 @@ export const toDto = (p: PersonFull, online?: Set<string>) => ({
     : null,
 });
 
-async function checkRefs(tenantId: string, b: PersonInput) {
+export async function checkRefs(tenantId: string, b: PersonInput) {
   const pos = await prisma.personPosition.count({ where: { id: b.positionId, tenantId, deletedAt: null } });
   if (!pos) throw badRequest("Posisi tidak valid.");
   if (b.cgGroupId && !(await prisma.cgGroup.count({ where: { id: b.cgGroupId, tenantId, deletedAt: null } }))) throw badRequest("Kelompok CG tidak valid.");
@@ -94,7 +94,7 @@ async function checkRefs(tenantId: string, b: PersonInput) {
   }
 }
 
-async function checkDuplicate(tenantId: string, key: string, b: PersonInput, selfId?: string) {
+export async function checkDuplicate(tenantId: string, key: string, b: PersonInput, selfId?: string) {
   if (b.confirmDuplicate) return;
   const same = await prisma.person.findMany({
     where: { tenantId, nameKey: key, deletedAt: null, ...(selfId ? { id: { not: selfId } } : {}) },

@@ -10,6 +10,7 @@
  */
 import type { XSheet } from "./importer/xlsx";
 import { colLetter, type XCell } from "./xlsxWrite";
+import { FORMAL_TITLES, stripFormalTitles } from "./names";
 
 export type FormatColumn = {
   key: string; // pengenal tetap
@@ -372,7 +373,7 @@ export function parseTeamSheet(sheets: XSheet[], format: TeamFormat, year: numbe
 // ───────── pencocokan nama ─────────
 
 /** Gelar sapaan yang sering mendahului nama panggilan; dibuang saat mencari kemiripan. */
-const HONORIFICS = new Set(["ko", "koko", "ce", "cece", "ci", "cici", "ev", "evg", "suk", "sukong", "pak", "bpk", "bu", "ibu", "kak", "kk", "om", "tante", "tan", "pdt", "ps", "pdm", "bro", "sis"]);
+const HONORIFICS = new Set(["ko", "koko", "ce", "cece", "ci", "cici", "ev", "evg", "suk", "sukong", "pak", "bpk", "bu", "ibu", "kak", "kk", "om", "tante", "tan", "pdt", "ps", "pdm", "bro", "sis", ...FORMAL_TITLES]);
 
 export const normName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
@@ -392,6 +393,14 @@ export function matchName(raw: string, people: Candidate[]): MatchResult {
 
   const exact = people.filter((p) => [p.nickname, ...p.aliases, p.name, p.nameKey].some((x) => x && normName(x) === n));
   if (exact.length === 1) return { status: "MATCHED", personId: exact[0]!.id, suggestions: [], guess: null };
+
+  // Gelar bukan bagian nama: "Ev. Andreias" sama dengan "Andreias" (dan sebaliknya, juga bila gelar tersimpan di dalam nama orangnya). Dihitung ulang dari nama,
+  // bukan dari nameKey yang tersimpan, supaya data lama yang nameKey-nya masih memuat gelar tetap cocok.
+  if (exact.length === 0) {
+    const bare = stripFormalTitles(n);
+    const titleless = people.filter((p) => [p.nickname, ...p.aliases, p.name, p.nameKey].some((x) => x && stripFormalTitles(x) === bare));
+    if (titleless.length === 1) return { status: "MATCHED", personId: titleless[0]!.id, suggestions: [], guess: null };
+  }
 
   const tokens = n.split(" ").filter((t) => !HONORIFICS.has(t));
   const core = tokens.join(" ") || n;

@@ -166,6 +166,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
       break;
     }
     case "User": target = refs.users.get(r.entityId) ?? str(p.email) ?? `Akun ${GONE}`; break;
+    case "PersonRequest": target = str(p.name) ?? GONE; break;
     case "RegistrationRequest": target = refs.regs.get(r.entityId) ?? str(p.email) ?? GONE; break;
     case "EventTemplate": target = refs.names.templates.get(r.entityId) ?? str(p.name) ?? `Template ${GONE}`; break;
     case "TeamType": target = refs.names.teams.get(r.entityId) ?? str(p.name) ?? `Tim ${GONE}`; break;
@@ -240,6 +241,9 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "attendance.summary": how = num(p.total) !== null ? `Jumlah hadir ${p.total}` : null; break;
     case "attendance.batch": how = [num(p.added) ? `${p.added} ditandai hadir` : null, num(p.removed) ? `${p.removed} dibatalkan` : null].filter(Boolean).join(" · ") || null; break;
     case "attendance.guest": how = `Tamu baru di ${eventLabel(refs, str(p.eventId))}`; break;
+    case "person.request.submit": how = str(p.source) ? `Dari ${str(p.source)}` : null; break;
+    case "person.request.approve": how = "Data masuk ke data jemaat"; break;
+    case "person.request.reject": how = null; break;
     case "person.create": how = null; break;
     case "person.update": how = "Mengubah data pribadi"; break;
     case "person.ministries": {

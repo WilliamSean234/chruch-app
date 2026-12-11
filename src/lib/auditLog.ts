@@ -46,7 +46,7 @@ const LABELS: Record<string, string> = {
   "meeting.minutes.create": "Membuat notulen", "meeting.minutes.save": "Menyimpan draf notulen", "meeting.minutes.finalize": "Memfinalkan notulen", "meeting.minutes.revise": "Membuka revisi notulen", "meeting.notulen.unlock": "Membuka kunci notulen dengan kata sandi",
   "meeting.participant.add": "Menambah peserta rapat", "meeting.participant.attend": "Mencatat kehadiran rapat", "meeting.participant.bulk": "Menandai kehadiran rapat sekaligus", "meeting.participant.remove": "Menghapus peserta rapat",
   "ministry.create": "Membuat posisi pelayanan", "ministry.update": "Mengubah posisi pelayanan", "ministry.delete": "Menghapus posisi pelayanan",
-  "person.create": "Menambah orang", "person.update": "Mengubah data orang", "person.delete": "Menghapus orang",
+  "person.request.submit": "Mengajukan orang baru dari jadwal", "person.request.approve": "Menyetujui pengajuan orang baru", "person.request.reject": "Menolak pengajuan orang baru", "person.create": "Menambah orang", "person.update": "Mengubah data orang", "person.delete": "Menghapus orang",
   "rehearsal.create": "Membuat sesi latihan", "rehearsal.update": "Mengubah sesi latihan", "rehearsal.delete": "Menghapus sesi latihan", "rehearsal.required": "Mengatur latihan wajib", "rehearsal.required.bulk": "Mengatur latihan wajib sekaligus",
   "team.create": "Membuat tim", "team.update": "Mengubah tim", "team.delete": "Menghapus tim",
   "template.create": "Membuat template", "template.update": "Mengubah template", "template.delete": "Menghapus template", "template.lock": "Mengunci template", "template.unlock": "Membuka kunci template", "template.generate": "Membuat jadwal dari template",

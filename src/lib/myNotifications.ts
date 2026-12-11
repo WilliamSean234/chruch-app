@@ -32,6 +32,7 @@ async function audiencesOf(u: AuthUser): Promise<Audience[]> {
   if (isSuperadmin(u)) out.push("SUPERADMIN");
   if (u.personId && u.roles.some((r) => r.code === "PETUGAS_ABSEN")) out.push("ABSEN"); // mengisi kehadiran acara yang ditugaskan
   if (isSuperadmin(u) || u.roles.some((r) => r.code === "ADMIN_RUANGAN")) out.push("RUANGAN"); // peminjaman ruangan
+  if (can(u, "person.manage")) out.push("JEMAAT"); // menerima pengajuan orang baru dari jadwal tim
   if (can(u, "assignment.write")) out.push("PENGELOLA"); // Penjadwal dan Admin Tim: menerima permintaan pengganti
   if (u.personId && (await prisma.groupMember.count({ where: { personId: u.personId, leftAt: null, group: { tenantId: u.tenantId, deletedAt: null } } })) > 0) out.push("KELOMPOK");
   return out;

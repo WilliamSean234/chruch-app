@@ -73,6 +73,16 @@ test("pencocokan nama: persis, panggilan, alias, dan saran", () => {
   assert.equal(matchName("ZZZ", people).status, "NONE");
 });
 
+test("pencocokan nama: gelar bukan bagian nama asli", () => {
+  const people = [P("1", "Andreias Kurniawan"), P("2", "Pdt. Samuel Lie"), P("3", "Cynthia"), P("4", "Cynthia"), P("5", "Yosi Hartono", "Ko Yosi")];
+  assert.equal(matchName("Ev. Andreias Kurniawan", people).personId, "1"); // gelar di file, tidak di data
+  assert.equal(matchName("Samuel Lie", people).personId, "2"); // gelar di data, tidak di file
+  assert.equal(matchName("Ps. Samuel Lie", people).personId, "2"); // gelar berbeda
+  assert.equal(matchName("Ev. Cynthia", people).status, "AMBIGUOUS"); // dua orang bernama sama: tetap ditanyakan
+  assert.equal(matchName("Pnt. Andreias Kurniawan", people).personId, "1"); // Pnt., Dkn., dst. juga gelar
+  assert.equal(matchName("Ev. Yosi", people).status, "AMBIGUOUS"); // "Yosi" bukan persis nama siapa pun
+});
+
 test("catatan teks di bawah blok bulan diabaikan, bukan dianggap tanggal", () => {
   const cells: XCell[] = [
     { r: 1, c: 3, v: "MARET" }, { r: 2, c: 3, v: "TGL" }, { r: 2, c: 4, v: "PIC" }, { r: 3, c: 3, v: 7 }, { r: 3, c: 4, v: "Albert" },

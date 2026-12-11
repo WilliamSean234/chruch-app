@@ -11,6 +11,7 @@ import { normName } from "@/lib/teamFormats";
 import { buildPdf, renderPngs, toText } from "@/lib/scheduleExport";
 import type { ExportModel, PersonOpt, ExistingService } from "@/lib/teamSchedule";
 import { COMBINED_FORMAT } from "@/lib/scheduleMerge";
+import NewPersonRequestDialog, { type RequestSlot } from "@/components/jadwal/NewPersonRequestDialog";
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -19,7 +20,7 @@ export type FormatInfo = { key: string; label: string; title: string; perService
 type Col = { key: string; label: string; ministry: string; ministryId: string | null; service?: 1 | 2 | null; slotNo?: number; bandOnly?: boolean };
 type RowAttrs = { band?: "BAND" | "NO_BAND" | null; padus?: string; theme?: string };
 type Row = { date: string; month: number; line: number; names: Record<string, string>; attrs: RowAttrs | null; existing: { 1?: ExistingService; 2?: ExistingService } };
-type NameRow = { key: string; raw: string; count: number; columns: string[]; status: "MATCHED" | "AMBIGUOUS" | "NONE"; personId: string | null; guess: string | null; suggestions: string[] };
+type NameRow = { key: string; raw: string; count: number; columns: string[]; status: "MATCHED" | "AMBIGUOUS" | "NONE"; personId: string | null; guess: string | null; suggestions: string[]; pending: { id: string; by: string; at: string } | null };
 type Extra = { key: string; label: string; suggested: string; exists: boolean; ministryId: string | null };
 type Preview = {
   teamShort: string; perService: boolean; pen?: boolean; penSlots?: Record<string, number> | null; slots: [number, number] | null; groups: { service: number; label: string; keys: string[] }[] | null;
@@ -32,6 +33,10 @@ type DateResult = { date: string; services: SvcResult[] };
 const thisYear = new Date().getFullYear();
 const dayText = (iso: string) => { const [, m, d] = iso.split("-").map(Number); return `${d} ${SHORT[m! - 1]}`; };
 const disp = (p: PersonOpt | undefined) => (p ? p.nickname?.trim() || p.name : "");
+/** Pilihan nama: id orang | "skip" (kursi kosong) | "req:<id>" (orang baru yang diajukan, menunggu persetujuan) | "" (belum dipilih). Hanya id orang yang mengisi kursi. */
+const REQ = "req:";
+const isPid = (v: string | undefined): v is string => !!v && v !== "skip" && !v.startsWith(REQ);
+const longDay = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 
 function download(blob: Blob, name: string) {
   const a = document.createElement("a");
@@ -87,7 +92,9 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState("");
   const [pv, setPv] = useState<Preview | null>(null);
-  const [choice, setChoice] = useState<Record<string, string>>({}); // kunci nama → id orang | "skip" | ""
+  const [choice, setChoice] = useState<Record<string, string>>({}); // kunci nama → id orang | "skip" | "req:<id>" | ""
+  const [reqInfo, setReqInfo] = useState<Record<string, { by: string; at: string }>>({}); // kunci nama → siapa dan kapan mengajukan sebagai orang baru
+  const [newFor, setNewFor] = useState<NameRow | null>(null); // nama yang sedang didaftarkan sebagai orang baru
   const [extraOn, setExtraOn] = useState<Record<string, { on: boolean; name: string }>>({}); // pelayanan baru dari kolom file
   const [dropped, setDropped] = useState<Set<string>>(new Set()); // `${tanggal}|${kolom}` yang tidak jadi diisi karena merangkap
   const prevRows = useOpenRows(); // HP: tanggal pratinjau yang dibuka
@@ -133,7 +140,8 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
         const p = d as Preview;
         setPv(p);
         setExtraOn(Object.fromEntries(p.extras.map((x) => [x.key, { on: true, name: x.suggested }])));
-        setChoice(Object.fromEntries(p.names.map((n) => [n.key, n.status === "MATCHED" && n.personId ? n.personId : ""])));
+        setChoice(Object.fromEntries(p.names.map((n) => [n.key, n.status === "MATCHED" && n.personId ? n.personId : n.pending ? `${REQ}${n.pending.id}` : ""])));
+        setReqInfo(Object.fromEntries(p.names.flatMap((n) => (n.pending ? [[n.key, { by: n.pending.by, at: n.pending.at }] as const] : []))));
       }
     } catch { setFail("Koneksi terputus. Coba lagi."); }
     setBusy(false);
@@ -145,13 +153,13 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
     for (const c of cols) {
       const raw = row.names[c.key];
       const pid = raw ? choice[normName(raw)] : "";
-      out[c.key] = pid && pid !== "skip" && !dropped.has(`${row.date}|${c.key}`) ? pid : null;
+      out[c.key] = isPid(pid) && !dropped.has(`${row.date}|${c.key}`) ? pid : null;
     }
     return out;
   };
   const rawCells = (row: Row) => {
     const out: Record<string, string | null> = {};
-    for (const c of cols) { const raw = row.names[c.key]; const pid = raw ? choice[normName(raw)] : ""; out[c.key] = pid && pid !== "skip" ? pid : null; }
+    for (const c of cols) { const raw = row.names[c.key]; const pid = raw ? choice[normName(raw)] : ""; out[c.key] = isPid(pid) ? pid : null; }
     return out;
   };
 
@@ -217,7 +225,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
       setProgress({ done: i + 1, total: view.todo.length });
     }
     // ejaan yang dipilih manual disimpan, supaya unggahan berikutnya cocok sendiri
-    const items = pv.names.filter((n) => view.used.has(n.key) && n.status !== "MATCHED" && choice[n.key] && choice[n.key] !== "skip").map((n) => ({ personId: choice[n.key]!, raw: n.raw }));
+    const items = pv.names.filter((n) => view.used.has(n.key) && n.status !== "MATCHED" && isPid(choice[n.key])).map((n) => ({ personId: choice[n.key]!, raw: n.raw }));
     if (items.length) await fetch(`/api/v1/team-schedule/${FORMAT}/aliases`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) }).catch(() => null);
     setProgress(null); setResults(out); setSaved(true);
   }
@@ -233,17 +241,34 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
     };
   }, [results]);
 
+  const waiting = useMemo(() => {
+    if (!pv || !view) return [] as { key: string; raw: string; count: number; by: string; at: string }[];
+    return pv.names.filter((n) => view.used.has(n.key) && (choice[n.key] ?? "").startsWith(REQ)).map((n) => ({ key: n.key, raw: n.raw, count: n.count, by: reqInfo[n.key]?.by ?? "", at: reqInfo[n.key]?.at ?? "" }));
+  }, [pv, view, choice, reqInfo]);
+
+  /** Nama di file yang sedang diajukan sebagai orang baru: tampil di pratinjau dengan catatan, tetapi kursinya belum diisi. */
+  const waitingName = (r: Row, c: Col) => { const raw = r.names[c.key]; return raw && (choice[normName(raw)] ?? "").startsWith(REQ) ? raw : ""; };
+  const waitingNote = <span className="block text-[11.5px] font-semibold text-[var(--primary-ink)]">belum masuk database</span>;
+
   const options = (n: NameRow) => {
     const all = pv!.people;
     const sug = n.suggestions.map((id) => people.get(id)).filter((p): p is PersonOpt => !!p);
     const rest = all.filter((p) => !n.suggestions.includes(p.id));
+    const cur = choice[n.key] ?? "";
+    const asked = cur.startsWith(REQ) ? reqInfo[n.key] : undefined;
     return (
-      <select value={choice[n.key] ?? ""} onChange={(e) => setChoice((c) => ({ ...c, [n.key]: e.target.value }))} className={`${inputCls} ${!choice[n.key] ? "border-[#E0A100] bg-[#FFF8E6]" : ""}`} aria-label={`Orang untuk "${n.raw}"`}>
-        <option value="">— pilih orangnya —</option>
-        <option value="skip">Lewati (kursi dikosongkan)</option>
-        {sug.length > 0 && <optgroup label="Mirip">{sug.map((p) => <option key={p.id} value={p.id}>{p.name}{p.nickname ? ` (${p.nickname})` : ""}</option>)}</optgroup>}
-        <optgroup label="Semua orang">{rest.map((p) => <option key={p.id} value={p.id}>{p.name}{p.nickname ? ` (${p.nickname})` : ""}{p.isMember ? "" : ` · bukan tim ${pv!.teamShort}`}</option>)}</optgroup>
-      </select>
+      <div className="flex min-w-0 flex-col gap-1">
+        <select value={cur} onChange={(e) => { if (e.target.value === "new") setNewFor(n); else setChoice((c) => ({ ...c, [n.key]: e.target.value })); }}
+          className={`${inputCls} ${!cur ? "border-[#E0A100] bg-[#FFF8E6]" : cur.startsWith(REQ) ? "border-[#B9BCE0] bg-[#F1F2FD]" : ""}`} aria-label={`Orang untuk "${n.raw}"`}>
+          <option value="">— pilih orangnya —</option>
+          {cur.startsWith(REQ) && <option value={cur}>Orang baru, menunggu persetujuan</option>}
+          {!cur.startsWith(REQ) && <option value="new">＋ Daftarkan sebagai orang baru…</option>}
+          <option value="skip">Lewati (kursi dikosongkan)</option>
+          {sug.length > 0 && <optgroup label="Mirip">{sug.map((p) => <option key={p.id} value={p.id}>{p.name}{p.nickname ? ` (${p.nickname})` : ""}</option>)}</optgroup>}
+          <optgroup label="Semua orang">{rest.map((p) => <option key={p.id} value={p.id}>{p.name}{p.nickname ? ` (${p.nickname})` : ""}{p.isMember ? "" : ` · bukan tim ${pv!.teamShort}`}</option>)}</optgroup>
+        </select>
+        {asked && <p className="m-0 text-[12.5px] font-semibold leading-snug text-[var(--primary-ink)]">Diajukan oleh {asked.by}, {longDay(asked.at)}. Menunggu Admin Jemaat atau Superadmin. Kursinya terisi otomatis setelah disetujui.</p>}
+      </div>
     );
   };
 
@@ -325,7 +350,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
               <section className={card}>
                 <h2 className="text-lg font-extrabold">2. Cocokkan nama</h2>
                 <p className="mt-1 text-sm font-medium text-[var(--ink-2)]">
-                  {view.unresolved > 0 ? `${view.unresolved} nama belum dipilih. Pilih orangnya atau lewati.` : "Semua nama sudah cocok."} Pilihan Anda diingat untuk unggahan berikutnya.
+                  {view.unresolved > 0 ? `${view.unresolved} nama belum dipilih. Pilih orangnya, daftarkan sebagai orang baru, atau lewati.` : "Semua nama sudah cocok."} Pilihan Anda diingat untuk unggahan berikutnya.
                   {pv.newMinistries.length > 0 && <> Posisi baru yang akan dibuat: <b>{pv.newMinistries.join(", ")}</b>.</>}
                 </p>
                 <ul className="mt-3 flex flex-col gap-2">
@@ -403,7 +428,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
                             const oldName = old?.personId && old.personId !== cells[c.key] ? old.personName : null;
                             return (
                               <Detail key={c.key} label={c.label}>
-                                {now || <span className="text-[#A0A4BC]">—</span>}
+                                {now || (waitingName(r, c) ? <><span className="font-bold">{waitingName(r, c)}</span>{waitingNote}</> : <span className="text-[#A0A4BC]">—</span>)}
                                 {oldName && ex && !ex.past && <span className="block text-[11.5px] font-semibold text-[#8A6119]">dulu: {oldName}</span>}
                               </Detail>
                             );
@@ -463,7 +488,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
                               const oldName = old?.personId && old.personId !== cells[c.key] ? old.personName : null;
                               return (
                                 <td key={c.key} className={`px-2.5 py-2 align-top ${pv.groups?.some((g) => g.keys[0] === c.key) ? "border-l border-[var(--line)]" : ""}`}>
-                                  <div className="font-semibold">{now || <span className="text-[#A0A4BC]">—</span>}</div>
+                                  <div className="font-semibold">{now || (waitingName(r, c) ? <><span className="font-bold">{waitingName(r, c)}</span>{waitingNote}</> : <span className="text-[#A0A4BC]">—</span>)}</div>
                                   {oldName && ex && !ex.past && <div className="text-[11.5px] font-semibold text-[#8A6119]">dulu: {oldName}</div>}
                                 </td>
                               );
@@ -500,10 +525,37 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
         </>
       )}
 
+      {newFor && pv && (() => {
+        const slots: RequestSlot[] = [];
+        const ministryIds = new Set<string>();
+        for (const r of pv.rows) for (const c of cols) {
+          const raw = r.names[c.key];
+          if (!raw || normName(raw) !== newFor.key) continue;
+          slots.push({ date: r.date, label: `${c.ministry}${(c.slotNo ?? 1) > 1 ? ` ${c.slotNo}` : ""}${c.service ? ` · Ibadah Minggu ${c.service === 1 ? "I" : "II"}` : ""}`.slice(0, 60), ministryId: c.ministryId, slotNo: c.slotNo ?? 1, service: c.service ?? null });
+          if (c.ministryId) ministryIds.add(c.ministryId);
+        }
+        return (
+          <NewPersonRequestDialog rawName={newFor.raw} source={`Jadwal ${fmt.label} ${pv.year}`} slots={slots} ministryIds={[...ministryIds]} onClose={() => setNewFor(null)}
+            onDone={(r, existing) => {
+              setChoice((c) => ({ ...c, [newFor.key]: `${REQ}${r.id}` }));
+              setReqInfo((m) => ({ ...m, [newFor.key]: { by: r.requestedBy, at: r.requestedAt } }));
+              setNewFor(null);
+              showToast(existing ? "Nama ini sudah pernah diajukan dan masih menunggu persetujuan." : "Diajukan. Admin Jemaat dan Superadmin diberi tahu.");
+            }} />
+        );
+      })()}
+
       {summary && (
         <section className={card}>
           <h2 className="text-lg font-extrabold">Hasil penyimpanan</h2>
           <p className="mt-1 text-sm font-semibold text-[var(--ink-2)]">{summary.dibuat} acara dibuat (draf), {summary.diubah} acara diperbarui.</p>
+          {waiting.length > 0 && (
+            <div className="mt-3 rounded-xl border border-[#B9BCE0] bg-[#F1F2FD] p-3.5">
+              <h3 className="text-sm font-extrabold text-[var(--primary-ink)]">Menunggu persetujuan ({waiting.length})</h3>
+              <ul className="mt-1.5 list-disc pl-5 text-[13px] font-semibold text-[var(--primary-ink)]">{waiting.map((x) => <li key={x.key}>{x.raw} · {x.count}× kursi{x.by ? ` · diajukan ${x.by}, ${longDay(x.at)}` : ""}</li>)}</ul>
+              <p className="mt-1.5 text-[13px] font-medium text-[var(--primary-ink)]">Kursi nama-nama ini tersimpan kosong dulu. Setelah Admin Jemaat atau Superadmin menyetujui, kursinya terisi otomatis dan Anda mendapat notifikasi. Bila ditolak, kursinya tetap kosong dan Anda diberi tahu.</p>
+            </div>
+          )}
           {summary.rejected.length > 0 && (
             <div className="mt-3 rounded-xl border border-[#F0C4C4] bg-[#FDECEC] p-3.5">
               <h3 className="text-sm font-extrabold text-[#A12B2B]">Kursi yang ditolak ({summary.rejected.length}). Atur manual di acaranya.</h3>

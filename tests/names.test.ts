@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ageFrom, nameKey } from "../src/lib/names";
+import { ageFrom, nameKey, splitName, stripFormalTitles } from "../src/lib/names";
 import { initials, toneFor } from "../src/lib/ui";
 
 test("kunci nama: tanpa gelar dan tanda baca, huruf kecil", () => {
@@ -26,4 +26,15 @@ test("inisial dan warna acara", () => {
   assert.equal(initials("Anna"), "A");
   assert.equal(toneFor("Ibadah Minggu I").short, "Minggu I");
   assert.notEqual(toneFor("Ibadah Mandarin").dot, toneFor("Fellowship Pemuda").dot);
+});
+
+test("memisahkan gelar dari nama asli", () => {
+  assert.deepEqual(splitName("Ev. Andreias"), { title: "Ev.", name: "Andreias", nickname: "" });
+  assert.deepEqual(splitName("Pdt. Dr. Budi Santoso"), { title: "Pdt. Dr.", name: "Budi Santoso", nickname: "" });
+  assert.deepEqual(splitName("pnt cynthia"), { title: "pnt.", name: "cynthia", nickname: "" });
+  assert.deepEqual(splitName("Ko Yosi"), { title: "", name: "Yosi", nickname: "Ko Yosi" });
+  assert.deepEqual(splitName("Elvina"), { title: "", name: "Elvina", nickname: "" });
+  assert.deepEqual(splitName("Ev."), { title: "", name: "Ev.", nickname: "" }); // hanya gelar: dibiarkan sebagai nama
+  assert.equal(stripFormalTitles("Ev. Andreias"), "andreias");
+  assert.equal(stripFormalTitles("Ko Yosi"), "ko yosi"); // sapaan akrab bukan gelar formal
 });

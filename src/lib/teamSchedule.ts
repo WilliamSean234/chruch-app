@@ -17,6 +17,7 @@ import { EBM_GROUP, syncEbmGroup } from "./ebmGroup";
 import { sundayPair, teamKind } from "./seatRules";
 import { nameKey } from "./names";
 import { isEditable } from "./eventStatusFlow";
+import { pendingByRawKey } from "./personRequests";
 import { FORMATS, MAX_SLOTS, MONTHS_ID, headerRow, matchName, normName, parseTeamSheet, withSlots, type Candidate, type RowAttrs, type TeamFormat } from "./teamFormats";
 import { PENATALAYAN_FORMAT, PEN_BASES, PEN_DEFAULT_COUNTS, PEN_ATTR, PEN_PADUS_MAX, PEN_THEME_MAX, isPenText, parsePenSheet, penLayout, penSheet, sanitizePenCounts, withPenSlots } from "./penatalayan";
 import type { XSheet } from "./importer/xlsx";
@@ -230,11 +231,11 @@ export async function previewSchedule(u: AuthUser, formatKey: string, year: numb
       names.set(k, cur);
     }
   }
-  const nameRows = [...names.entries()]
-    .map(([key, v]) => {
-      const m = matchName(v.raw, people);
-      return { key, raw: v.raw, count: v.count, columns: [...v.columns], status: m.status, personId: m.personId, guess: m.guess, suggestions: m.suggestions };
-    })
+  const matched = [...names.entries()].map(([key, v]) => ({ key, v, m: matchName(v.raw, people) }));
+  // nama yang belum cocok tetapi sudah diajukan sebagai orang baru (menunggu persetujuan Admin Jemaat atau Superadmin)
+  const pending = await pendingByRawKey(u.tenantId, matched.filter((x) => x.m.status !== "MATCHED").map((x) => x.key));
+  const nameRows = matched
+    .map(({ key, v, m }) => ({ key, raw: v.raw, count: v.count, columns: [...v.columns], status: m.status, personId: m.personId, guess: m.guess, suggestions: m.suggestions, pending: pending.get(key) ?? null }))
     .sort((a, b) => (a.status === "MATCHED" ? 1 : 0) - (b.status === "MATCHED" ? 1 : 0) || a.raw.localeCompare(b.raw, "id"));
 
   // acara yang sudah ada

@@ -20,6 +20,17 @@ export type CgOpt = Opt & { leaders?: { id: string; name: string; title?: string
 export type Lookups = { positions: Opt[]; cgs: CgOpt[]; communities: Opt[]; teams: Team[] };
 export type Dup = { id: string; name: string; birthDate: string | null; position: string };
 
+/** Daftar pilihan untuk formulir orang (posisi, CG, komunitas, tim beserta posisinya). null bila ada yang gagal dimuat. */
+export async function fetchLookups(): Promise<Lookups | null> {
+  const [p, c, m, t] = await Promise.all([
+    callApi("GET", "/api/v1/lookups/positions"), callApi("GET", "/api/v1/lookups/cg-groups"),
+    callApi("GET", "/api/v1/lookups/communities"), callApi("GET", "/api/v1/teams"),
+  ]);
+  if (!(p.ok && c.ok && m.ok && t.ok)) return null;
+  const byName = (a: Opt, b: Opt) => a.name.localeCompare(b.name);
+  return { positions: (p.data.items as Opt[]).sort(byName), cgs: (c.data.items as CgOpt[]).sort(byName), communities: (m.data.items as Opt[]).sort(byName), teams: t.data.items as Team[] };
+}
+
 /** Isian data satu orang. Dipakai formulir satu orang dan panel ubah banyak orang. */
 export type PersonDraft = {
   name: string; title: string; nickname: string; aliasText: string; gender: "L" | "P" | ""; birth: string; positionId: string; cgId: string;
