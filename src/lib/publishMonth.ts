@@ -1,0 +1,54 @@
+import { z } from "zod";
+import { prisma } from "./prisma";
+import { ApiError } from "./errors";
+import { zonedToUtc } from "./time";
+import { isLockedByAge } from "./eventStatusFlow";
+import { publishEvent } from "./eventStatus";
+import { audit } from "./audit";
+import type { AuthUser } from "./rbac";
+
+export const monthQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
+export const publishManyBody = z.object({ ids: z.array(z.string().uuid()).min(1, "Pilih minimal satu acara").max(200) });
+
+export type DraftOfMonth = { id: string; number: string; title: string; startsAt: string; seatsTotal: number; seatsFilled: number };
+
+/** Acara ibadah berstatus draf pada satu bulan (WIB), untuk dialog "Terbitkan jadwal bulan ini". Yang sudah terkunci (lewat 2 bulan) tidak ikut. */
+export async function draftsOfMonth(u: AuthUser, month: string): Promise<DraftOfMonth[]> {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  const rows = await prisma.event.findMany({
+    where: { tenantId: u.tenantId, deletedAt: null, kind: "IBADAH", status: "DRAFT", startsAt: { gte: zonedToUtc(`${month}-01`, "00:00"), lt: zonedToUtc(`${next}-01`, "00:00") } },
+    select: { id: true, number: true, title: true, startsAt: true, assignments: { select: { personId: true } } },
+    orderBy: { startsAt: "asc" },
+    take: 300,
+  });
+  return rows.filter((e) => !isLockedByAge(e.startsAt)).map((e) => ({
+    id: e.id, number: e.number, title: e.title, startsAt: e.startsAt.toISOString(),
+    seatsTotal: e.assignments.length, seatsFilled: e.assignments.filter((a) => a.personId).length,
+  }));
+}
+
+export type PublishManyResult = { published: number; failed: { id: string; title: string; message: string }[] };
+
+/**
+ * Terbitkan banyak acara sekaligus (acara draf yang dipilih). Satu per satu: yang gagal (mis. sudah terbit, terkunci) dilaporkan
+ * dan tidak menggagalkan yang lain. Hanya mengubah status; pemberitahuan ke pelayan tetap lewat "Beri tahu pelayan".
+ */
+export async function publishMany(u: AuthUser, ids: string[]): Promise<PublishManyResult> {
+  const uniq = [...new Set(ids)];
+  const titles = new Map((await prisma.event.findMany({ where: { tenantId: u.tenantId, id: { in: uniq } }, select: { id: true, title: true, startsAt: true } })).map((e) => [e.id, e.title] as const));
+  const out: PublishManyResult = { published: 0, failed: [] };
+  const done: string[] = [];
+  for (const id of uniq) {
+    try {
+      await publishEvent(u, id);
+      out.published++;
+      done.push(id);
+    } catch (e) {
+      if (e instanceof ApiError) out.failed.push({ id, title: titles.get(id) ?? "Acara", message: e.message });
+      else throw e;
+    }
+  }
+  if (done.length) await audit({ tenantId: u.tenantId, userId: u.userId, action: "event.publish-bulk", entity: "Event", entityId: done[0]!, payload: { count: done.length, ids: done.slice(0, 50), failed: out.failed.length } });
+  return out;
+}

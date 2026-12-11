@@ -34,7 +34,7 @@ const LABELS: Record<string, string> = {
   "communities.create": "Menambah komunitas", "communities.update": "Mengubah komunitas", "communities.delete": "Menghapus komunitas",
   "cg-groups.create": "Menambah kelompok CG", "cg-groups.update": "Mengubah kelompok CG", "cg-groups.delete": "Menghapus kelompok CG",
   "rooms.create": "Menambah ruangan", "rooms.update": "Mengubah ruangan", "rooms.delete": "Menghapus ruangan",
-  "event.cancel": "Membatalkan acara", "event.reopen": "Mengaktifkan kembali acara", "event.band-mode": "Mengubah Band / No Band", "event.create": "Membuat acara", "event.publish": "Menerbitkan acara", "event.unpublish": "Menarik acara dari terbit", "event.update": "Mengubah acara",
+  "event.cancel": "Membatalkan acara", "event.reopen": "Mengaktifkan kembali acara", "event.band-mode": "Mengubah Band / No Band", "event.create": "Membuat acara", "event.publish": "Menerbitkan acara", "event.publish-bulk": "Menerbitkan jadwal satu bulan sekaligus", "event.unpublish": "Menarik acara dari terbit", "event.update": "Mengubah acara",
   "event.seat.add": "Menambah posisi acara", "event.seat.remove": "Menghapus posisi acara", "event.team.add": "Menambah tim ke acara", "event.team.remove": "Menghapus tim dari acara",
   "group.create": "Membuat kelompok", "group.update": "Mengubah kelompok", "group.delete": "Menghapus kelompok",
   "group.member.add": "Menambah anggota kelompok", "group.member.remove": "Mengeluarkan anggota kelompok", "group.member.leave": "Keluar dari kelompok", "group.member.positions": "Mengubah jabatan anggota",

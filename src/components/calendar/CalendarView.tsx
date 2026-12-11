@@ -8,6 +8,7 @@ import PersonFilter, { type PersonLite } from "@/components/PersonFilter";
 import { FSelect, FToggle, FToggles } from "@/components/ui/Filters";
 import ServiceSummary from "./ServiceSummary";
 import AssignDropDialog, { type DropPerms, type DropPerson } from "./AssignDropDialog";
+import PublishMonthDialog, { PublishMonthCard, type DraftItem } from "./PublishMonth";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type CalEvent = {
@@ -48,10 +49,11 @@ function canOpenEvent(canEdit: boolean, drop: DropPerms | null, teams: { teamTyp
   return teams.some((t) => scope.includes(t.teamTypeId));
 }
 
-export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId, drop = null, canSeeMeetings = false, canSeeCancelled = false }: {
+export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId, drop = null, canSeeMeetings = false, canSeeCancelled = false, canPublish = false }: {
   /** Boleh melihat rapat? (Penjadwal, Superadmin, anggota kelompok). Kalau tidak: tidak ada rapat dan tidak ada tombolnya. */
   canSeeMeetings?: boolean;
   canSeeCancelled?: boolean; // filter "Acara batal" (hanya admin)
+  canPublish?: boolean; // kartu dan dialog "Terbitkan jadwal bulan ini" (izin event.publish)
   canFilter: boolean; canEdit: boolean; hasPerson: boolean; myPersonId: string | null;
   /** Hak untuk menjadwalkan lewat drag & drop (null = tidak boleh). */
   drop?: DropPerms | null;
@@ -97,6 +99,8 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   const [dropOver, setDropOver] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ person: DropPerson; eventId: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [drafts, setDrafts] = useState<DraftItem[]>([]); // acara draf pada bulan yang tampil (hanya untuk yang boleh menerbitkan)
+  const [publishOpen, setPublishOpen] = useState(false);
   const [detailKey, setDetailKey] = useState(0);
   const [flash, setFlash] = useState("");
   useEffect(() => {
@@ -203,7 +207,14 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   // Tanggal terpilih di tampilan HP: bawaannya hari ini (bila di bulan ini), jika tidak tanggal 1.
   const monthKey = `${year}-${String(month0 + 1).padStart(2, "0")}`;
   const selDay = selDayRaw && selDayRaw.startsWith(monthKey) ? selDayRaw : today.startsWith(monthKey) ? today : `${monthKey}-01`;
-  const agenda = useMemo<AgendaRow[]>(() => {
+
+  useEffect(() => {
+    if (!canPublish) return;
+    let live = true;
+    fetch(`/api/v1/events/drafts?month=${monthKey}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => { if (live) setDrafts(d.items ?? []); });
+    return () => { live = false; };
+  }, [canPublish, monthKey, refreshKey]);
+  const monthLabel = `${MONTHS[month0]} ${year}`;  const agenda = useMemo<AgendaRow[]>(() => {
     const d = byDay.get(selDay);
     if (!d) return [];
     const rows: AgendaRow[] = [];
@@ -323,6 +334,12 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
             void load();
           }}
         />
+      )}
+
+      {canPublish && <PublishMonthCard drafts={drafts} monthLabel={monthLabel} onOpen={() => setPublishOpen(true)} className="md:hidden" />}
+      {publishOpen && drafts.length > 0 && (
+        <PublishMonthDialog drafts={drafts} month0={month0} year={year} onClose={() => setPublishOpen(false)}
+          onDone={() => { setDetailKey((k) => k + 1); setRefreshKey((k) => k + 1); void load(); }} />
       )}
 
       <div className="flex flex-wrap items-start gap-5">
@@ -477,6 +494,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
 
         <aside ref={asideRef} className={`${sheet ? "" : "max-md:hidden"} lg:sticky lg:top-[calc(var(--header-h)+16px)] lg:max-h-[calc(100vh-var(--header-h)-32px)] lg:self-start lg:overflow-y-auto flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-[18px] rounded-[20px] border border-[var(--line)] bg-white p-[22px] max-md:order-3 max-md:w-full max-md:min-w-0 max-md:max-w-none max-md:scroll-mt-28`} aria-live="polite">
           <button type="button" onClick={() => setSheet(false)} className="-mb-2 flex h-9 items-center gap-1.5 self-end rounded-lg px-2.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)] md:hidden">Tutup ✕</button>
+          {canPublish && <PublishMonthCard drafts={drafts} monthLabel={monthLabel} onOpen={() => setPublishOpen(true)} className="max-md:hidden" />}
           {selBirthdayInfo ? (
             <BirthdayPanel b={selBirthdayInfo} />
           ) : selMeeting ? (
