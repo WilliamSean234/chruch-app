@@ -178,7 +178,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       role: s.ministry.name, rehearsalRequired: s.rehearsalRequired,
       attendanceMode: s.event.attendanceMode,
       canAttend: canRecordAttendance(u, s.event),
-      rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })) : [],
+      rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ id: r.id, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })) : [],
     })),
   };
 }

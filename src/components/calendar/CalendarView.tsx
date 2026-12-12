@@ -574,7 +574,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                   ))}
                 </div>
               )}
-              {myPersonId && detail.status === "PUBLISHED" && sections.some((s) => s.seats.some((x) => x.person?.id === myPersonId)) && <AlertSection key={detail.id} eventId={detail.id} />}
+              {myPersonId && detail.status === "PUBLISHED" && sections.some((s) => s.seats.some((x) => x.person?.id === myPersonId)) && <AlertSection key={detail.id} kind="SERVICE" targetId={detail.id} />}
               {selEvent && <p className="text-xs font-semibold text-[var(--ink-2)]">{selEvent.seatsFilled} dari {selEvent.seatsTotal} kursi terisi</p>}
               {selEvent?.canAttend && !detail.attendance && <Link href={`/hadir/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl bg-[var(--primary)] text-sm font-bold text-white hover:brightness-110">Isi kehadiran</Link>}
               {canOpenEvent(canEdit, drop, detail.teams) && <Link href={`/jadwal/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl border border-[#D0D3E8] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Buka &amp; edit jadwal</Link>}

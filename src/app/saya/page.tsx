@@ -28,7 +28,7 @@ export default async function SayaPage() {
     });
     for (const h of it.rehearsals) {
       rows.push({
-        key: `r-${it.eventId}-${h.seq}`, kind: "REHEARSAL", eventId: it.eventId, title: `Latihan ${it.title}`, startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
+        key: `r-${it.eventId}-${h.seq}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, title: `Latihan ${it.title}`, startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
         role: it.role, status: it.status, rehearsalRequired: true, canAttend: false, attendanceMode: it.attendanceMode, note: h.note ?? undefined,
         events: [{ id: it.eventId, title: it.title, startsAt: it.startsAt, endsAt: it.endsAt, status: it.status }],
       });

@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
-import { FilterBar, FSearch, FSelect, listCard } from "@/components/ui/Filters";
+import { AlertDialog } from "./AlertSection";
+import type { AlertKind } from "@/lib/alertOptions";
+import { sundayPair } from "@/lib/seatRules";
+import { FilterBar, FSearch, FSelect, FToggle, FToggles, listCard } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import { useClientPaging } from "@/components/ui/usePagedList";
 import { hm, MONTHS, REHEARSAL_TONE, toneFor, TZ, ymd } from "@/lib/ui";
@@ -18,6 +21,8 @@ export type ScheduleRow = {
   events?: RehearsalEvent[];
   /** Hanya baris ibadah: kursi milik sendiri dan status permintaan penggantinya. */
   assignmentId?: string; canSwap?: boolean; swap?: SwapState;
+  /** Hanya baris latihan: id sesinya (untuk alert). */
+  sessionId?: string;
 };
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, ...o }).format(new Date(iso));
@@ -42,6 +47,38 @@ function DateChip({ iso, bg, fg, big }: { iso: string; bg: string; fg: string; b
 const MEETING_TONE = { bg: "#f8e6dd", fg: "#7a3a1e", dot: "#c0562d", short: "Rapat" };
 const chip = "whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-extrabold";
 
+/** Satu baris tampilan: jadwal biasa, atau kelompok Ibadah Minggu 1 dan 2 di hari yang sama (isinya hanya yang saya pegang). */
+type Item = { type: "row"; row: ScheduleRow } | { type: "group"; key: string; title: string; rows: ScheduleRow[] };
+const longDay = (iso: string) => fmt(iso, { day: "numeric", month: "long", year: "numeric" });
+
+function groupSundays(rows: ScheduleRow[]): Item[] {
+  const out: Item[] = [];
+  const at = new Map<string, Extract<Item, { type: "group" }>>();
+  for (const r of rows) {
+    const p = r.kind === "SERVICE" ? sundayPair(r.title) : null;
+    if (!p) { out.push({ type: "row", row: r }); continue; }
+    const key = `${p.base}|${ymd(r.startsAt)}`;
+    const g = at.get(key);
+    if (g) { g.rows.push(r); continue; }
+    const n: Extract<Item, { type: "group" }> = { type: "group", key, title: `${r.title.replace(/\s*[-–]?\s*(ii|i|1|2)$/i, "").trim()}, ${longDay(r.startsAt)}`, rows: [r] };
+    at.set(key, n);
+    out.push(n);
+  }
+  return out;
+}
+const itemStart = (i: Item) => (i.type === "row" ? i.row.startsAt : i.rows[0]!.startsAt);
+
+const Bell = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z" /><path d="M10 19a2 2 0 0 0 4 0" /></svg>
+);
+const Chevron = ({ open }: { open: boolean }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`}><path d="m6 9 6 6 6-6" /></svg>
+);
+
+/** Jenis dan id sasaran alert untuk satu baris jadwal. */
+const alertTarget = (r: ScheduleRow): { kind: AlertKind; id: string } | null =>
+  r.kind === "REHEARSAL" ? (r.sessionId ? { kind: "REHEARSAL", id: r.sessionId } : null) : { kind: r.kind, id: r.eventId };
+
 export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { rows: ScheduleRow[]; note?: string; nowIso: string; myPersonId?: string | null }) {
   const [now] = useState(() => Date.parse(nowIso));
   const [q, setQ] = useState("");
@@ -50,8 +87,12 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const [month, setMonth] = useState(""); // "01".."12"
   const [year, setYear] = useState(""); // "YYYY"
   const [role, setRole] = useState("");
+  const [showPast, setShowPast] = useState(false); // tampilkan juga jadwal yang sudah lewat
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set()); // kelompok Ibadah Minggu yang sedang dibuka; bawaannya tertutup
+  const [alertFor, setAlertFor] = useState<{ kind: AlertKind; id: string; title: string; when: string } | null>(null);
+  const toggleGroup = (k: string) => setOpenGroups((o) => { const n = new Set(o); if (!n.delete(k)) n.add(k); return n; });
   const [open, setOpen] = useState<DialogTarget | null>(null); // jadwal yang rinciannya sedang dibuka
-  const show = (r: ScheduleRow) => setOpen({ eventId: r.eventId, title: r.title, kind: r.kind === "REHEARSAL" ? "REHEARSAL" : "SERVICE", startsAt: r.startsAt, endsAt: r.endsAt, room: r.room, status: r.status, canAttend: r.canAttend, assignmentId: r.assignmentId, role: r.role, canSwap: r.canSwap, swap: r.swap, events: r.events ?? [{ id: r.eventId, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, status: r.status }] });
+  const show = (r: ScheduleRow) => setOpen({ eventId: r.eventId, title: r.title, kind: r.kind === "REHEARSAL" ? "REHEARSAL" : "SERVICE", alert: alertTarget(r) ?? undefined, startsAt: r.startsAt, endsAt: r.endsAt, room: r.room, status: r.status, canAttend: r.canAttend, assignmentId: r.assignmentId, role: r.role, canSwap: r.canSwap, swap: r.swap, events: r.events ?? [{ id: r.eventId, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, status: r.status }] });
 
   const months = useMemo(() => MONTHS.map((n, i) => ({ value: String(i + 1).padStart(2, "0"), label: n })), []);
   // Hanya tahun yang punya jadwal untuk orang ini.
@@ -66,7 +107,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const out = rows.filter((r) => {
-      if (!month && !year) { if (Date.parse(r.endsAt) < now) return false; }
+      if (!month && !year) { if (!showPast && Date.parse(r.endsAt) < now) return false; }
       else {
         const d = ymd(r.startsAt);
         if (year && d.slice(0, 4) !== year) return false;
@@ -78,18 +119,102 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
       return true;
     });
     return out;
-  }, [rows, q, kind, month, year, role, now]);
+  }, [rows, q, kind, month, year, role, now, showPast]);
 
-  const pg = useClientPaging(list);
+  // Ibadah Minggu 1 dan 2 di hari yang sama dilipat jadi satu baris; paging dihitung per baris tampilan
+  const items = useMemo(() => groupSundays(list), [list]);
+  const pg = useClientPaging(items);
   const moreCount = [kind, role].filter(Boolean).length;
-  const filtered = !!(q || month || year || moreCount);
-  const reset = () => { setQ(""); setKind(""); setMonth(""); setYear(""); setRole(""); };
+  const filtered = !!(q || month || year || moreCount || showPast);
+  const reset = () => { setQ(""); setKind(""); setMonth(""); setYear(""); setRole(""); setShowPast(false); };
   const period = [month ? MONTHS[Number(month) - 1] : "", year].filter(Boolean).join(" ");
-  const heading = period ? period.toUpperCase() : "MENDATANG";
+  const heading = period ? period.toUpperCase() : showPast ? "SEMUA JADWAL" : "MENDATANG";
 
   if (note) {
     return <p className="rounded-2xl border border-[var(--line)] bg-white p-5 text-sm font-semibold text-[var(--ink-2)]">{note} Hubungi Penjadwal agar akunmu dihubungkan, lalu jadwal pelayananmu akan tampil di sini.</p>;
   }
+
+  const rowCls = "-m-1 flex min-w-0 flex-1 items-center gap-3.5 rounded-xl p-1 text-left hover:bg-[var(--bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]";
+  const bellFor = (r: ScheduleRow, title: string, when: string) => {
+    const t = alertTarget(r);
+    if (!t || r.status !== "PUBLISHED" || Date.parse(r.startsAt) <= now) return null;
+    return (
+      <button type="button" onClick={() => setAlertFor({ kind: t.kind, id: t.id, title, when })} title="Atur alert" aria-label={`Atur alert: ${title}`}
+        className="grid size-9 flex-none place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--bg)] hover:text-[var(--primary-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
+        <Bell />
+      </button>
+    );
+  };
+
+  const renderRow = (r: ScheduleRow, nested: boolean) => {
+    const tone = r.kind === "REHEARSAL" ? REHEARSAL_TONE : r.kind === "MEETING" ? MEETING_TONE : toneFor(r.title);
+    const past = Date.parse(r.endsAt) < now;
+    const body = (<>
+      <DateChip iso={r.startsAt} bg={tone.bg} fg={tone.fg} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[15px] font-extrabold leading-snug">{r.title}</span>
+        <span className="text-[13px] font-medium text-[var(--ink-2)]">{r.kind === "SERVICE" ? `${r.role} · ` : ""}{hm(r.startsAt)}–{hm(r.endsAt)} · {r.room}</span>
+        {r.note && <span className="text-xs font-medium text-[var(--ink-2)]">{r.note}</span>}
+      </span>
+    </>);
+    return (
+      <li key={r.key} className={`flex items-center gap-3.5 border-b border-[var(--line-2)] p-3.5 last:border-b-0 ${nested ? "pl-5" : ""} ${past ? "opacity-60" : ""}`}>
+        {r.kind === "MEETING"
+          ? <Link href={`/rapat/${r.eventId}`} title="Buka rapat" className={rowCls}>{body}</Link>
+          : <button type="button" onClick={() => show(r)} aria-haspopup="dialog" title="Lihat petugas dan rincian" className={rowCls}>{body}</button>}
+        <div className="flex flex-none items-center gap-1.5">
+          <div className="flex flex-col items-end gap-1.5">
+            {past && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Selesai</span>}
+            {r.kind === "REHEARSAL" && <span className={`${chip} bg-[#F7EBD2] text-[#6F4304]`}>Wajib</span>}
+            {r.kind === "MEETING" && <span className={`${chip} bg-[#f8e6dd] text-[#7a3a1e]`}>Rapat</span>}
+            {r.kind === "COMMUNITY" && <span className={`${chip} bg-[#E3F1EC] text-[#1F5F4A]`}>Komunitas</span>}
+            {r.kind === "SERVICE" && !r.rehearsalRequired && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Tanpa latihan</span>}
+            {r.status === "DRAFT" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
+            {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
+            {r.canAttend && <Link href={`/hadir/${r.eventId}`} className={`${chip} bg-[var(--primary-soft)] text-[var(--primary-ink)] hover:brightness-95`}>Isi kehadiran</Link>}
+          </div>
+          {bellFor(r, r.title, `${dayText(r.startsAt)}, ${hm(r.startsAt)}`)}
+        </div>
+      </li>
+    );
+  };
+
+  const renderGroup = (g: Extract<Item, { type: "group" }>) => {
+    const first = g.rows[0]!;
+    const isOpen = openGroups.has(g.key);
+    const tone = toneFor(first.title);
+    const roles = [...new Set(g.rows.map((r) => r.role))].join(", ");
+    const rooms = [...new Set(g.rows.map((r) => r.room))].join(", ");
+    const endsAt = g.rows.reduce((m, r) => (r.endsAt > m ? r.endsAt : m), first.endsAt);
+    const nums = g.rows.map((r) => (sundayPair(r.title)!.n === 1 ? "I" : "II")).join(" & ");
+    const past = Date.parse(endsAt) < now;
+    const draft = g.rows.some((r) => r.status === "DRAFT");
+    const swap = g.rows.some((r) => r.swap?.status === "PENDING");
+    return (
+      <li key={g.key} className={`border-b border-[var(--line-2)] last:border-b-0 ${past ? "opacity-60" : ""}`}>
+        <div className="flex items-center gap-3.5 p-3.5">
+          <button type="button" onClick={() => toggleGroup(g.key)} aria-expanded={isOpen} aria-controls={`grp-${g.key}`} title={isOpen ? "Sembunyikan ibadahnya" : "Tampilkan ibadahnya"} className={rowCls}>
+            <DateChip iso={first.startsAt} bg={tone.bg} fg={tone.fg} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[15px] font-extrabold leading-snug">{g.title}</span>
+              <span className="text-[13px] font-medium text-[var(--ink-2)]">{roles} · {hm(first.startsAt)}–{hm(endsAt)} · {rooms}</span>
+              <span className="text-xs font-semibold text-[var(--ink-2)]">Ibadah {nums}</span>
+            </span>
+            <span className="grid size-8 flex-none place-items-center rounded-full text-[var(--ink-2)]"><Chevron open={isOpen} /></span>
+          </button>
+          <div className="flex flex-none items-center gap-1.5">
+            <div className="flex flex-col items-end gap-1.5">
+              {past && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Selesai</span>}
+              {draft && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
+              {swap && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
+            </div>
+            {bellFor(first, g.title, `${dayText(first.startsAt)}, ${hm(first.startsAt)}`)}
+          </div>
+        </div>
+        {isOpen && <ul id={`grp-${g.key}`} className="m-0 list-none border-t border-[var(--line-2)] bg-[#FAFAFD] p-0 pl-5">{g.rows.map((r) => renderRow(r, true))}</ul>}
+      </li>
+    );
+  };
 
   return (
     <>
@@ -123,8 +248,9 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
           <FSelect label="Peran" value={role} onChange={setRole} options={roles} />
         </>}>
         <FSearch value={q} onChange={setQ} placeholder="Acara, peran, atau ruangan" />
-        <FSelect label="Bulan" value={month} onChange={setMonth} allLabel={year ? "Semua bulan" : "Mendatang"} options={months} width="w-36" />
+        <FSelect label="Bulan" value={month} onChange={setMonth} allLabel={year || showPast ? "Semua bulan" : "Mendatang"} options={months} width="w-36" />
         <FSelect label="Tahun" value={year} onChange={setYear} allLabel="Semua tahun" options={years} width="w-28" />
+        <FToggles label="Tampilkan"><FToggle on={showPast} onClick={() => setShowPast((v) => !v)} title="Tampilkan juga jadwal yang sudah lewat">Jadwal lampau</FToggle></FToggles>
       </FilterBar>
 
       <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">{heading}</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
@@ -136,38 +262,14 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
           </p>
         ) : (
           <ul className="m-0 list-none p-0">
-            {pg.slice.map((r, i) => {
-              const tone = r.kind === "REHEARSAL" ? REHEARSAL_TONE : r.kind === "MEETING" ? MEETING_TONE : toneFor(r.title);
-              const rowCls = "-m-1 flex min-w-0 flex-1 items-center gap-3.5 rounded-xl p-1 text-left hover:bg-[var(--bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]";
-              const group = ymd(r.startsAt).slice(0, 7);
-              const newGroup = i === 0 || ymd(pg.slice[i - 1].startsAt).slice(0, 7) !== group;
+            {pg.slice.map((it, i) => {
+              const start = itemStart(it);
+              const month = ymd(start).slice(0, 7);
+              const newMonth = i === 0 || ymd(itemStart(pg.slice[i - 1]!)).slice(0, 7) !== month;
               return (
-                <Fragment key={r.key}>
-                  {newGroup && <li className="border-b border-[var(--line-2)] bg-[#FAF8F1] px-3.5 py-2 text-[11.5px] font-extrabold tracking-[0.07em] text-[#8A6119]">{monthHeading(`${group}-01`, MONTHS)}</li>}
-                  <li className="flex items-center gap-3.5 border-b border-[var(--line-2)] p-3.5 last:border-b-0">
-                    {(() => {
-                      const body = (<>
-                      <DateChip iso={r.startsAt} bg={tone.bg} fg={tone.fg} />
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-[15px] font-extrabold leading-snug">{r.title}</span>
-                        <span className="text-[13px] font-medium text-[var(--ink-2)]">{r.kind === "SERVICE" ? `${r.role} · ` : ""}{hm(r.startsAt)}–{hm(r.endsAt)} · {r.room}</span>
-                        {r.note && <span className="text-xs font-medium text-[var(--ink-2)]">{r.note}</span>}
-                      </span>
-                      </>);
-                      return r.kind === "MEETING"
-                        ? <Link href={`/rapat/${r.eventId}`} title="Buka rapat" className={rowCls}>{body}</Link>
-                        : <button type="button" onClick={() => show(r)} aria-haspopup="dialog" title="Lihat petugas dan rincian" className={rowCls}>{body}</button>;
-                    })()}
-                    <div className="flex flex-none flex-col items-end gap-1.5">
-                      {r.kind === "REHEARSAL" && <span className={`${chip} bg-[#F7EBD2] text-[#6F4304]`}>Wajib</span>}
-                      {r.kind === "MEETING" && <span className={`${chip} bg-[#f8e6dd] text-[#7a3a1e]`}>Rapat</span>}
-                      {r.kind === "COMMUNITY" && <span className={`${chip} bg-[#E3F1EC] text-[#1F5F4A]`}>Komunitas</span>}
-                      {r.kind === "SERVICE" && !r.rehearsalRequired && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Tanpa latihan</span>}
-                      {r.status === "DRAFT" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
-                      {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
-                      {r.canAttend && <Link href={`/hadir/${r.eventId}`} className={`${chip} bg-[var(--primary-soft)] text-[var(--primary-ink)] hover:brightness-95`}>Isi kehadiran</Link>}
-                    </div>
-                  </li>
+                <Fragment key={it.type === "row" ? it.row.key : it.key}>
+                  {newMonth && <li className="border-b border-[var(--line-2)] bg-[#FAF8F1] px-3.5 py-2 text-[11.5px] font-extrabold tracking-[0.07em] text-[#8A6119]">{monthHeading(`${month}-01`, MONTHS)}</li>}
+                  {it.type === "row" ? renderRow(it.row, false) : renderGroup(it)}
                 </Fragment>
               );
             })}
@@ -176,6 +278,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
         <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} noun="jadwal" />
       </div>
       {open && <EventDetailDialog target={open} myPersonId={myPersonId} onClose={() => setOpen(null)} />}
+      {alertFor && <AlertDialog kind={alertFor.kind} targetId={alertFor.id} title={alertFor.title} when={alertFor.when} onClose={() => setAlertFor(null)} />}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { seatSections, type SeatLite, type TeamLite } from "@/lib/seatSections";
 import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
 import AlertSection from "./AlertSection";
+import type { AlertKind } from "@/lib/alertOptions";
 import { dayLong, hm, STATUS_LABEL } from "@/lib/ui";
 
 type Detail = {
@@ -23,6 +24,8 @@ export type DialogTarget = {
   events: RehearsalEvent[];
   /** Hanya baris ibadah milik sendiri: kursinya, boleh tidaknya minta pengganti, dan status permintaan terakhir. */
   assignmentId?: string; role?: string; canSwap?: boolean; swap?: SwapState;
+  /** Jadwal yang bisa diberi alert: jenisnya dan id sasarannya (acara, atau sesi latihan). */
+  alert?: { kind: AlertKind; id: string };
 };
 
 type Got = { id: string; res: "ok"; d: Detail } | { id: string; res: "gone" | "error" };
@@ -196,7 +199,7 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
           </>
         )}
 
-        {target.kind === "SERVICE" && target.assignmentId && target.status === "PUBLISHED" && <AlertSection eventId={target.eventId} />}
+        {target.alert && target.status === "PUBLISHED" && <AlertSection kind={target.alert.kind} targetId={target.alert.id} />}
 
         {target.kind === "SERVICE" && target.assignmentId && (target.canSwap || target.swap) && (
           <SwapRequestSection assignmentId={target.assignmentId} role={target.role ?? "pelayan"} canSwap={!!target.canSwap} swap={target.swap ?? null} />

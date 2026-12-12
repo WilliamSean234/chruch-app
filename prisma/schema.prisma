@@ -758,19 +758,22 @@ model MeetingSeries { // satu kali pembuatan rapat berulang. Tiap tanggal tetap 
   @@index([tenantId, groupId])
 }
 
-/// Alert pribadi pelayan untuk satu acara di jadwalnya sendiri (dua baris per acara, seperti pengingat di aplikasi kalender).
-/// Hanya kolom biasa (tanpa relasi). Alert hanya berlaku selama orangnya masih memegang kursi di acara itu dan acaranya terbit;
-/// bila dia batal atau digantikan, barisnya dihapus dan pengirim juga memeriksanya lagi sebelum mengirim.
+/// Alert pribadi untuk satu jadwal milik sendiri (dua baris per jadwal, seperti pengingat di aplikasi kalender).
+/// `kind` + `targetId`: SERVICE/MEETING/COMMUNITY = id acara, REHEARSAL = id sesi latihan. Ibadah Minggu 1 dan 2 di hari yang sama
+/// satu kesatuan: barisnya hanya satu, menempel di ibadah paling pagi yang dipegang orangnya dan dihitung dari jam itu.
+/// Hanya kolom biasa (tanpa relasi). Alert hanya hidup selama orangnya masih ikut jadwal itu; bila batal atau digantikan, barisnya
+/// dipindah ke ibadah pasangannya atau dihapus, dan pengirim memeriksanya lagi sebelum mengirim.
 model ServiceAlert {
   id            String   @id @default(uuid())
   tenantId      String
   personId      String
-  eventId       String
+  kind          String   @default("SERVICE") // SERVICE | REHEARSAL | MEETING | COMMUNITY
+  targetId      String
   slot          Int // 1 atau 2
-  minutesBefore Int // 0 = saat acara dimulai
+  minutesBefore Int // 30, 60, 120, 1440, 2880, 10080
   createdAt     DateTime @default(now())
 
-  @@unique([personId, eventId, slot])
-  @@index([eventId])
+  @@unique([personId, kind, targetId, slot])
+  @@index([targetId])
   @@index([tenantId, personId])
 }

@@ -6,6 +6,8 @@ export type RehearsalEvent = { id: string; title: string; startsAt: string; ends
 type Row = {
   key: string; kind: "SERVICE" | "REHEARSAL" | "MEETING" | "COMMUNITY"; eventId: string; title: string; startsAt: string; endsAt: string; room: string; status: string; note?: string;
   events?: RehearsalEvent[];
+  /** Hanya baris latihan: id sesinya (untuk alert). */
+  sessionId?: string;
 };
 
 /**
