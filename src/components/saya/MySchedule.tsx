@@ -173,7 +173,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
             {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
             {r.canAttend && <Link href={`/hadir/${r.eventId}`} className={`${chip} bg-[var(--primary-soft)] text-[var(--primary-ink)] hover:brightness-95`}>Isi kehadiran</Link>}
           </div>
-          {bellFor(r, r.title, `${dayText(r.startsAt)}, ${hm(r.startsAt)}`)}
+          {!nested && bellFor(r, r.title, `${dayText(r.startsAt)}, ${hm(r.startsAt)}`)}
         </div>
       </li>
     );
