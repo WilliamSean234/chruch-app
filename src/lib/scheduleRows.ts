@@ -1,5 +1,11 @@
 import { sundayBaseTitle } from "./rehearsalRules";
 
+/** Tanggal panjang tanpa hari, mis. "20 Desember 2026" (zona waktu gereja). */
+const dateLong = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
+
+/** Nama baris latihan: menyebut ibadah mana dan tanggal ibadahnya, mis. "Latihan Ibadah Minggu, 20 Desember 2026". */
+export const rehearsalTitle = (eventTitle: string, eventStartsAt: string) => `Latihan ${eventTitle}, ${dateLong(eventStartsAt)}`;
+
 /** Acara yang memakai satu sesi latihan (Ibadah Minggu 1 dan 2 berbagi latihan yang sama). */
 export type RehearsalEvent = { id: string; title: string; startsAt: string; endsAt: string; status: string };
 
@@ -11,7 +17,7 @@ type Row = {
 };
 
 /**
- * Jadwal saya: latihan Ibadah Minggu 1 dan 2 (jam dan ruangan sama) hanya tampil satu baris, berjudul "Latihan Ibadah Minggu",
+ * Jadwal saya: latihan Ibadah Minggu 1 dan 2 (jam dan ruangan sama) hanya tampil satu baris, berjudul "Latihan Ibadah Minggu, <tanggal ibadah>",
  * dan mengingat kedua acaranya (`events`). Baris ibadah dan latihan yang tidak kembar tidak berubah. Urutan asli dipertahankan.
  */
 export function mergeTwinRehearsalRows<T extends Row>(rows: T[]): T[] {
@@ -33,7 +39,7 @@ export function mergeTwinRehearsalRows<T extends Row>(rows: T[]): T[] {
     const events = [...new Map(group.flatMap((g) => g.events ?? [{ id: g.eventId, title: g.title, startsAt: g.startsAt, endsAt: g.endsAt, status: g.status }]).map((e) => [e.id, e])).values()]
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     const bases = new Set(events.map((e) => sundayBaseTitle(e.title)));
-    const title = bases.size === 1 ? `Latihan ${[...bases][0]}` : `Latihan ${events.map((e) => e.title).join(" & ")}`;
+    const title = rehearsalTitle(bases.size === 1 ? [...bases][0]! : events.map((e) => e.title).join(" & "), events[0]!.startsAt);
     const status = group.every((g) => g.status === "DRAFT") ? "DRAFT" : group.find((g) => g.status !== "DRAFT")!.status;
     out.push({ ...group[0]!, title, status, events, note: group.find((g) => g.note)?.note });
   }

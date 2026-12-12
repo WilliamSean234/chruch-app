@@ -3,7 +3,7 @@ import MySchedule, { type ScheduleRow } from "@/components/saya/MySchedule";
 import { mySchedule } from "@/lib/calendar";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
-import { mergeTwinRehearsalRows } from "@/lib/scheduleRows";
+import { mergeTwinRehearsalRows, rehearsalTitle } from "@/lib/scheduleRows";
 import { dayLong, MONTHS_AHEAD, MONTHS_BACK, ymd } from "@/lib/ui";
 
 export default async function SayaPage() {
@@ -28,7 +28,7 @@ export default async function SayaPage() {
     });
     for (const h of it.rehearsals) {
       rows.push({
-        key: `r-${it.eventId}-${h.seq}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, title: `Latihan ${it.title}`, startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
+        key: `r-${it.eventId}-${h.seq}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, title: rehearsalTitle(it.title, it.startsAt), startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
         role: it.role, status: it.status, rehearsalRequired: true, canAttend: false, attendanceMode: it.attendanceMode, note: h.note ?? undefined,
         events: [{ id: it.eventId, title: it.title, startsAt: it.startsAt, endsAt: it.endsAt, status: it.status }],
       });
