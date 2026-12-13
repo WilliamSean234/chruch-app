@@ -52,6 +52,8 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const animating = useRef(false);
   const anim = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bound = useRef<[number, number] | null>(null); // batas luncuran sisa jari: tidak boleh keluar dari bagian tempat jari dilepas
+  const lastMove = useRef({ y: 0, t: 0, v: 0 });
 
   const stopAnim = useCallback(() => {
     cancelAnimationFrame(anim.current);
@@ -82,11 +84,25 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const evaluate = useCallback(() => {
     const el = box.current;
     if (!el || touching.current || animating.current) return;
+    bound.current = null;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
     const heights = refs.current.map((r) => r?.offsetHeight ?? 0);
-    const to = pageTarget(tops, heights, el.clientHeight, el.scrollTop, origin.current);
+    const fast = Math.abs(lastMove.current.v) > 0.8 && performance.now() - lastMove.current.t < 120; // lontaran cepat: cukup ditarik sedikit
+    const to = pageTarget(tops, heights, el.clientHeight, el.scrollTop, origin.current, fast ? 0.2 : 0.4);
     if (to === null) origin.current = el.scrollTop; else animateTo(to);
   }, [animateTo]);
+
+  // Luncuran sisa jari berhenti di ujung bagian tempat jari dilepas, secepat apa pun gulirnya.
+  const lockBound = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const tops = refs.current.map((r) => r?.offsetTop ?? 0);
+    const H = el.clientHeight;
+    let o = 0;
+    tops.forEach((t, i) => { if (t <= el.scrollTop + 0.5) o = i; });
+    const hi = Math.max(tops[o]!, tops[o]! + (refs.current[o]?.offsetHeight ?? H) - H);
+    bound.current = el.scrollTop >= tops[o]! - 0.5 && el.scrollTop <= hi + 0.5 ? [tops[o]!, hi] : null;
+  }, []);
 
   const armSettle = useCallback(() => {
     if (settle.current) clearTimeout(settle.current);
@@ -98,6 +114,15 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     const el = box.current;
     if (!el) return;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
+    if (bound.current && !touching.current && !animating.current) {
+      const [lo, hi] = bound.current;
+      if (el.scrollTop > hi + 0.5 || el.scrollTop < lo - 0.5) {
+        const to = el.scrollTop > hi ? hi : lo;
+        el.style.overflowY = "hidden"; // menghentikan luncuran di ujung bagian
+        el.scrollTop = to;
+        requestAnimationFrame(() => { if (!animating.current) el.style.overflowY = ""; });
+      }
+    }
     if (!animating.current) armSettle();
     setActive(activeStep(tops, el.scrollTop, el.clientHeight));
     // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
@@ -231,7 +256,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   return (
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
-      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={() => { if (animating.current) stopAnim(); touching.current = true; }} onTouchEnd={() => { touching.current = false; evaluate(); armSettle(); }} onTouchCancel={() => { touching.current = false; armSettle(); }} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={(e) => { if (animating.current) stopAnim(); touching.current = true; bound.current = null; lastMove.current = { y: e.touches[0]?.clientY ?? 0, t: performance.now(), v: 0 }; }} onTouchMove={(e) => { const y = e.touches[0]?.clientY ?? 0; const t = performance.now(); const dt = Math.max(1, t - lastMove.current.t); lastMove.current = { y, t, v: (lastMove.current.y - y) / dt }; }} onTouchEnd={() => { touching.current = false; evaluate(); if (!animating.current) lockBound(); armSettle(); }} onTouchCancel={() => { touching.current = false; armSettle(); }} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
           <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
             <div className="mx-auto w-full max-w-[460px]">
