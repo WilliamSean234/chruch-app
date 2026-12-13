@@ -94,10 +94,12 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6">
       {guard.restore && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#FBEFD6] px-3.5 py-2.5 text-[13px] font-bold text-[#6F4304]">
-          <span className="min-w-0 flex-1">Ada tulisan yang belum disimpan dari sebelumnya.</span>
-          <button type="button" onClick={applyDraft} className="h-9 rounded-lg bg-[#6F4304] px-3 text-[13px] font-extrabold text-white">Pulihkan</button>
-          <button type="button" onClick={guard.discardRestore} className="h-9 rounded-lg px-3 text-[13px] font-extrabold hover:underline">Buang</button>
+        <div data-keep className="flex flex-col gap-2.5 rounded-xl border border-[#EAD9AE] bg-[#FFFBF0] px-3.5 py-3 text-[13px] font-semibold leading-relaxed text-[#6F4304]">
+          <p className="m-0"><b>Ada tulisan yang belum sempat disimpan</b>{guard.restore.title.trim() ? <>: &ldquo;{guard.restore.title.trim()}&rdquo;</> : ""}{guard.restoredAt ? `, tersimpan otomatis ${dayLabel(guard.restoredAt.toISOString())} pukul ${timeLabel(guard.restoredAt.toISOString())}` : ""}. Pulihkan untuk melanjutkan menulis dari situ; formulir di bawah akan terisi tulisan itu.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={applyDraft} className="h-10 rounded-lg bg-[#6F4304] px-4 text-[13px] font-extrabold text-white">Pulihkan tulisan</button>
+            <button type="button" onClick={guard.discardRestore} className="h-10 rounded-lg border border-[#D9C58E] bg-white px-4 text-[13px] font-extrabold">Buang tulisan itu</button>
+          </div>
         </div>
       )}
       {live && <p className="m-0 rounded-xl bg-[#E3F1EC] px-3.5 py-2.5 text-[13px] font-bold text-[#1F5F4A]">Sudah tayang{initial?.publishAt ? ` sejak ${dayLabel(initial.publishAt)}, ${timeLabel(initial.publishAt)}` : ""}. Perbaikan isi tampil seketika dan tidak mengirim notifikasi baru.</p>}
