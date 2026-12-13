@@ -592,6 +592,7 @@ model Devotion {
   reference   String // ayat rujukan, mis. "Markus 4:35-41"
   verseText   String    @default("") // teks ayat, diketik penulis
   reflection  String    @default("") // pertanyaan refleksi (opsional)
+  reflectionOptions String[] @default([]) // pilihan jawaban refleksi (0-4); pembaca juga boleh menjawab sendiri
   prayer      String    @default("") // doa (opsional)
   shareLine   String    @default("") // kalimat "Bagikan imanmu" (opsional)
   body        String // isi renungan
@@ -607,6 +608,7 @@ model Devotion {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
   reads       DevotionRead[]
+  answers     DevotionAnswer[]
 
   @@index([tenantId, status, publishAt])
   @@index([themeId])
@@ -627,6 +629,19 @@ model DevotionTheme {
 }
 
 /// Tanda sudah dibaca per akun.
+/// Jawaban refleksi satu pengguna untuk satu renungan (satu baris per pengguna; hanya pemiliknya yang melihat). choice = pilihan yang diketuk (teks saat itu), text = jawaban sendiri; salah satunya terisi.
+model DevotionAnswer {
+  devotionId String
+  userId     String
+  choice     String   @default("")
+  text       String   @default("")
+  updatedAt  DateTime @default(now()) @updatedAt
+  devotion   Devotion @relation(fields: [devotionId], references: [id], onDelete: Cascade)
+
+  @@id([devotionId, userId])
+  @@index([userId])
+}
+
 model DevotionRead {
   devotionId String
   userId     String

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -48,4 +48,21 @@ test("layar aktif menurut posisi gulir", () => {
   assert.equal(activeStep(tops, 1700, 800), 2);
   assert.equal(activeStep(tops, 2600, 800), 3);
   assert.equal(activeStep([], 0, 800), 0);
+});
+
+test("pilihan jawaban refleksi dirapikan: kosong dan kembar dibuang, maksimal 4", () => {
+  assert.deepEqual(cleanOptions(["  Ya  ", "", "ya", "Tidak", "Mungkin", "Entah", "Lima"]), ["Ya", "Tidak", "Mungkin", "Entah"]);
+  assert.deepEqual(cleanOptions([]), []);
+  assert.equal(cleanOptions(["x".repeat(200)])[0]!.length, 80);
+});
+
+test("jawaban refleksi: satu pilihan yang ada, atau jawaban sendiri, tidak keduanya", () => {
+  const o = ["Ya", "Tidak"];
+  assert.deepEqual(normalizeAnswer({ choice: "Ya" }, o), { choice: "Ya", text: "" });
+  assert.deepEqual(normalizeAnswer({ text: "  Jawab  saya \n" }, o), { choice: "", text: "Jawab  saya" });
+  assert.equal(normalizeAnswer({ choice: "Mungkin" }, o), null); // bukan salah satu pilihan
+  assert.equal(normalizeAnswer({ choice: "Ya", text: "x" }, o), null); // dua-duanya
+  assert.equal(normalizeAnswer({ text: "x".repeat(501) }, o), null);
+  assert.deepEqual(normalizeAnswer({}, o), { choice: "", text: "" }); // kosong = hapus
+  assert.deepEqual(normalizeAnswer({ text: "Bebas" }, []), { choice: "", text: "Bebas" }); // tanpa pilihan, tetap boleh menulis
 });

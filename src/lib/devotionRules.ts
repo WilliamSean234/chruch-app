@@ -1,6 +1,6 @@
 /** Aturan renungan (murni, mudah diuji). */
 
-export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000, reflection: 600, prayer: 2000, shareLine: 300 } as const;
+export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000, reflection: 600, prayer: 2000, shareLine: 300, option: 80, options: 4, answer: 500 } as const;
 
 /** Satu baris: spasi berlebih dirapikan. */
 export const tidyLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -52,4 +52,32 @@ export function activeStep(tops: number[], scrollTop: number, height: number): n
   let a = 0;
   for (let i = 0; i < tops.length; i++) if (tops[i]! <= scrollTop + height * 0.4) a = i;
   return a;
+}
+
+/** Pilihan jawaban refleksi: dirapikan, yang kosong dan kembar dibuang, paling banyak DEVOTION_LIMITS.options. */
+export function cleanOptions(list: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of list) {
+    const t = tidyLine(raw).slice(0, DEVOTION_LIMITS.option);
+    const k = t.toLowerCase();
+    if (!t || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+    if (out.length >= DEVOTION_LIMITS.options) break;
+  }
+  return out;
+}
+
+/**
+ * Jawaban refleksi: satu pilihan yang memang ada di daftar, ATAU jawaban sendiri; salah satunya. Keduanya kosong = menghapus jawaban.
+ * Mengembalikan null bila tidak sah (pilihan tak dikenal, atau dua-duanya terisi).
+ */
+export function normalizeAnswer(input: { choice?: string | null; text?: string | null }, options: string[]): { choice: string; text: string } | null {
+  const choice = tidyLine(input.choice ?? "");
+  const text = tidyText(input.text ?? "");
+  if (choice && text) return null;
+  if (text.length > DEVOTION_LIMITS.answer) return null;
+  if (choice && !options.includes(choice)) return null;
+  return { choice, text };
 }

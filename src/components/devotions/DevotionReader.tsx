@@ -9,7 +9,7 @@ import { themeColor } from "@/lib/devotionThemeColors";
 import { activeStep, readerSteps, type ReaderStep } from "@/lib/devotionRules";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
-export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "prayer" | "shareLine" | "state" | "publishAt" | "author" | "theme" | "read">;
+export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "reflectionOptions" | "answer" | "prayer" | "shareLine" | "state" | "publishAt" | "author" | "theme" | "read">;
 export type NextItem = { id: string; title: string; reference: string; theme: { id: string; name: string; color: string } | null } | null;
 
 const DARK = "#0b0d16";
@@ -35,6 +35,10 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const [active, setActive] = useState(0);
   const [read, setRead] = useState(!!d.read);
   const marking = useRef(false);
+  const [answer, setAnswer] = useState(d.answer ?? null);
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState(d.answer?.text ?? "");
+  const [saving, setSaving] = useState(false);
   const [auto, setAuto] = useState(true); // tandai dibaca otomatis di layar terakhir; mati setelah pengguna membatalkan
 
   const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
@@ -87,6 +91,17 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
       if ((e as Error)?.name === "AbortError") return; // pengguna menutup lembar bagikan
       showToast("Tidak bisa membagikan dari sini", "error");
     }
+  };
+
+  // Simpan jawaban refleksi. Pratinjau hanya mengubah tampilan, tidak menyimpan apa pun.
+  const saveAnswer = async (choice: string, text: string) => {
+    if (preview) { setAnswer(choice || text ? { choice, text } : null); setTyping(false); return; }
+    setSaving(true);
+    const r = await callApi("PUT", `/api/v1/devotions/${d.id}/answer`, { choice, text });
+    setSaving(false);
+    if (!r.ok) { showToast(errMsg(r.data), "error"); return; }
+    setAnswer(r.data.answer ?? null);
+    setTyping(false);
   };
 
   const unread = async () => {
@@ -144,6 +159,47 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
                 <div className="flex flex-col gap-5">
                   <span className={kicker} style={{ color: accent }}>Refleksi</span>
                   <p className="m-0 whitespace-pre-line font-serif text-[26px] font-medium leading-[1.45]">{d.reflection}</p>
+                  {(live || preview) && (
+                    <div className="flex flex-col gap-2.5">
+                      {d.reflectionOptions.map((o) => {
+                        const on = answer?.choice === o;
+                        return (
+                          <button key={o} type="button" disabled={saving} aria-pressed={on} onClick={() => { setTyping(false); void saveAnswer(on ? "" : o, ""); }}
+                            className={`flex items-center gap-3 rounded-2xl border px-4 py-3.5 text-left text-[16px] font-bold disabled:opacity-60 ${on ? "border-white bg-white text-[#161a33]" : "border-white/25 bg-white/10 text-white hover:bg-white/15"}`}>
+                            <span className={`grid size-5 flex-none place-items-center rounded-full border text-[12px] ${on ? "border-[#161a33] bg-[#161a33] text-white" : "border-white/50"}`} aria-hidden="true">{on ? "✓" : ""}</span>
+                            <span className="min-w-0 flex-1">{o}</span>
+                          </button>
+                        );
+                      })}
+                      {!typing && answer?.text ? (
+                        <div className="flex flex-col gap-2 rounded-2xl border border-white bg-white px-4 py-3.5 text-[#161a33]">
+                          <span className="text-[11.5px] font-extrabold uppercase tracking-[0.12em] text-[#161a33]/60">Jawabanmu</span>
+                          <span className="whitespace-pre-line text-[16px] font-semibold leading-snug">{answer.text}</span>
+                          <span className="flex gap-4 text-[13px] font-bold">
+                            <button type="button" onClick={() => { setDraft(answer.text); setTyping(true); }} className="underline underline-offset-2">Ubah</button>
+                            <button type="button" disabled={saving} onClick={() => { setDraft(""); void saveAnswer("", ""); }} className="underline underline-offset-2">Hapus</button>
+                          </span>
+                        </div>
+                      ) : typing ? (
+                        <div className="flex flex-col gap-2.5 rounded-2xl border border-white/30 bg-black/25 p-3">
+                          <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500} rows={4} placeholder="Tulis jawabanmu sendiri…" aria-label="Jawaban sendiri"
+                            className="w-full resize-none rounded-xl bg-white px-3.5 py-3 text-[16px] font-medium leading-snug text-[#161a33] outline-none" />
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-[12px] font-semibold text-white/60">{draft.length}/500 · hanya Anda yang melihatnya</span>
+                            <span className="flex gap-2">
+                              <button type="button" onClick={() => { setTyping(false); setDraft(answer?.text ?? ""); }} className="h-10 rounded-xl px-3 text-[14px] font-bold text-white/80 hover:text-white">Batal</button>
+                              <button type="button" disabled={saving || !draft.trim()} onClick={() => saveAnswer("", draft)} className="h-10 rounded-xl bg-white px-4 text-[14px] font-extrabold text-[#161a33] disabled:opacity-50">Simpan</button>
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" onClick={() => { setDraft(""); setTyping(true); }} className="flex items-center gap-3 rounded-2xl border border-dashed border-white/40 px-4 py-3.5 text-left text-[16px] font-bold text-white/90 hover:bg-white/10">
+                          <span className="grid size-5 flex-none place-items-center text-[18px]" aria-hidden="true">✎</span>{d.reflectionOptions.length ? "Jawab sendiri" : "Tulis jawabanmu"}
+                        </button>
+                      )}
+                      {answer && !typing && <p className="m-0 text-[12.5px] font-semibold text-white/65">Jawaban tersimpan. Hanya Anda yang bisa melihatnya.</p>}
+                    </div>
+                  )}
                 </div>
               )}
 

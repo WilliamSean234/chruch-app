@@ -1,5 +1,5 @@
 export type DevotionItem = {
-  id: string; title: string; reference: string; verseText: string; body: string; reflection: string; prayer: string; shareLine: string; state: "DRAFT" | "SCHEDULED" | "LIVE"; notify: boolean; notified: boolean;
+  id: string; title: string; reference: string; verseText: string; body: string; reflection: string; reflectionOptions: string[]; answer?: { choice: string; text: string } | null; prayer: string; shareLine: string; state: "DRAFT" | "SCHEDULED" | "LIVE"; notify: boolean; notified: boolean;
   publishAt: string | null; date: string | null; time: string | null; author: string; read?: boolean;
   theme: { id: string; name: string; color: string } | null;
 };
