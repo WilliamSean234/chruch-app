@@ -4,7 +4,7 @@ import { badRequest } from "./errors";
 import { can, isSuperadmin, type AuthUser } from "./rbac";
 import { AUDIENCE_LABEL, isNotifKind, kindsFor, type Audience } from "./notificationKinds";
 import { pushConfig, sendPushDetailed } from "./push";
-import { isPushEndpoint } from "./pushRules";
+import { isPushEndpoint, osFamily } from "./pushRules";
 
 const MAX_DEVICES = 5;
 
@@ -12,16 +12,19 @@ export const subscribeBody = z.object({
   endpoint: z.string().url().max(1000).refine(isPushEndpoint, "Alamat perangkat tidak dikenal. Aktifkan notifikasi dari browser di HP ini."),
   keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(5).max(300) }),
   userAgent: z.string().max(300).optional(),
+  /** true bila dikirim dari aplikasi yang dipasang di layar utama (bukan tab browser). */
+  standalone: z.boolean().optional(),
 });
 export const unsubscribeBody = z.object({ endpoint: z.string().url().max(1000) });
 export const prefsBody = z.object({ off: z.array(z.string()).max(50) });
 
 /** Nama perangkat yang ramah dibaca dari user agent. */
-function deviceLabel(ua: string | null): string {
+function deviceLabel(ua: string | null, standalone = false): string {
   const s = ua ?? "";
   const os = /iPhone|iPad|iPod/.test(s) ? "iPhone" : /Android/.test(s) ? "Android" : /Windows/.test(s) ? "Windows" : /Mac OS X|Macintosh/.test(s) ? "Mac" : "Perangkat";
   const br = /Edg\//.test(s) ? "Edge" : /Chrome\//.test(s) ? "Chrome" : /Firefox\//.test(s) ? "Firefox" : /Safari\//.test(s) ? "Safari" : "";
-  return br ? `${os} · ${br}` : os;
+  const base = br ? `${os} · ${br}` : os;
+  return standalone ? `${base} (aplikasi)` : base;
 }
 
 /** Peran notifikasi yang berlaku untuk akun ini: semua akun, pelayan (punya data Orang), penjadwal, anggota kelompok. */
@@ -41,14 +44,14 @@ async function audiencesOf(u: AuthUser): Promise<Audience[]> {
 export async function getMyNotifications(u: AuthUser) {
   const [me, subs, audiences] = await Promise.all([
     prisma.user.findUnique({ where: { id: u.userId }, select: { notifyOff: true } }),
-    prisma.pushSubscription.findMany({ where: { userId: u.userId }, orderBy: { createdAt: "asc" }, select: { id: true, endpoint: true, userAgent: true, createdAt: true } }),
+    prisma.pushSubscription.findMany({ where: { userId: u.userId }, orderBy: { createdAt: "asc" }, select: { id: true, endpoint: true, userAgent: true, standalone: true, createdAt: true } }),
     audiencesOf(u),
   ]);
   const cfg = pushConfig();
   return {
     configured: !!cfg,
     publicKey: cfg?.publicKey ?? null,
-    devices: subs.map((s) => ({ id: s.id, endpoint: s.endpoint, label: deviceLabel(s.userAgent), createdAt: s.createdAt.toISOString() })),
+    devices: subs.map((s) => ({ id: s.id, endpoint: s.endpoint, label: deviceLabel(s.userAgent, s.standalone), createdAt: s.createdAt.toISOString() })),
     off: me?.notifyOff ?? [],
     audiences: audiences.map((a) => ({ audience: a, label: AUDIENCE_LABEL[a] })),
     kinds: kindsFor(audiences),
@@ -63,12 +66,22 @@ export async function setMyNotificationPrefs(u: AuthUser, b: z.infer<typeof pref
 
 export async function addMyDevice(u: AuthUser, b: z.infer<typeof subscribeBody>) {
   if (!pushConfig()) throw badRequest("Notifikasi HP belum diaktifkan oleh pengelola aplikasi.");
-  const data = { tenantId: u.tenantId, userId: u.userId, p256dh: b.keys.p256dh, auth: b.keys.auth, userAgent: b.userAgent ?? null };
+  const standalone = b.standalone === true;
+  const data = { tenantId: u.tenantId, userId: u.userId, p256dh: b.keys.p256dh, auth: b.keys.auth, userAgent: b.userAgent ?? null, standalone };
   await prisma.pushSubscription.upsert({ where: { endpoint: b.endpoint }, create: { endpoint: b.endpoint, ...data }, update: data });
+  // Aplikasi yang dipasang menggantikan langganan tab browser di sistem operasi yang sama (HP yang sama), supaya pesan tidak datang dobel:
+  // browser dan aplikasi punya langganan sendiri-sendiri, dan keduanya akan membunyikan notifikasi yang sama.
+  let replaced = 0;
+  if (standalone) {
+    const os = osFamily(b.userAgent);
+    const others = await prisma.pushSubscription.findMany({ where: { userId: u.userId, standalone: false, endpoint: { not: b.endpoint } }, select: { id: true, userAgent: true } });
+    const dup = others.filter((o) => osFamily(o.userAgent) === os).map((o) => o.id);
+    if (dup.length) { replaced = (await prisma.pushSubscription.deleteMany({ where: { id: { in: dup } } })).count; }
+  }
   // batasi jumlah perangkat per akun: yang paling lama dilepas
   const all = await prisma.pushSubscription.findMany({ where: { userId: u.userId }, orderBy: { createdAt: "desc" }, select: { id: true } });
   if (all.length > MAX_DEVICES) await prisma.pushSubscription.deleteMany({ where: { id: { in: all.slice(MAX_DEVICES).map((x) => x.id) } } });
-  return { ok: true };
+  return { ok: true, replaced };
 }
 
 export async function removeMyDevice(u: AuthUser, endpoint: string) {

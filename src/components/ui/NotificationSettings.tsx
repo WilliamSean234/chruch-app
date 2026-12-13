@@ -46,7 +46,15 @@ export default function NotificationSettings() {
     const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
     setPerm(supported ? Notification.permission : "unsupported");
     if (supported && process.env.NODE_ENV === "production") {
-      void navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((s) => setMine(s?.endpoint ?? null)).catch(() => undefined);
+      void navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then(async (s) => {
+        setMine(s?.endpoint ?? null);
+        // Dibuka dari aplikasi yang dipasang: sinkronkan langganan ini sebagai "aplikasi" agar langganan browser lama di HP ini dilepas (tidak dobel).
+        if (s && isStandalone()) {
+          const j = s.toJSON();
+          const r = await callApi("POST", "/api/v1/me/notifications/subscribe", { endpoint: s.endpoint, keys: { p256dh: j.keys?.p256dh, auth: j.keys?.auth }, userAgent: navigator.userAgent, standalone: true });
+          if (r.ok && r.data?.replaced > 0) void load();
+        }
+      }).catch(() => undefined);
     }
   }, [load]);
 
@@ -60,7 +68,7 @@ export default function NotificationSettings() {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(info.publicKey) });
       const j = sub.toJSON();
-      const r = await callApi("POST", "/api/v1/me/notifications/subscribe", { endpoint: sub.endpoint, keys: { p256dh: j.keys?.p256dh, auth: j.keys?.auth }, userAgent: navigator.userAgent });
+      const r = await callApi("POST", "/api/v1/me/notifications/subscribe", { endpoint: sub.endpoint, keys: { p256dh: j.keys?.p256dh, auth: j.keys?.auth }, userAgent: navigator.userAgent, standalone: isStandalone() });
       if (!r.ok) { await sub.unsubscribe().catch(() => undefined); showToast(errMsg(r.data), "error"); return; }
       setMine(sub.endpoint); await load();
       showToast("Notifikasi diaktifkan di HP ini");

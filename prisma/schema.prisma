@@ -73,6 +73,8 @@ model PushSubscription {
   p256dh     String
   auth       String
   userAgent  String?
+  /// Berlangganan dari aplikasi yang dipasang di layar utama, bukan dari tab browser. Menggantikan langganan browser di HP yang sama.
+  standalone Boolean   @default(false)
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)

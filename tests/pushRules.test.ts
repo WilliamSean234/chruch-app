@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPushEndpoint } from "../src/lib/pushRules";
+import { isPushEndpoint, osFamily } from "../src/lib/pushRules";
 
 test("layanan push resmi browser diterima", () => {
   for (const u of [
@@ -25,4 +25,14 @@ test("alamat lain ditolak: internal, metadata cloud, http, port aneh, menyamar",
     "ftp://fcm.googleapis.com/x",
     "bukan url",
   ]) assert.equal(isPushEndpoint(u), false, u);
+});
+
+test("osFamily: browser dan aplikasi di HP yang sama satu keluarga", () => {
+  const chrome = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+  const samsung = "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36";
+  assert.equal(osFamily(chrome), "android");
+  assert.equal(osFamily(samsung), "android");
+  assert.equal(osFamily("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), "ios");
+  assert.equal(osFamily("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), "windows");
+  assert.equal(osFamily(null), "lain");
 });

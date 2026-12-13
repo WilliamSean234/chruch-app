@@ -18,3 +18,17 @@ export function isPushEndpoint(raw: string): boolean {
   const host = u.hostname.toLowerCase();
   return HOSTS.some((h) => (h.exact ? host === h.exact : host.endsWith(h.suffix!)));
 }
+
+/**
+ * Keluarga sistem operasi dari user agent. Dipakai agar satu HP tidak menerima pesan dobel: langganan dari aplikasi yang dipasang
+ * (layar utama) menggantikan langganan dari tab browser di sistem operasi yang sama.
+ */
+export function osFamily(ua: string | null | undefined): string {
+  const s = ua ?? "";
+  if (/iPhone|iPad|iPod/.test(s)) return "ios";
+  if (/Android/.test(s)) return "android";
+  if (/Windows/.test(s)) return "windows";
+  if (/Mac OS X|Macintosh/.test(s)) return "mac";
+  if (/Linux|X11/.test(s)) return "linux";
+  return "lain";
+}
