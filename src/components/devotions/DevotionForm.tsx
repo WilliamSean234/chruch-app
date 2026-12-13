@@ -130,7 +130,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
         <textarea aria-label="Doa" value={prayer} onChange={(e) => setPrayer(e.target.value)} maxLength={2000} rows={4} placeholder="Mis. Tuhan, ajar kami tenang di tengah badai…" className={area} />
       </Part>
 
-      <Part n={5} title="Bagikan imanmu" optional hint="Satu kalimat yang pas dibagikan ke teman, dengan tombol Bagikan di layarnya. Kosong = layar ini tidak ditampilkan.">
+      <Part n={5} title="Bagikan imanmu" optional hint="Satu kalimat yang pas dibagikan ke teman; pembaca membagikannya lewat tombol bagikan di kanan atas. Kosong = layar ini tidak ditampilkan.">
         <textarea aria-label="Bagikan imanmu" value={shareLine} onChange={(e) => setShareLine(e.target.value)} maxLength={300} rows={2} placeholder="Mis. Badai boleh datang, tetapi Tuhan tetap di perahu bersama kita." className={area} />
       </Part>
 

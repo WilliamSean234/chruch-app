@@ -269,12 +269,9 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
               )}
 
               {s === "bagikan" && (
-                <div className="flex flex-col gap-6">
+                <div className="flex flex-col gap-5">
                   <span className={kicker} style={{ color: accent }}>Bagikan imanmu</span>
                   <p className="m-0 whitespace-pre-line font-serif text-[26px] font-medium leading-[1.45]">{d.shareLine}</p>
-                  <button type="button" onClick={share} className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-extrabold text-[#161a33] hover:bg-white/90">
-                    <ShareIcon /> Bagikan sebagai gambar
-                  </button>
                 </div>
               )}
 
