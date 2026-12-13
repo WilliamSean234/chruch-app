@@ -16,6 +16,7 @@ import { afterResponse } from "./notify";
 import { notifySeatChange } from "./eventNotify";
 import { ensureOnlineRoom, NOT_ONLINE, onlineFields, onlineView, prepareOnline } from "./online";
 import { openOnlineUrl, openSpeaker } from "./meetingCrypto";
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { audienceCommunityIds, audienceView, checkAudience } from "./audience";
 
 /** Teks opsional: kosong atau spasi saja = tidak ada (null). */
@@ -69,7 +70,7 @@ const include = {
 } satisfies Prisma.EventInclude;
 type EventFull = Prisma.EventGetPayload<{ include: typeof include }>;
 
-export const toDto = (e: EventFull) => ({
+export const toDto = (e: EventFull, nums: Map<string, number> = new Map()) => ({
   id: e.id, number: e.number, title: e.title, status: e.status, attendanceMode: e.attendanceMode,
   isOnline: e.isOnline, theme: e.theme, padus: e.padus, bandMode: e.bandMode, locked: isLockedByAge(e.startsAt),
   startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
@@ -83,7 +84,7 @@ export const toDto = (e: EventFull) => ({
     rehearsalRequired: a.rehearsalRequired, bandOnly: a.ministry.bandOnly,
     person: a.person ? { id: a.person.id, name: a.person.name, origin: a.person.origin, originChurch: a.person.originChurch } : null,
   })),
-  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note })),
+  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
 });
 
 async function load(tenantId: string, id: string) {
@@ -114,7 +115,8 @@ async function pairOf(tenantId: string, e: EventFull) {
 export const getEvent = async (tenantId: string, id: string, viewer?: AuthUser) => {
   const e = await load(tenantId, id);
   const [names, pair, online, audience] = await Promise.all([creatorNames([e.createdById]), pairOf(tenantId, e), onlineView(tenantId, viewer, e, e.assignments.map((a) => a.personId)), audienceView(tenantId, e.audienceCommunityIds)]);
-  return { ...toDto(e), online, audience, createdBy: (e.createdById && names.get(e.createdById)) || null, createdAt: e.createdAt.toISOString(), pair };
+  const nums = await rehearsalNumbers(tenantId, [e.id]);
+  return { ...toDto(e, nums), online, audience, createdBy: (e.createdById && names.get(e.createdById)) || null, createdAt: e.createdAt.toISOString(), pair };
 };
 
 /** Kehadiran yang sudah tercatat untuk acara ini (null bila belum ada). Mode "jumlah": angka dan catatan; mode "per nama": jumlah yang hadir. */
@@ -180,7 +182,7 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
     prisma.room.findMany({ where: { tenantId, deletedAt: null, isOnline: false }, orderBy: [{ floor: { sort: "asc", nulls: "last" } }, { name: "asc" }], select: { id: true, name: true, floor: true } }),
     eventYears(tenantId, "IBADAH"),
   ]);
-  const names = await creatorNames(rows.map((e) => e.createdById));
+  const [names, nums] = await Promise.all([creatorNames(rows.map((e) => e.createdById)), rehearsalNumbers(tenantId, rows.map((e) => e.id))]);
   const items = rows.map((e) => ({
     id: e.id, number: e.number, title: e.title, status: e.status, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
     templateId: e.templateId, templateName: e.template?.name ?? null,
@@ -189,7 +191,7 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
     teamTypeIds: e.teams.map((t) => t.teamTypeId), // dipakai daftar untuk menyembunyikan tombol buka bagi Admin Tim yang acaranya bukan untuk timnya
     room: { id: e.room.id, name: e.room.name, floor: e.room.floor },
     seatsTotal: e.assignments.length, seatsFilled: e.assignments.filter((a) => a.personId).length,
-    rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name, floor: r.room.floor }, note: r.note })),
+    rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name, floor: r.room.floor }, note: r.note })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
   }));
   return { ...pageOf(items, total, pg), options: { templates, rooms, years } };
 }

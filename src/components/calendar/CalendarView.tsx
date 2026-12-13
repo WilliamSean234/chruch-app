@@ -11,12 +11,13 @@ import AssignDropDialog, { type DropPerms, type DropPerson } from "./AssignDropD
 import PublishMonthDialog, { PublishMonthButton, type DraftItem } from "./PublishMonth";
 import AlertSection from "@/components/saya/AlertSection";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { rehearsalTitle } from "@/lib/scheduleRows";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
   teams: string[]; seatsTotal: number; seatsFilled: number; mySeat: string | null; canAttend?: boolean;
 };
-type CalRehearsal = { id: string; eventId: string; eventTitle: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; mine: boolean };
+type CalRehearsal = { id: string; eventId: string; eventTitle: string; eventStartsAt: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; mine: boolean };
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
@@ -220,7 +221,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
     if (!d) return [];
     const rows: AgendaRow[] = [];
     d.e.forEach((e) => rows.push({ key: `e-${e.id}`, kind: "E", id: e.id, title: e.title, sub: `${e.room.name}${e.mySeat ? ` · Saya: ${e.mySeat}` : ""}`, start: e.startsAt, end: e.endsAt, dot: toneFor(e.title).dot, cancelled: e.status === "CANCELLED", draft: e.status === "DRAFT" }));
-    d.r.forEach((r) => rows.push({ key: `r-${r.id}`, kind: "R", id: r.id, eventId: r.eventId, title: `Latihan ${r.seq} · ${r.eventTitle}`, sub: `${r.room.name}${r.mine ? " · Saya wajib hadir" : ""}`, start: r.startsAt, end: r.endsAt, dot: REHEARSAL_TONE.dot }));
+    d.r.forEach((r) => rows.push({ key: `r-${r.id}`, kind: "R", id: r.id, eventId: r.eventId, title: rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt), sub: `${r.room.name}${r.mine ? " · Saya wajib hadir" : ""}`, start: r.startsAt, end: r.endsAt, dot: REHEARSAL_TONE.dot }));
     d.m.forEach((x) => rows.push({ key: `m-${x.id}`, kind: "M", id: x.id, title: x.displayTitle, sub: x.room.name, start: x.startsAt, end: x.endsAt, dot: RAPAT_TONE.dot }));
     return rows.sort((a, b) => a.start.localeCompare(b.start));
   }, [byDay, selDay]);
@@ -438,7 +439,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                         </button>
                       ))}
                       {d?.r.map((r) => (
-                        <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`Latihan ${r.seq} — ${r.eventTitle} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
+                        <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`${rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt)} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
                           className="flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight hover:brightness-95"
                           style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg, boxShadow: r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: c.iso < today ? 0.62 : 1 }}>
                           <span className="size-[7px] flex-none rounded-full" style={{ background: REHEARSAL_TONE.dot }} aria-hidden="true" />
@@ -502,7 +503,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
           ) : !detail || !tone || !st ? (
             <p className="py-10 text-center text-sm font-semibold text-[var(--ink-2)]">{events.length === 0 && (!canSeeMeetings || !showMeetings || shownMeetings.length === 0) && !loading ? "Tidak ada acara pada tampilan ini." : "Pilih acara di kalender untuk melihat detailnya."}</p>
           ) : selRehearsal ? (
-            <RehearsalPanel detail={detail} reh={selRehearsal} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams)} onBack={() => setSelectedRehearsal(null)} />
+            <RehearsalPanel detail={detail} reh={selRehearsal} label={(() => { const c = rehearsals.find((x) => x.id === selRehearsal.id); return c ? rehearsalTitle(c.seq, c.eventTitle, c.eventStartsAt) : rehearsalTitle(selRehearsal.seq, detail.title, detail.startsAt); })()} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams)} onBack={() => setSelectedRehearsal(null)} />
           ) : (
             <>
               <div className="flex items-center gap-4">
@@ -641,7 +642,7 @@ function BirthdayPanel({ b }: { b: CalBirthday }) {
   );
 }
 
-function RehearsalPanel({ detail, reh, myPersonId, canEdit, onBack }: { detail: Detail; reh: Detail["rehearsals"][number]; myPersonId: string | null; canEdit: boolean; onBack: () => void }) {
+function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { detail: Detail; reh: Detail["rehearsals"][number]; label: string; myPersonId: string | null; canEdit: boolean; onBack: () => void }) {
   const tone = REHEARSAL_TONE;
   const required = detail.seats.filter((s) => s.rehearsalRequired);
   const sections = detail.teams.map((t) => ({ title: t.name, seats: required.filter((s) => s.teamTypeId === t.teamTypeId && s.person) })).filter((x) => x.seats.length > 0);
@@ -656,7 +657,7 @@ function RehearsalPanel({ detail, reh, myPersonId, canEdit, onBack }: { detail: 
           <span className="text-[11px] font-bold">{MONTHS[Number(ymd(reh.startsAt).slice(5, 7)) - 1].slice(0, 3)}</span>
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 className="text-[19px] font-extrabold leading-tight tracking-tight">Latihan {reh.seq}</h2>
+          <h2 className="text-[19px] font-extrabold leading-tight tracking-tight">{label}</h2>
           <div className="flex flex-wrap gap-1.5">
             <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: tone.bg, color: tone.fg }}>Latihan</span>
             {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-[3px] text-xs font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}

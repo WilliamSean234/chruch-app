@@ -1,3 +1,4 @@
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
 import { forbidden } from "./errors";
 import { isSuperadmin, type AuthUser } from "./rbac";
@@ -57,7 +58,7 @@ export async function buildBackup(u: AuthUser, now = new Date()) {
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId: t, deletedAt: null, event: eventWhere }, orderBy: [{ startsAt: "asc" }], take: CAP,
-      select: { seq: true, startsAt: true, endsAt: true, note: true, room: { select: { name: true } }, event: { select: { number: true, title: true } } },
+      select: { id: true, eventId: true, seq: true, startsAt: true, endsAt: true, note: true, room: { select: { name: true } }, event: { select: { number: true, title: true } } },
     }),
     prisma.user.findMany({
       where: { tenantId: t, deletedAt: null }, orderBy: { email: "asc" }, take: CAP,
@@ -92,8 +93,9 @@ export async function buildBackup(u: AuthUser, now = new Date()) {
     events.map((e) => [e.number, e.title, dateText(e.startsAt), timeText(e.startsAt), timeText(e.endsAt), e.room.name, e.status === "PUBLISHED" ? "Terbit" : e.status === "CANCELLED" ? "Batal" : "Draf", e.bandMode === "NO_BAND" ? "No Band" : "Band", e.attendanceMode === "NAMES" ? e._count.attendances : e.attendanceSummary?.total ?? null, e.theme, e.padus, e.cancelReason, yn(e.isOnline), e.template?.name]));
   add("Petugas", [{ head: "Nomor acara", width: 16 }, { head: "Acara", width: 28 }, { head: "Tanggal", width: 12 }, { head: "Tim", width: 22 }, { head: "Posisi", width: 22 }, { head: "Urutan", width: 8 }, { head: "Petugas", width: 28 }, { head: "Latihan wajib", width: 13 }],
     seats.map((s) => [s.event.number, s.event.title, dateText(s.event.startsAt), s.ministry.teamType.name, s.ministry.name, s.slotNo, s.person?.name, yn(s.rehearsalRequired)]));
+  const rehearsalNo = await rehearsalNumbers(t, rehearsals.map((r) => r.eventId));
   add("Latihan", [{ head: "Nomor acara", width: 16 }, { head: "Acara", width: 28 }, { head: "Latihan ke", width: 11 }, { head: "Tanggal", width: 12 }, { head: "Mulai", width: 8 }, { head: "Selesai", width: 8 }, { head: "Ruangan", width: 14 }, { head: "Catatan", width: 30 }],
-    rehearsals.map((r) => [r.event.number, r.event.title, r.seq, dateText(r.startsAt), timeText(r.startsAt), timeText(r.endsAt), r.room.name, r.note]));
+    rehearsals.map((r) => [r.event.number, r.event.title, rehearsalNo.get(r.id) ?? r.seq, dateText(r.startsAt), timeText(r.startsAt), timeText(r.endsAt), r.room.name, r.note]));
   add("Akun", [{ head: "Nama", width: 28 }, { head: "Email", width: 32 }, { head: "Peran", width: 36 }, { head: "Aktif", width: 8 }, { head: "Email terverifikasi", width: 18 }],
     users.map((x) => [x.person?.name, x.email, joinNames(x.roles.map((r) => `${ROLE_LABEL[r.role.code] ?? r.role.name}${r.teamType ? ` (${r.teamType.name})` : ""}`)), yn(x.isActive), yn(!!x.emailVerifiedAt)]));
 

@@ -1,3 +1,4 @@
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
 import { openTitleSafe } from "./meetingCrypto";
 import { badRequest, notFound } from "./errors";
@@ -46,6 +47,7 @@ export async function roomUsage(tenantId: string, date: string, seeDrafts = true
   const loanById = new Map(loans.map((l) => [l.id, l]));
   const evById = new Map(events.map((e) => [e.id, e]));
   const rhById = new Map(rehearsals.map((r) => [r.id, r]));
+  const nums = await rehearsalNumbers(tenantId, rehearsals.map((r) => r.eventId));
 
   const hide = (it: UsageItem): UsageItem => (!seeDrafts && it.status === "DRAFT" && !it.meeting ? { ...it, title: "Acara (belum terbit)", number: "" } : it);
   const itemsFor = (roomId: string): UsageItem[] =>
@@ -66,7 +68,7 @@ export async function roomUsage(tenantId: string, date: string, seeDrafts = true
         return [{ kind: "EVENT", eventId: e.id, title: meeting ? (seeMeetings ? meetingPublicTitle(e.group?.name ?? "", openTitleSafe(e.id, e.title), e.showTopic) : "Ruangan terpakai") : e.title, number: meeting && !seeMeetings ? "" : e.number, ...(meeting && !seeMeetings ? { restricted: true } : {}), status: e.status, seq: null, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString(), meeting }];
       }
       const r = rhById.get(b.sourceId);
-      return r ? [{ kind: "REHEARSAL", eventId: r.eventId, title: r.event.title, number: r.event.number, status: r.event.status, seq: r.seq, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString() }] : [];
+      return r ? [{ kind: "REHEARSAL", eventId: r.eventId, title: r.event.title, number: r.event.number, status: r.event.status, seq: nums.get(r.id) ?? r.seq, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString() }] : [];
     });
 
   return { date, rooms: rooms.filter((r) => r.isActive || bookings.some((b) => b.resourceId === r.id)).map((r) => ({ id: r.id, name: r.name, floor: r.floor, isActive: r.isActive, items: itemsFor(r.id).map(hide) })) };

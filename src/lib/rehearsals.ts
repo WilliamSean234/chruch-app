@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, notFound } from "./errors";
 import { addMinutes, DATE_RE, localParts, TIME_RE, zonedToUtc } from "./time";
@@ -73,8 +74,9 @@ export async function listRehearsals(tenantId: string, eventId: string) {
     prisma.eventAssignment.findMany({ where: { eventId }, include: { ministry: true, person: true }, orderBy: [{ sortOrder: "asc" }, { slotNo: "asc" }] }),
   ]);
   const tw = sessions.length ? await twinInfo(tenantId, ev) : { pairId: null, twins: new Map<string, string>() };
+  const nums = await rehearsalNumbers(tenantId, [eventId]);
   return {
-    sessions: sessions.map((r) => ({ id: r.id, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, shared: tw.twins.has(r.id) })),
+    sessions: sessions.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, shared: tw.twins.has(r.id) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     participants: seats.filter((s) => s.person).map((s) => ({
       assignmentId: s.id, teamTypeId: s.teamTypeId, ministryId: s.ministryId, label: seatLabel(s, seats, s.ministryId),
       person: { id: s.person!.id, name: s.person!.name }, rehearsalRequired: s.rehearsalRequired,

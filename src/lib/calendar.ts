@@ -9,6 +9,7 @@ import { dedupeTwinRehearsals } from "./rehearsalRules";
 import { birthdaysInRange } from "./birthdays";
 import { openOnlineUrl } from "./meetingCrypto";
 import { mySwapStates } from "./swaps";
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { swapBlock } from "./swapRules";
 
 const safeOnlineUrl = (id: string, v: string | null) => { try { return openOnlineUrl(id, v); } catch { return null; } };
@@ -88,13 +89,14 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
       .map((b) => ({ ...b, ...info.get(b.personId)! }));
   }
 
+  const nums = await rehearsalNumbers(u.tenantId, rehearsalRows.map((r) => r.eventId));
   return {
     meetings,
     meetingGroups,
     birthdays,
     // latihan Ibadah Minggu 1 dan 2 yang kembar (jam dan ruangan sama) tampil sekali
     rehearsals: dedupeTwinRehearsals(rehearsalRows.map((r) => ({
-      id: r.id, eventId: r.eventId, eventTitle: r.event.title, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(),
+      id: r.id, eventId: r.eventId, eventTitle: r.event.title, eventStartsAt: r.event.startsAt.toISOString(), seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(),
       room: { id: r.room.id, name: r.room.name },
       mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && a.rehearsalRequired),
     }))),
@@ -161,6 +163,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
     orderBy: { event: { startsAt: "asc" } },
   });
   const swaps = await mySwapStates(u.tenantId, u.personId, seats.map((s) => s.id));
+  const nums = await rehearsalNumbers(u.tenantId, seats.map((s) => s.eventId));
   const nowDate = new Date();
   return {
     meetings: await myMeetings(u, from, to), // rapat kelompok yang saya ikuti dan saya diundang
@@ -178,7 +181,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       role: s.ministry.name, rehearsalRequired: s.rehearsalRequired,
       attendanceMode: s.event.attendanceMode,
       canAttend: canRecordAttendance(u, s.event),
-      rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ id: r.id, seq: r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })) : [],
+      rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
     })),
   };
 }

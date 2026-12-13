@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { STAFF_AUDIENCES } from "./notifyAudience";
 import { ROLE_LABEL } from "./ui";
 
@@ -70,6 +71,7 @@ export async function loadRefs(tenantId: string, w: Wanted): Promise<Refs> {
     w.assignments.size ? prisma.eventAssignment.findMany({ where: { id: { in: ids(w.assignments) }, tenantId }, select: { id: true, slotNo: true, eventId: true, ministry: { select: { name: true } } } }) : [],
     w.rehearsals.size ? prisma.rehearsalSession.findMany({ where: { id: { in: ids(w.rehearsals) }, tenantId }, select: { id: true, seq: true, eventId: true, startsAt: true } }) : [],
   ]);
+  const rehNums = await rehearsalNumbers(tenantId, reh.map((r) => r.eventId));
   for (const a of asg) w.events.add(a.eventId);
   for (const r of reh) w.events.add(r.eventId);
 
@@ -93,7 +95,7 @@ export async function loadRefs(tenantId: string, w: Wanted): Promise<Refs> {
     persons: byName(persons),
     events: new Map(events.map((e) => [e.id, { kind: e.kind, title: e.title, number: e.number, startsAt: e.startsAt, group: e.group?.name ?? null }])),
     assignments: new Map(asg.map((a) => [a.id, { ministry: a.ministry.name, slotNo: a.slotNo, eventId: a.eventId }])),
-    rehearsals: new Map(reh.map((r) => [r.id, { eventId: r.eventId, seq: r.seq, startsAt: r.startsAt }])),
+    rehearsals: new Map(reh.map((r) => [r.id, { eventId: r.eventId, seq: rehNums.get(r.id) ?? r.seq, startsAt: r.startsAt }])),
     names: { teams: byName(teams), ministries: byName(ministries), positions: byName(positions), groups: byName(groups), templates: byName(templates), rooms: byName(rooms), cg: byName(cg) },
     users: new Map(users.map((u) => [u.id, u.person?.name ?? u.email])),
     regs: byName(regs),

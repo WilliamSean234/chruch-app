@@ -47,3 +47,27 @@ export function dedupeTwinRehearsals<T extends CalRow>(rows: T[]): T[] {
   }
   return out;
 }
+
+type NumSession = { id: string; eventId: string; startsAt: Date | string; endsAt: Date | string };
+const ms = (d: Date | string) => new Date(d).getTime();
+
+/**
+ * Nomor latihan menurut urutan waktu, bukan urutan dibuat: sesi yang paling awal = Latihan 1, dan seterusnya.
+ * Satu kelompok (acara itu sendiri, atau Ibadah Minggu 1 dan 2 di hari yang sama) memakai satu daftar nomor,
+ * jadi latihan kembar (jam sama) selalu bernomor sama di kedua ibadah. `groupOf` memberi kunci kelompok per acara.
+ */
+export function numberRehearsals(sessions: NumSession[], groupOf: (eventId: string) => string): Map<string, number> {
+  const slots = new Map<string, Map<string, [number, number]>>();
+  for (const s of sessions) {
+    const g = groupOf(s.eventId);
+    const m = slots.get(g) ?? new Map<string, [number, number]>();
+    m.set(`${ms(s.startsAt)}|${ms(s.endsAt)}`, [ms(s.startsAt), ms(s.endsAt)]);
+    slots.set(g, m);
+  }
+  const rank = new Map<string, Map<string, number>>();
+  for (const [g, m] of slots) {
+    const order = [...m.entries()].sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).map(([k]) => k);
+    rank.set(g, new Map(order.map((k, i) => [k, i + 1])));
+  }
+  return new Map(sessions.map((s) => [s.id, rank.get(groupOf(s.eventId))!.get(`${ms(s.startsAt)}|${ms(s.endsAt)}`)!]));
+}

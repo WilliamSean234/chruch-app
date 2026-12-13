@@ -23,6 +23,8 @@ export type ScheduleRow = {
   assignmentId?: string; canSwap?: boolean; swap?: SwapState;
   /** Hanya baris latihan: id sesinya (untuk alert). */
   sessionId?: string;
+  /** Hanya baris latihan: nomor latihan menurut urutan waktu. */
+  number?: number;
 };
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, ...o }).format(new Date(iso));
