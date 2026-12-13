@@ -172,7 +172,7 @@ model LoginThrottle {
 model Role {
   id           String           @id @default(uuid())
   tenantId     String
-  code         String // SUPERADMIN | PENJADWAL | ADMIN_TIM | PELAYAN
+  code         String // SUPERADMIN | PENJADWAL | ADMIN_TIM | ADMIN_JEMAAT | ADMIN_RUANGAN | PENULIS_RENUNGAN | PETUGAS_ABSEN | PELAYAN | PENGAWAS
   name         String
   isSuperadmin Boolean          @default(false) // bypass semua permission
   maxAccounts  Int? // batas jumlah akun aktif pemegang role ini (kosong = tanpa batas); diatur Superadmin utama. Superadmin dikunci di kode (2)
@@ -581,6 +581,40 @@ model RoomLoan {
   deletedAt        DateTime? // dibatalkan = jam ruangan dilepas
 
   @@index([tenantId, roomId, startsAt])
+}
+
+/// Renungan. Ditulis Penulis Renungan, tampil untuk semua pengguna sejak waktu tayangnya, dan bisa ikut dikirim sebagai notifikasi.
+/// status DRAFT = belum dijadwalkan (hanya terlihat penulis); SCHEDULED = tayang pada publishAt (sebelum itu hanya terlihat penulis).
+model Devotion {
+  id          String    @id @default(uuid())
+  tenantId    String
+  title       String
+  reference   String // ayat rujukan, mis. "Markus 4:35-41"
+  verseText   String    @default("") // teks ayat, diketik penulis
+  body        String // isi renungan
+  status      String    @default("DRAFT") // DRAFT | SCHEDULED
+  publishAt   DateTime? @db.Timestamptz(3) // wajib bila SCHEDULED
+  notify      Boolean   @default(true) // kirim notifikasi saat tayang
+  notifiedAt  DateTime? @db.Timestamptz(3) // sudah dikirim; mencegah kiriman ganda
+  authorId    String? // userId penulis
+  authorName  String // nama penulis saat ditulis
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  reads       DevotionRead[]
+
+  @@index([tenantId, status, publishAt])
+}
+
+/// Tanda sudah dibaca per akun.
+model DevotionRead {
+  devotionId String
+  userId     String
+  readAt     DateTime @default(now())
+  devotion   Devotion @relation(fields: [devotionId], references: [id], onDelete: Cascade)
+
+  @@id([devotionId, userId])
+  @@index([userId])
 }
 
 // ───────── Pendukung ─────────

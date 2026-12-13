@@ -60,6 +60,14 @@ sekali sehari, jadi alert dikirim oleh endpoint `/api/cron/alert` yang harus dip
    - Jadwal: setiap 5 menit
    - Header tambahan: `Authorization` = `Bearer <isi CRON_SECRET>`
 3. Pesan yang terlambat lebih dari 15 menit dibuang, bukan dikirim terlambat. Tanpa pemicu ini alert tersimpan tetapi tidak pernah berbunyi.
+4. Pemicu yang sama mengirim **notifikasi Renungan** pada jam tayangnya. Renungan yang dijadwalkan tetap tayang tepat waktu tanpa pemicu ini, tetapi notifikasinya baru terkirim saat pemicu berjalan; yang terlambat lebih dari 12 jam tidak dikirim lagi. Renungan yang langsung tayang saat disimpan dikirim seketika.
+
+## Renungan
+
+- Tab **Renungan** di menu bawah untuk semua pengguna: **Baca** (hari ini, arsip, tandai sudah dibaca) dan, bagi Penulis Renungan dan Superadmin, **Kelola** (draf, terjadwal, terbit).
+- Role **Penulis Renungan** (izin `devotion.write`) punya kursi seperti role pengelola lain; Superadmin utama mengatur jumlahnya di Pengaturan → Kelola akun dan memberikan role-nya. Isi dan teks ayat diketik penulis sendiri.
+- Renungan bisa ditulis untuk hari apa pun. Draf dan yang belum tayang hanya terlihat penulis; yang sudah terbit tetap bisa diperbaiki tanpa notifikasi baru.
+- Popup renungan hari ini muncul sekali sehari per perangkat (penanda di penyimpanan browser) selama belum ditandai dibaca.
 
 ## Akun dan kata sandi
 

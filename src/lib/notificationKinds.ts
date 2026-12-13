@@ -3,6 +3,7 @@ export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERA
 
 export const NOTIF_KINDS = [
   { kind: "ULANG_TAHUN", audience: "SEMUA", label: "Ulang tahun jemaat", hint: "Pagi hari ketika ada jemaat yang berulang tahun. Satu pesan gabungan bila lebih dari satu orang; ulang tahun Anda sendiri tidak diberitahukan ke Anda." },
+  { kind: "RENUNGAN", audience: "SEMUA", label: "Renungan baru", hint: "Saat renungan yang dijadwalkan Penulis Renungan tayang (judul, ayat, dan awal isinya). Ketuk untuk membaca lengkap dan menandai sudah dibaca." },
   { kind: "PELAYAN_DIBERITAHU", audience: "PELAYAN", label: "Pemberitahuan jadwal dari Penjadwal", hint: "Saat Penjadwal menekan tombol beri tahu pelayan pada acara yang sudah terbit." },
   { kind: "PELAYAN_BATAL", audience: "PELAYAN", label: "Jadwal dibatalkan atau diganti", hint: "Saat acara terbit tempat Anda bertugas dibatalkan, atau tugas Anda dialihkan atau ditambahkan karena penggantian." },
   { kind: "PELAYAN_H1", audience: "PELAYAN", label: "Pengingat sehari sebelumnya", hint: "Satu pesan gabungan sore sebelum acara atau latihan. Tidak ada pengingat di hari tanpa jadwal." },

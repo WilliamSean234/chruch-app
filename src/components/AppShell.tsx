@@ -15,8 +15,10 @@ import { can, isSuperadmin, type AuthUser } from "@/lib/rbac";
 import { canScheduleInAnyGroup, isInAnyGroup } from "@/lib/groups";
 import { initials, ROLE_LABEL } from "@/lib/ui";
 import BrandMark from "@/components/ui/BrandMark";
+import RenunganPopup from "@/components/devotions/RenunganPopup";
+import { todayUnread } from "@/lib/devotions";
 
-export type NavKey = "saya" | "profil" | "kalender" | "jadwal" | "rapat" | "kelompok" | "template" | "orang" | "ruangan" | "notifikasi" | "log" | "pengaturan";
+export type NavKey = "saya" | "profil" | "kalender" | "renungan" | "jadwal" | "rapat" | "kelompok" | "template" | "orang" | "ruangan" | "notifikasi" | "log" | "pengaturan";
 
 const icon = (d: React.ReactNode) => (
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -25,6 +27,7 @@ const ICONS: Record<NavKey, React.ReactNode> = {
   saya: icon(<><path d="M5 21V8a7 7 0 0114 0v13" /><path d="M12 11v6M9 14h6" /></>),
   profil: icon(<><circle cx="12" cy="8" r="3.8" /><path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6" /></>),
   kalender: icon(<><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></>),
+  renungan: icon(<><path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 21.5v-16z" /><path d="M4 18.5A2.5 2.5 0 016.5 16H20" /></>),
   jadwal: icon(<><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>),
   rapat: icon(<><path d="M9 4h6a1 1 0 011 1v1H8V5a1 1 0 011-1z" /><path d="M6 6h12a1 1 0 011 1v13a1 1 0 01-1 1H6a1 1 0 01-1-1V7a1 1 0 011-1z" /><path d="M9 12h6M9 16h4" /></>),
   kelompok: icon(<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" />),
@@ -40,6 +43,7 @@ const ICONS: Record<NavKey, React.ReactNode> = {
 const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u: AuthUser, inGroup: boolean, scheduler: boolean) => boolean }[] = [
   { key: "saya", label: "Jadwal saya", href: "/saya", ready: true, show: (u) => can(u, "schedule.read-own") && !!u.personId },
   { key: "kalender", label: "Kalender", href: "/", ready: true, show: (u) => can(u, "calendar.read") },
+  { key: "renungan", label: "Renungan", href: "/renungan", ready: true, show: () => true },
   { key: "jadwal", label: "Jadwal acara", href: "/jadwal", ready: true, show: (u) => can(u, "event.write") || can(u, "assignment.write") },
   { key: "rapat", label: "Rapat", href: "/rapat", ready: true, show: (u, g) => isSuperadmin(u) || can(u, "event.write") || g },
   { key: "kelompok", label: "Kelompok", href: "/kelompok", ready: true, show: (u, g) => isSuperadmin(u) || g },
@@ -79,7 +83,7 @@ export async function visibleNav(user: AuthUser) {
 }
 
 /** Tab bawah di HP: hanya yang paling sering dipakai; sisanya ada di halaman Profil. */
-const TAB_KEYS: NavKey[] = ["saya", "kalender", "rapat"];
+const TAB_KEYS: NavKey[] = ["saya", "kalender", "renungan", "rapat"];
 
 export default async function AppShell({ active, title, subtitle, actions, back, hideTabs, children }: {
   active: NavKey; title: string; subtitle?: string; actions?: React.ReactNode;
@@ -95,6 +99,7 @@ export default async function AppShell({ active, title, subtitle, actions, back,
   const watchBadges = { pengaturan: nav.some((n) => n.key === "pengaturan"), jadwal: nav.some((n) => n.key === "jadwal") && can(user, "assignment.write") }; // hanya yang bisa menerima permintaan yang memantau
   const person = user.personId ? await prisma.person.findUnique({ where: { id: user.personId }, select: { name: true } }) : null;
   const church = await getChurchProfile(user.tenantId).catch(() => null);
+  const popup = active === "renungan" ? null : await todayUnread(user).catch(() => null); // renungan hari ini yang belum dibaca, untuk popup sekali sehari
   const email = (await auth())?.user?.email ?? "";
   const name = person?.name ?? (email.split("@")[0] || "Pengguna");
   const roleText = isSuperadmin(user) ? ROLE_LABEL.SUPERADMIN : [...new Set(user.roles.map((r) => ROLE_LABEL[r.code] ?? r.code))].join(", ") || "Anggota";
@@ -105,6 +110,7 @@ export default async function AppShell({ active, title, subtitle, actions, back,
   return (
     <div className="flex min-h-screen flex-wrap bg-[var(--bg)]">
       <BadgeLive initial={initialBadges} watch={watchBadges} />
+      <RenunganPopup item={popup} />
       <PresenceBeat />
       <SessionWatch userId={user.userId} />
       <aside className="relative hidden w-full flex-none flex-col gap-7 overflow-hidden border-r border-[var(--line)] bg-white px-[18px] pb-6 pt-7 md:sticky md:top-0 md:flex md:h-screen md:w-60 md:self-start">

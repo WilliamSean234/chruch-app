@@ -26,6 +26,7 @@ const PERMISSIONS = [
   "schedule.read-own",
   "audit.read", // membaca Log aktivitas (Superadmin dan Pengawas)
   "room.loan", // mencatat, mengubah, dan membatalkan peminjaman ruangan (Superadmin dan Admin Ruangan)
+  "devotion.write", // menulis, menjadwalkan, dan menghapus renungan (Superadmin dan Penulis Renungan)
 ] as const;
 
 const ROLES: { code: string; name: string; isSuperadmin?: boolean; permissions: string[] }[] = [
@@ -68,6 +69,12 @@ const ROLES: { code: string; name: string; isSuperadmin?: boolean; permissions: 
     code: "ADMIN_RUANGAN",
     name: "Admin Ruangan",
     permissions: ["room.loan", "calendar.read", "schedule.read-own"],
+  },
+  {
+    // menulis renungan harian: hanya boleh mengelola renungan. Membaca renungan boleh semua orang yang masuk.
+    code: "PENULIS_RENUNGAN",
+    name: "Penulis Renungan",
+    permissions: ["devotion.write", "calendar.read", "schedule.read-own"],
   },
   { code: "PELAYAN", name: "Pelayan", permissions: ["calendar.read", "schedule.read-own"] },
   {
