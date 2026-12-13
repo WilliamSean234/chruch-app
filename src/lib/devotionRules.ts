@@ -1,6 +1,6 @@
 /** Aturan renungan (murni, mudah diuji). */
 
-export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000 } as const;
+export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000, reflection: 600, prayer: 2000, shareLine: 300 } as const;
 
 /** Satu baris: spasi berlebih dirapikan. */
 export const tidyLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -31,4 +31,25 @@ export const NOTIFY_MAX_LATE_MS = 12 * 3_600_000;
 export function dueForNotice(d: { status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }, now: Date): boolean {
   if (!d.notify || d.notifiedAt || devotionState(d, now) !== "LIVE") return false;
   return now.getTime() - d.publishAt!.getTime() <= NOTIFY_MAX_LATE_MS;
+}
+
+/**
+ * Layar mode baca, berurutan. Ayat dan Renungan selalu ada; Refleksi, Doa, dan Bagikan hanya bila penulis mengisinya;
+ * Selesai selalu terakhir (di sini renungan ditandai sudah dibaca). Tanpa teks ayat, layar Ayat tetap memuat rujukannya.
+ */
+export type ReaderStep = "ayat" | "isi" | "refleksi" | "doa" | "bagikan" | "selesai";
+export function readerSteps(d: { reflection: string; prayer: string; shareLine: string }): ReaderStep[] {
+  const steps: ReaderStep[] = ["ayat", "isi"];
+  if (d.reflection.trim()) steps.push("refleksi");
+  if (d.prayer.trim()) steps.push("doa");
+  if (d.shareLine.trim()) steps.push("bagikan");
+  steps.push("selesai");
+  return steps;
+}
+
+/** Layar yang sedang aktif menurut posisi gulir: layar terakhir yang bagian atasnya sudah melewati 40% tinggi layar. */
+export function activeStep(tops: number[], scrollTop: number, height: number): number {
+  let a = 0;
+  for (let i = 0; i < tops.length; i++) if (tops[i]! <= scrollTop + height * 0.4) a = i;
+  return a;
 }

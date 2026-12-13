@@ -54,7 +54,7 @@ export default function RenunganPopup({ item }: { item: Item | null }) {
         <h2 id="ren-popup-title" className="m-0 pr-6 text-[22px] font-extrabold leading-tight">{item.title}</h2>
         <span className="text-[13px] font-bold text-[var(--gold-ink)]" style={c ? { color: c.ink } : undefined}>{item.reference}</span>
         <p className="m-0 text-[14.5px] font-medium leading-relaxed text-[#3d3a2c]">{item.excerpt}</p>
-        <Link href={`/renungan/${item.id}`} onClick={() => setOpen(false)} className="mt-2 flex h-12 items-center justify-center rounded-[14px] bg-[var(--primary)] text-[15px] font-extrabold text-white hover:brightness-110">Baca selengkapnya</Link>
+        <Link href={`/renungan/${item.id}`} onClick={() => setOpen(false)} className="mt-2 flex h-12 items-center justify-center rounded-[14px] bg-[var(--primary)] text-[15px] font-extrabold text-white hover:brightness-110">Mulai membaca</Link>
         <div className="flex gap-2">
           <button type="button" onClick={() => setOpen(false)} className="h-[42px] flex-1 rounded-[14px] border-[1.5px] border-[var(--line)] bg-white text-sm font-extrabold text-[var(--ink-2)] hover:bg-[var(--bg)]">Nanti saja</button>
           <button type="button" onClick={markRead} className="h-[42px] flex-1 rounded-[14px] border-[1.5px] border-[#bfe0d0] bg-white text-sm font-extrabold text-[#1F5F4A] hover:bg-[#f2faf6]">✓ Sudah dibaca</button>

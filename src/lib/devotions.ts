@@ -20,6 +20,9 @@ export const devotionBody = z.object({
   reference: z.string().transform(tidyLine).pipe(z.string().min(2, "Isi ayat rujukan.").max(DEVOTION_LIMITS.reference)),
   verseText: z.string().transform(tidyText).pipe(z.string().max(DEVOTION_LIMITS.verse, "Teks ayat terlalu panjang.")).default(""),
   body: z.string().transform(tidyText).pipe(z.string().min(10, "Isi renungan terlalu pendek.").max(DEVOTION_LIMITS.body, "Isi renungan terlalu panjang.")),
+  reflection: z.string().transform(tidyText).pipe(z.string().max(DEVOTION_LIMITS.reflection, "Refleksi terlalu panjang.")).default(""),
+  prayer: z.string().transform(tidyText).pipe(z.string().max(DEVOTION_LIMITS.prayer, "Doa terlalu panjang.")).default(""),
+  shareLine: z.string().transform(tidyText).pipe(z.string().max(DEVOTION_LIMITS.shareLine, "Kalimat bagikan terlalu panjang.")).default(""),
   /** DRAFT = simpan sebagai draf; SCHEDULE = jadwalkan pada date dan time (waktu setempat; lampau = tayang sekarang). */
   mode: z.enum(["DRAFT", "SCHEDULE"]),
   date: optional.refine((v) => !v || DATE_RE.test(v), "Tanggal tayang tidak valid."),
@@ -30,17 +33,17 @@ export const devotionBody = z.object({
 });
 export type DevotionBody = z.infer<typeof devotionBody>;
 
-type Row = { id: string; title: string; reference: string; verseText: string; body: string; status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null; authorName: string; updatedAt: Date; theme: ThemeRef | null };
+type Row = { id: string; title: string; reference: string; verseText: string; body: string; reflection: string; prayer: string; shareLine: string; status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null; authorName: string; updatedAt: Date; theme: ThemeRef | null };
 
 function dto(r: Row, now: Date, read?: boolean) {
   const state: DevotionState = devotionState(r, now);
   const at = r.publishAt ? localParts(r.publishAt) : null;
   return {
-    id: r.id, title: r.title, reference: r.reference, verseText: r.verseText, body: r.body, state, notify: r.notify, notified: !!r.notifiedAt,
+    id: r.id, title: r.title, reference: r.reference, verseText: r.verseText, body: r.body, reflection: r.reflection, prayer: r.prayer, shareLine: r.shareLine, state, notify: r.notify, notified: !!r.notifiedAt,
     publishAt: r.publishAt?.toISOString() ?? null, date: at?.date ?? null, time: at?.time ?? null, author: r.authorName, theme: r.theme ? { id: r.theme.id, name: r.theme.name, color: r.theme.color } : null, ...(read === undefined ? {} : { read }),
   };
 }
-const SELECT = { id: true, title: true, reference: true, verseText: true, body: true, status: true, publishAt: true, notify: true, notifiedAt: true, authorName: true, updatedAt: true, theme: { select: { id: true, name: true, color: true } } } as const;
+const SELECT = { id: true, title: true, reference: true, verseText: true, body: true, reflection: true, prayer: true, shareLine: true, status: true, publishAt: true, notify: true, notifiedAt: true, authorName: true, updatedAt: true, theme: { select: { id: true, name: true, color: true } } } as const;
 const liveWhere = (tenantId: string, now: Date) => ({ tenantId, deletedAt: null, status: "SCHEDULED", publishAt: { lte: now } });
 
 const readSet = async (userId: string, ids: string[]) => new Set((await prisma.devotionRead.findMany({ where: { userId, devotionId: { in: ids } }, select: { devotionId: true } })).map((r) => r.devotionId));
@@ -65,6 +68,16 @@ export async function getDevotion(u: AuthUser, id: string, now = new Date()) {
   const state = devotionState(r, now);
   if (state !== "LIVE" && !can(u, "devotion.write")) throw notFound("Renungan");
   return dto(r, now, state === "LIVE" ? (await readSet(u.userId, [id])).has(id) : undefined);
+}
+
+/** Renungan tayang berikutnya untuk dibaca: yang belum dibaca pengguna ini (30 hari terakhir), terbaru dulu, selain renungan ini. */
+export async function nextUnread(u: AuthUser, exceptId: string, now = new Date()) {
+  const since = new Date(now.getTime() - UNREAD_WINDOW_DAYS * 86_400_000);
+  const r = await prisma.devotion.findFirst({
+    where: { ...liveWhere(u.tenantId, now), id: { not: exceptId }, publishAt: { gte: since, lte: now }, reads: { none: { userId: u.userId } } },
+    orderBy: { publishAt: "desc" }, select: { id: true, title: true, reference: true, theme: { select: { id: true, name: true, color: true } } },
+  });
+  return r ?? null;
 }
 
 /** Tandai sudah dibaca (hanya renungan yang sudah tayang). Boleh berulang. */
@@ -117,7 +130,7 @@ export async function createDevotion(u: AuthUser, b: DevotionBody, now = new Dat
   const authorName = await authorOf(u);
   const themeId = await resolveTheme(u.tenantId, b.themeId);
   const row = await prisma.devotion.create({
-    data: { tenantId: u.tenantId, themeId, title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt, notify: b.notify, authorId: u.userId, authorName },
+    data: { tenantId: u.tenantId, themeId, title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, reflection: b.reflection, prayer: b.prayer, shareLine: b.shareLine, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt, notify: b.notify, authorId: u.userId, authorName },
     select: SELECT,
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "devotion.create", entity: "Devotion", entityId: row.id, payload: { name: row.title, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt: publishAt?.toISOString() ?? null, tema: row.theme?.name ?? null } });
@@ -134,7 +147,7 @@ export async function updateDevotion(u: AuthUser, id: string, b: DevotionBody, n
   const cur = await prisma.devotion.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null }, select: SELECT });
   if (!cur) throw notFound("Renungan");
   const live = devotionState(cur, now) === "LIVE";
-  const content = { title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, themeId: await resolveTheme(u.tenantId, b.themeId) };
+  const content = { title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, reflection: b.reflection, prayer: b.prayer, shareLine: b.shareLine, themeId: await resolveTheme(u.tenantId, b.themeId) };
   let data: Record<string, unknown> = content;
   let publishAt = cur.publishAt;
   if (!live) {

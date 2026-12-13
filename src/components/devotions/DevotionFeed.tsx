@@ -84,9 +84,9 @@ export default function DevotionFeed({ initial, next: initialNext, canWrite = fa
           {first!.verseText && <blockquote style={{ borderColor: fc ? fc.solid : "var(--gold)" }} className="m-0 whitespace-pre-line border-l-[3px] pl-3 text-[14.5px] font-semibold italic leading-relaxed text-[#3d3a2c]">{first!.verseText}</blockquote>}
           <p className="m-0 line-clamp-6 whitespace-pre-line text-[15px] font-medium leading-relaxed text-[#33301f]">{first!.body}</p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Link href={`/renungan/${first!.id}`} className="text-sm font-extrabold text-[var(--primary-ink)] hover:underline">Baca lengkap ›</Link>
+            <Link href={`/renungan/${first!.id}`} className="flex h-10 items-center rounded-xl bg-[var(--primary)] px-4 text-[13px] font-extrabold text-white hover:brightness-110">Mulai membaca ›</Link>
             {first!.read ? <span className="text-[13px] font-extrabold text-[#1F5F4A]">✓ Sudah dibaca</span>
-              : <button type="button" onClick={() => markLatest(first!.id)} className="rounded-xl bg-[var(--primary)] px-4 py-2 text-[13px] font-extrabold text-white hover:brightness-110">Tandai sudah dibaca</button>}
+              : <button type="button" onClick={() => markLatest(first!.id)} className="rounded-xl border border-[#D0D3E8] bg-white px-4 py-2 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Tandai sudah dibaca</button>}
           </div>
         </article>
       ) : null}

@@ -591,6 +591,9 @@ model Devotion {
   title       String
   reference   String // ayat rujukan, mis. "Markus 4:35-41"
   verseText   String    @default("") // teks ayat, diketik penulis
+  reflection  String    @default("") // pertanyaan refleksi (opsional)
+  prayer      String    @default("") // doa (opsional)
+  shareLine   String    @default("") // kalimat "Bagikan imanmu" (opsional)
   body        String // isi renungan
   status      String    @default("DRAFT") // DRAFT | SCHEDULED
   publishAt   DateTime? @db.Timestamptz(3) // wajib bila SCHEDULED

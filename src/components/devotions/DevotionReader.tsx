@@ -1,0 +1,222 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { callApi, errMsg } from "@/components/jadwal/api";
+import { showToast } from "@/components/ui/Toast";
+import { themeColor } from "@/lib/devotionThemeColors";
+import { activeStep, readerSteps, type ReaderStep } from "@/lib/devotionRules";
+import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
+
+export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "prayer" | "shareLine" | "state" | "publishAt" | "author" | "theme" | "read">;
+export type NextItem = { id: string; title: string; reference: string; theme: { id: string; name: string; color: string } | null } | null;
+
+const DARK = "#0b0d16";
+/** Sudut gradien tiap layar dibuat berbeda sedikit supaya terasa berpindah, dengan warna tema yang sama. */
+const ANGLES = [160, 200, 150, 190, 170, 210];
+
+const mix = (color: string, pct: number, base = DARK) => `color-mix(in srgb, ${color} ${pct}%, ${base})`;
+
+const LABEL: Record<ReaderStep, string> = { ayat: "Ayat", isi: "Renungan", refleksi: "Refleksi", doa: "Doa", bagikan: "Bagikan imanmu", selesai: "Selesai" };
+
+/**
+ * Mode baca renungan layar penuh ala cerita: geser ke atas untuk pindah layar (Ayat, Renungan, Refleksi, Doa, Bagikan imanmu, Selesai).
+ * Latar gelap berwarna tema. Layar terakhir menandai renungan sudah dibaca. `preview` dipakai penulis untuk melihat hasil sebelum terbit:
+ * tidak menandai dibaca dan tidak memuat renungan berikutnya.
+ */
+export default function DevotionReader({ d, canWrite = false, next = null, preview = false, onClose }: { d: ReaderData; canWrite?: boolean; next?: NextItem; preview?: boolean; onClose?: () => void }) {
+  const router = useRouter();
+  const live = d.state === "LIVE" && !preview;
+  const c = themeColor(d.theme ? d.theme.color : "gold");
+  const steps = useMemo(() => readerSteps(d), [d]);
+  const box = useRef<HTMLDivElement>(null);
+  const refs = useRef<(HTMLElement | null)[]>([]);
+  const [active, setActive] = useState(0);
+  const [read, setRead] = useState(!!d.read);
+  const marking = useRef(false);
+  const [auto, setAuto] = useState(true); // tandai dibaca otomatis di layar terakhir; mati setelah pengguna membatalkan
+
+  const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
+  const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
+
+  const onScroll = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    setActive(activeStep(refs.current.map((r) => r?.offsetTop ?? 0), el.scrollTop, el.clientHeight));
+  }, []);
+
+  const goTo = useCallback((i: number) => {
+    const to = refs.current[Math.max(0, Math.min(i, steps.length - 1))];
+    if (to && box.current) box.current.scrollTo({ top: to.offsetTop, behavior: "smooth" });
+  }, [steps.length]);
+
+  const close = () => (onClose ? onClose() : router.push("/renungan"));
+
+  // Kunci gulir halaman di belakang dan beri fokus ke pembaca supaya tombol panah bekerja.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    box.current?.focus({ preventScroll: true });
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  // Layar terakhir terlihat = selesai dibaca.
+  const doneRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!live || !auto || read || !doneRef.current || !box.current) return;
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting) || marking.current) return;
+      marking.current = true;
+      void callApi("POST", `/api/v1/devotions/${d.id}/read`, { read: true }).then((r) => {
+        if (r.ok) setRead(true); else { marking.current = false; showToast(errMsg(r.data), "error"); }
+      });
+    }, { root: box.current, threshold: 0.6 });
+    io.observe(doneRef.current);
+    return () => io.disconnect();
+  }, [live, auto, read, d.id]);
+
+  const share = async () => {
+    const url = preview ? "" : `${window.location.origin}/renungan/${d.id}`;
+    const text = [d.shareLine.trim() || d.title, d.reference, url].filter(Boolean).join("\n");
+    try {
+      if (navigator.share) { await navigator.share({ title: d.title, text: [d.shareLine.trim() || d.title, d.reference].join("\n"), ...(url ? { url } : {}) }); return; }
+      await navigator.clipboard.writeText(text);
+      showToast("Disalin ke papan klip");
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return; // pengguna menutup lembar bagikan
+      showToast("Tidak bisa membagikan dari sini", "error");
+    }
+  };
+
+  const unread = async () => {
+    const r = await callApi("POST", `/api/v1/devotions/${d.id}/read`, { read: false });
+    if (!r.ok) { showToast(errMsg(r.data), "error"); return; }
+    marking.current = false; setAuto(false); setRead(false);
+    showToast("Ditandai belum dibaca");
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); goTo(active + 1); }
+    else if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); goTo(active - 1); }
+    else if (e.key === "Escape") close();
+  };
+
+  const bg = (i: number) => ({ background: `linear-gradient(${ANGLES[i % ANGLES.length]}deg, ${mix(c.solid, 72)} 0%, ${mix(c.solid, 26)} 52%, ${DARK} 100%)` });
+  const btn = "grid size-10 place-items-center rounded-full bg-white/12 text-white backdrop-blur hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  const kicker = "text-[12px] font-extrabold uppercase tracking-[0.14em]";
+
+  return (
+    <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onKeyDown={onKey} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {steps.map((s, i) => (
+          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] snap-start snap-always flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
+            <div className="mx-auto w-full max-w-[460px]">
+              {s === "ayat" && (
+                <div className="flex flex-col gap-5">
+                  {d.theme && <span className="self-start rounded-full bg-white/14 px-3 py-1 text-[12px] font-extrabold">{d.theme.name}</span>}
+                  <span className={kicker} style={{ color: accent }}>{today ? "Ayat hari ini" : "Ayat"}</span>
+                  {d.verseText ? (
+                    <>
+                      <p className="m-0 whitespace-pre-line font-serif text-[28px] font-medium leading-[1.4] sm:text-[32px]">{d.verseText}</p>
+                      <span className="text-[15px] font-bold" style={{ color: accent }}>{d.reference}</span>
+                    </>
+                  ) : (
+                    <>
+                      <h1 className="m-0 font-serif text-[32px] font-medium leading-[1.25] sm:text-[36px]">{d.title}</h1>
+                      <span className="text-[16px] font-bold" style={{ color: accent }}>{d.reference}</span>
+                    </>
+                  )}
+                  {!live && !preview && <p className="m-0 rounded-xl bg-black/30 px-3 py-2 text-[13px] font-bold text-[#f5deb0]">{d.state === "DRAFT" ? "Draf: belum tayang." : `Terjadwal tayang ${d.publishAt ? `${dayLabel(d.publishAt)}, ${timeLabel(d.publishAt)}` : ""}.`}</p>}
+                </div>
+              )}
+
+              {s === "isi" && (
+                <div className="flex flex-col gap-4">
+                  <span className={kicker} style={{ color: accent }}>Renungan</span>
+                  <h2 className="m-0 text-[26px] font-extrabold leading-tight tracking-tight">{d.title}</h2>
+                  <div className="whitespace-pre-line text-[17px] font-medium leading-[1.75] text-white/90">{d.body}</div>
+                  <p className="m-0 text-[13px] font-semibold text-white/60">Ditulis oleh {d.author}</p>
+                </div>
+              )}
+
+              {s === "refleksi" && (
+                <div className="flex flex-col gap-5">
+                  <span className={kicker} style={{ color: accent }}>Refleksi</span>
+                  <p className="m-0 whitespace-pre-line font-serif text-[26px] font-medium leading-[1.45]">{d.reflection}</p>
+                </div>
+              )}
+
+              {s === "doa" && (
+                <div className="flex flex-col gap-5">
+                  <span className={kicker} style={{ color: accent }}>Doa</span>
+                  <p className="m-0 whitespace-pre-line text-[18px] font-medium italic leading-[1.8] text-white/90">{d.prayer}</p>
+                </div>
+              )}
+
+              {s === "bagikan" && (
+                <div className="flex flex-col gap-6">
+                  <span className={kicker} style={{ color: accent }}>Bagikan imanmu</span>
+                  <p className="m-0 whitespace-pre-line font-serif text-[26px] font-medium leading-[1.45]">{d.shareLine}</p>
+                  <button type="button" onClick={share} className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-extrabold text-[#161a33] hover:bg-white/90">
+                    <ShareIcon /> Bagikan ke teman
+                  </button>
+                </div>
+              )}
+
+              {s === "selesai" && (
+                <div className="flex flex-col items-center gap-5 text-center">
+                  <span className="grid size-16 place-items-center rounded-full bg-white/14 text-3xl" aria-hidden="true">{preview || !live ? "✦" : read ? "✓" : "…"}</span>
+                  <h2 className="m-0 text-[26px] font-extrabold tracking-tight">{preview ? "Akhir pratinjau" : live ? (read ? "Renungan selesai" : "Menandai…") : "Akhir renungan"}</h2>
+                  {live && read && <p className="m-0 text-[14px] font-medium text-white/70">Sudah ditandai dibaca.{" "}<button type="button" onClick={unread} className="font-bold underline underline-offset-2">Batalkan</button></p>}
+                  {preview && <button type="button" onClick={close} className="h-12 rounded-2xl bg-white px-6 text-[15px] font-extrabold text-[#161a33]">Kembali ke formulir</button>}
+                  {!preview && live && next && (
+                    <Link href={`/renungan/${next.id}`} className="mt-2 flex w-full flex-col gap-1 rounded-2xl border border-white/20 bg-white/10 p-4 text-left hover:bg-white/15">
+                      <span className="text-[11.5px] font-extrabold uppercase tracking-[0.14em]" style={{ color: accent }}>Berikutnya</span>
+                      <span className="text-[17px] font-extrabold leading-snug">{next.title}</span>
+                      <span className="text-[13px] font-semibold text-white/70">{next.reference}{next.theme ? ` · ${next.theme.name}` : ""}</span>
+                    </Link>
+                  )}
+                  {!preview && live && !next && read && <p className="m-0 text-[14px] font-medium text-white/70">Semua renungan terbaru sudah Anda baca.</p>}
+                  {!preview && <Link href="/renungan" className="text-[14px] font-bold underline underline-offset-2">Semua renungan</Link>}
+                </div>
+              )}
+            </div>
+
+            {i < steps.length - 1 && i === active && (
+              <button type="button" onClick={() => goTo(i + 1)} className="absolute inset-x-0 bottom-6 mx-auto flex flex-col items-center gap-1 text-[12px] font-bold text-white/65 hover:text-white" aria-label="Lanjut ke layar berikutnya">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="animate-bounce"><path d="m6 15 6-6 6 6" /></svg>
+                Geser ke atas
+              </button>
+            )}
+          </section>
+        ))}
+      </div>
+
+      {/* Bilah atas dan penanda kemajuan tetap di tempat saat layar berpindah. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))]">
+        <button type="button" onClick={close} aria-label={preview ? "Tutup pratinjau" : "Kembali"} className={`${btn} pointer-events-auto`}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+        </button>
+        <div className="pointer-events-auto flex items-center gap-2">
+          {canWrite && !preview && <Link href={`/renungan/${d.id}/ubah`} className="flex h-10 items-center rounded-full bg-white/12 px-4 text-[13px] font-extrabold text-white backdrop-blur hover:bg-white/20">Ubah</Link>}
+          <button type="button" onClick={share} aria-label="Bagikan" className={btn}><ShareIcon /></button>
+        </div>
+      </div>
+
+      <nav aria-label="Posisi layar" className="absolute right-2.5 top-1/2 flex -translate-y-1/2 flex-col gap-1.5 rounded-full bg-black/25 px-1.5 py-2.5 backdrop-blur">
+        {steps.map((s, i) => (
+          <button key={s} type="button" onClick={() => goTo(i)} aria-label={LABEL[s]} aria-current={i === active} className="grid size-4 place-items-center">
+            <span className={`block rounded-full transition-all ${i === active ? "h-5 w-1.5 bg-white" : "size-1.5 bg-white/45"}`} />
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 8 5-5 5 5" /><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
+  );
+}

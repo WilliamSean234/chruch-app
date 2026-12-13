@@ -9,8 +9,25 @@ import { showToast } from "@/components/ui/Toast";
 import Link from "next/link";
 import { themeColor } from "@/lib/devotionThemeColors";
 import { dayLabel, timeLabel, type DevotionItem, type ThemeItem } from "./devotionUi";
+import DevotionReader from "./DevotionReader";
 
 const label = "text-xs font-extrabold text-[var(--ink-2)]";
+const area = "w-full rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 text-sm font-medium leading-relaxed";
+
+/** Satu bagian formulir yang sejajar dengan satu layar di mode baca. */
+function Part({ n, title, hint, optional, children }: { n: number; title: string; hint: string; optional?: boolean; children: React.ReactNode }) {
+  return (
+    <fieldset className="m-0 flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--line)] p-4">
+      <legend className="flex items-center gap-2 px-1">
+        <span className="grid size-6 place-items-center rounded-full bg-[var(--primary-soft)] text-[12px] font-extrabold text-[var(--primary-ink)]">{n}</span>
+        <span className="text-sm font-extrabold">{title}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${optional ? "bg-[var(--bg)] text-[var(--ink-2)]" : "bg-[#FBEFD6] text-[#6F4304]"}`}>{optional ? "opsional" : "wajib"}</span>
+      </legend>
+      <p className="m-0 text-xs font-medium leading-relaxed text-[var(--ink-2)]">{hint}</p>
+      {children}
+    </fieldset>
+  );
+}
 
 /**
  * Menulis atau mengubah renungan. Selama belum tayang semuanya bisa diubah (termasuk dijadikan draf atau dijadwal ulang).
@@ -23,6 +40,10 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const [reference, setReference] = useState(initial?.reference ?? "");
   const [verseText, setVerseText] = useState(initial?.verseText ?? "");
   const [body, setBody] = useState(initial?.body ?? "");
+  const [reflection, setReflection] = useState(initial?.reflection ?? "");
+  const [prayer, setPrayer] = useState(initial?.prayer ?? "");
+  const [shareLine, setShareLine] = useState(initial?.shareLine ?? "");
+  const [preview, setPreview] = useState(false);
   const [date, setDate] = useState(initial?.date ?? today);
   const [time, setTime] = useState(initial?.time ?? "07:00");
   const [notify, setNotify] = useState(initial?.notify ?? true);
@@ -33,7 +54,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const save = async (mode: "DRAFT" | "SCHEDULE") => {
     setError(null);
     setBusy(true);
-    const payload = { title, reference, verseText, body, mode, date: mode === "SCHEDULE" ? date : null, time: mode === "SCHEDULE" ? time : null, notify, themeId };
+    const payload = { title, reference, verseText, body, reflection, prayer, shareLine, mode, date: mode === "SCHEDULE" ? date : null, time: mode === "SCHEDULE" ? time : null, notify, themeId };
     const r = initial ? await callApi("PUT", `/api/v1/devotions/${initial.id}`, payload) : await callApi("POST", "/api/v1/devotions", payload);
     setBusy(false);
     if (!r.ok) { setError(errMsg(r.data)); return; }
@@ -75,13 +96,34 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
       </div>
       <label className="flex flex-col gap-1.5"><span className={label}>Judul</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Mis. Tenang di Tengah Badai" className={inputCls} /></label>
-      <label className="flex flex-col gap-1.5"><span className={label}>Ayat rujukan</span>
-        <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} placeholder="Mis. Markus 4:35–41" className={inputCls} /></label>
-      <label className="flex flex-col gap-1.5"><span className={label}>Teks ayat (diketik penulis, boleh dikosongkan)</span>
-        <textarea value={verseText} onChange={(e) => setVerseText(e.target.value)} maxLength={3000} rows={3} className="w-full rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 text-sm font-semibold italic leading-relaxed" /></label>
-      <label className="flex flex-col gap-1.5"><span className={label}>Isi renungan</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} rows={9} className="w-full rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 text-sm font-medium leading-relaxed" />
-        <span className="text-right text-xs font-semibold text-[var(--ink-2)]">{body.length}/10000</span></label>
+
+      <Part n={1} title="Ayat" hint="Layar pertama yang dilihat pembaca: teks ayat dengan huruf besar. Teks diketik penulis sendiri; bila dikosongkan, layar ini menampilkan judul dan rujukan.">
+        <label className="flex flex-col gap-1.5"><span className={label}>Ayat rujukan</span>
+          <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} placeholder="Mis. Markus 4:35–41" className={inputCls} /></label>
+        <label className="flex flex-col gap-1.5"><span className={label}>Teks ayat</span>
+          <textarea value={verseText} onChange={(e) => setVerseText(e.target.value)} maxLength={3000} rows={3} className={`${area} font-semibold italic`} /></label>
+      </Part>
+
+      <Part n={2} title="Isi renungan" hint="Bacaan utama. Pisahkan paragraf dengan satu baris kosong supaya enak dibaca.">
+        <textarea aria-label="Isi renungan" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} rows={9} className={area} />
+        <span className="text-right text-xs font-semibold text-[var(--ink-2)]">{body.length}/10000</span>
+      </Part>
+
+      <Part n={3} title="Refleksi" optional hint="Satu pertanyaan untuk direnungkan pembaca. Kosong = layar ini tidak ditampilkan.">
+        <textarea aria-label="Refleksi" value={reflection} onChange={(e) => setReflection(e.target.value)} maxLength={600} rows={3} placeholder="Mis. Di bagian hidup mana Anda perlu mempercayakan badai itu kepada Tuhan hari ini?" className={area} />
+      </Part>
+
+      <Part n={4} title="Doa" optional hint="Doa penutup. Kosong = layar ini tidak ditampilkan.">
+        <textarea aria-label="Doa" value={prayer} onChange={(e) => setPrayer(e.target.value)} maxLength={2000} rows={4} placeholder="Mis. Tuhan, ajar kami tenang di tengah badai…" className={area} />
+      </Part>
+
+      <Part n={5} title="Bagikan imanmu" optional hint="Satu kalimat yang pas dibagikan ke teman, dengan tombol Bagikan di layarnya. Kosong = layar ini tidak ditampilkan.">
+        <textarea aria-label="Bagikan imanmu" value={shareLine} onChange={(e) => setShareLine(e.target.value)} maxLength={300} rows={2} placeholder="Mis. Badai boleh datang, tetapi Tuhan tetap di perahu bersama kita." className={area} />
+      </Part>
+
+      <button type="button" onClick={() => setPreview(true)} disabled={!reference.trim() || !body.trim()} className="flex h-11 items-center justify-center gap-2 self-start rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50">
+        ▶ Pratinjau seperti pembaca
+      </button>
 
       {!live && (
         <div className="flex flex-col gap-3 rounded-2xl bg-[var(--bg)] p-4">
@@ -111,6 +153,10 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
         {initial && <button type="button" disabled={busy} onClick={remove} className="h-11 rounded-xl border border-[#efc7c1] bg-white px-4 text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus</button>}
         <button type="button" onClick={() => router.push("/renungan?tab=kelola")} className="text-sm font-bold text-[var(--ink-2)] hover:underline">Batal</button>
       </div>
+      {preview && (
+        <DevotionReader preview onClose={() => setPreview(false)}
+          d={{ id: initial?.id ?? "pratinjau", title: title.trim() || "Judul renungan", reference: reference.trim(), verseText: verseText.trim(), body: body.trim(), reflection: reflection.trim(), prayer: prayer.trim(), shareLine: shareLine.trim(), state: "LIVE", publishAt: new Date().toISOString(), author: initial?.author ?? "Anda", theme: themes.find((t) => t.id === themeId) ?? null }} />
+      )}
     </form>
   );
 }
