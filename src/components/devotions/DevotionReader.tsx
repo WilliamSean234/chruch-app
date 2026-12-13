@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
-import { activeStep, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
+import { activeStep, pageTarget, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
 import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
@@ -46,33 +46,59 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
   const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
 
-  // Satu gerakan jari hanya boleh maju atau mundur satu layar: kelebihan gulir (lontaran jari yang kencang) dipotong.
-  const start = useRef<number | null>(null);
+  // Gulir bebas; saat jari dilepas pindah layar hanya bila sudah ditarik cukup jauh (pageTarget), tidak pernah melompati layar.
+  const origin = useRef(0);
   const touching = useRef(false);
+  const animating = useRef(false);
+  const anim = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const begin = useCallback(() => {
+
+  const stopAnim = useCallback(() => {
+    cancelAnimationFrame(anim.current);
+    animating.current = false;
+    if (box.current) box.current.style.overflowY = "";
+  }, []);
+
+  const animateTo = useCallback((y: number) => {
     const el = box.current;
     if (!el) return;
-    start.current = activeStep(refs.current.map((r) => r?.offsetTop ?? 0), el.scrollTop, el.clientHeight);
-  }, []);
-  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
+    cancelAnimationFrame(anim.current);
+    const from = el.scrollTop;
+    if (Math.abs(y - from) < 1) { stopAnim(); origin.current = y; return; }
+    el.style.overflowY = "hidden"; // menghentikan luncuran sisa jari
+    el.scrollTop = from;
+    animating.current = true;
+    const t0 = performance.now();
+    const dur = Math.min(420, 180 + Math.abs(y - from) * 0.3);
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / dur);
+      el.scrollTop = from + (y - from) * (1 - Math.pow(1 - k, 3));
+      if (k < 1) anim.current = requestAnimationFrame(step);
+      else { stopAnim(); origin.current = y; }
+    };
+    anim.current = requestAnimationFrame(step);
+  }, [stopAnim]);
+
+  const evaluate = useCallback(() => {
+    const el = box.current;
+    if (!el || touching.current || animating.current) return;
+    const tops = refs.current.map((r) => r?.offsetTop ?? 0);
+    const heights = refs.current.map((r) => r?.offsetHeight ?? 0);
+    const to = pageTarget(tops, heights, el.clientHeight, el.scrollTop, origin.current);
+    if (to === null) origin.current = el.scrollTop; else animateTo(to);
+  }, [animateTo]);
 
   const armSettle = useCallback(() => {
     if (settle.current) clearTimeout(settle.current);
-    settle.current = setTimeout(() => { if (!touching.current) start.current = null; }, 180);
-  }, []);
+    settle.current = setTimeout(evaluate, 140);
+  }, [evaluate]);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); cancelAnimationFrame(anim.current); }, []);
 
   const onScroll = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
-    if (start.current !== null) {
-      const hi = tops[Math.min(start.current + 1, tops.length - 1)] ?? el.scrollTop;
-      const lo = tops[Math.max(start.current - 1, 0)] ?? el.scrollTop;
-      if (el.scrollTop > hi) el.scrollTop = hi;
-      else if (el.scrollTop < lo) el.scrollTop = lo;
-    }
-    armSettle();
+    if (!animating.current) armSettle();
     setActive(activeStep(tops, el.scrollTop, el.clientHeight));
     // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
     const pos = stepPosition(tops, el.scrollTop);
@@ -80,10 +106,9 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   }, [armSettle]);
 
   const goTo = useCallback((i: number) => {
-    start.current = null; // lompatan yang disengaja (tombol, panah) tidak dipotong
     const to = refs.current[Math.max(0, Math.min(i, steps.length - 1))];
-    if (to && box.current) box.current.scrollTo({ top: to.offsetTop, behavior: "smooth" });
-  }, [steps.length]);
+    if (to) animateTo(to.offsetTop);
+  }, [steps.length, animateTo]);
 
   const close = () => (onClose ? onClose() : router.push("/renungan"));
 
@@ -206,9 +231,9 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   return (
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
-      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={() => { touching.current = true; begin(); }} onTouchEnd={() => { touching.current = false; armSettle(); }} onTouchCancel={() => { touching.current = false; }} onWheel={() => { if (start.current === null) begin(); }} onKeyDown={onKey} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={() => { if (animating.current) stopAnim(); touching.current = true; }} onTouchEnd={() => { touching.current = false; evaluate(); armSettle(); }} onTouchCancel={() => { touching.current = false; armSettle(); }} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
-          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] snap-start snap-always flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
+          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
             <div className="mx-auto w-full max-w-[460px]">
               {s === "ayat" && (
                 <div className="flex flex-col gap-5">

@@ -93,3 +93,31 @@ export function stepPosition(tops: number[], scrollTop: number): number {
   }
   return tops.length - 1;
 }
+
+/**
+ * Pindah layar di pembaca renungan. Gulir bebas selama jari menarik; saat dilepas (atau gulir berhenti)
+ * pembaca hanya pindah ke layar tetangga bila sudah ditarik cukup jauh (bawaan 40% jarak antar layar),
+ * selain itu kembali ke layar asal. Tidak pernah melompati lebih dari satu layar.
+ * Layar yang lebih tinggi dari tampilan boleh digulir bebas di dalamnya.
+ * Mengembalikan posisi tujuan, atau null bila posisi sudah baik (tidak perlu digeser).
+ */
+export function pageTarget(tops: number[], heights: number[], viewport: number, pos: number, origin: number, threshold = 0.4): number | null {
+  const n = tops.length;
+  if (n === 0) return null;
+  const ends = tops.map((t, i) => Math.max(t, t + (heights[i] ?? viewport) - viewport));
+  let o = 0;
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = origin < tops[i]! ? tops[i]! - origin : origin > ends[i]! ? origin - ends[i]! : 0;
+    if (d < best) { best = d; o = i; }
+  }
+  if (pos >= tops[o]! - 0.5 && pos <= ends[o]! + 0.5) return null;
+  if (pos > ends[o]!) {
+    if (o >= n - 1) return ends[o]!;
+    const progress = (pos - ends[o]!) / Math.max(1, tops[o + 1]! - ends[o]!);
+    return progress >= threshold ? tops[o + 1]! : ends[o]!;
+  }
+  if (o === 0) return tops[0]!;
+  const progress = (tops[o]! - pos) / Math.max(1, tops[o]! - ends[o - 1]!);
+  return progress >= threshold ? ends[o - 1]! : tops[o]!;
+}
