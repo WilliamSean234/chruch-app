@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
  * - Berhenti bila tab tersembunyi atau pengguna diam 10 menit (supaya database gratis boleh tidur); lanjut begitu ada gerakan.
  * - Bila angka berubah, kejadian "badges:changed" dikirim supaya daftar di halaman (permintaan pengganti, permintaan daftar) ikut dimuat ulang.
  */
-export type BadgeCounts = { pengaturan: number; jadwal: number };
+export type BadgeCounts = { pengaturan: number; jadwal: number; renungan: number };
 export type BadgeKey = keyof BadgeCounts;
 
 export const BADGES_REFRESH = "badges:refresh";
@@ -24,7 +24,7 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 
 /** Simpan angka baru; true bila berbeda dari sebelumnya. */
 function setCounts(next: BadgeCounts): boolean {
-  if (store && store.pengaturan === next.pengaturan && store.jadwal === next.jadwal) return false;
+  if (store && store.pengaturan === next.pengaturan && store.jadwal === next.jadwal && store.renungan === next.renungan) return false;
   const first = store === null;
   store = next;
   subs.forEach((f) => f());
@@ -34,11 +34,11 @@ function setCounts(next: BadgeCounts): boolean {
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** Pasang sekali per halaman (di AppShell): menyalin angka dari server dan, bila ada yang dipantau, menjalankan pembaruan langsung. */
-export function BadgeLive({ initial, watch }: { initial: BadgeCounts; watch: { pengaturan: boolean; jadwal: boolean } }) {
+export function BadgeLive({ initial, watch }: { initial: BadgeCounts; watch: { pengaturan: boolean; jadwal: boolean; renungan: boolean } }) {
   // halaman baru dari server selalu lebih segar daripada angka lama di penyimpan
-  useIsoLayoutEffect(() => { setCounts(initial); }, [initial.pengaturan, initial.jadwal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useIsoLayoutEffect(() => { setCounts(initial); }, [initial.pengaturan, initial.jadwal, initial.renungan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const on = watch.pengaturan || watch.jadwal;
+  const on = watch.pengaturan || watch.jadwal || watch.renungan;
   useEffect(() => {
     if (!on) return;
     let stopped = false, inflight = false, queued = false;
@@ -54,7 +54,7 @@ export function BadgeLive({ initial, watch }: { initial: BadgeCounts; watch: { p
         const r = await fetch("/api/v1/me/badges", { cache: "no-store" });
         if (r.ok) {
           const d = (await r.json()) as Partial<BadgeCounts>;
-          if (setCounts({ pengaturan: d.pengaturan ?? 0, jadwal: d.jadwal ?? 0 })) window.dispatchEvent(new Event(BADGES_CHANGED));
+          if (setCounts({ pengaturan: d.pengaturan ?? 0, jadwal: d.jadwal ?? 0, renungan: d.renungan ?? 0 })) window.dispatchEvent(new Event(BADGES_CHANGED));
         }
       } catch { /* jaringan putus: coba lagi pada giliran berikutnya */ }
       finally { inflight = false; if (queued) { queued = false; void pull(); } }
@@ -117,4 +117,11 @@ export function LiveTabBadge({ badgeKey, initial }: { badgeKey: BadgeKey; initia
   const n = useBadge([badgeKey], initial);
   if (n <= 0) return null;
   return <span className="ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#B8860B] px-1 text-[11px] font-extrabold text-white max-md:absolute max-md:right-0.5 max-md:top-0 max-md:ml-0 max-md:h-4 max-md:min-w-4 max-md:px-1 max-md:text-[10px] max-md:ring-2 max-md:ring-white" aria-label={`${n} menunggu`}>{n > 99 ? "99+" : n}</span>;
+}
+
+/** Gelembung angka renungan belum dibaca di atas ikon tab bawah (HP). */
+export function LiveTabCount({ badgeKey, initial }: { badgeKey: BadgeKey; initial: number }) {
+  const n = useBadge([badgeKey], initial);
+  if (n <= 0) return null;
+  return <span className="absolute -right-3 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#B8860B] px-1 text-[10.5px] font-extrabold leading-none text-white ring-2 ring-white" aria-label={`${n} belum dibaca`}>{n > 99 ? "99+" : n}</span>;
 }

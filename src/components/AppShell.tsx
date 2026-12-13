@@ -4,7 +4,7 @@ import SessionWatch from "@/components/ui/SessionWatch";
 import AvatarFlower from "@/components/ui/AvatarFlower";
 import { hasFlower } from "@/lib/personalTouch";
 import { logoutAction } from "@/lib/logoutAction";
-import { BadgeLive, LiveNavBadge, LiveNavDot } from "@/components/ui/LiveBadges";
+import { BadgeLive, LiveNavBadge, LiveNavDot, LiveTabCount } from "@/components/ui/LiveBadges";
 import Link from "next/link";
 import { getChurchProfile } from "@/lib/church";
 import { redirect } from "next/navigation";
@@ -77,8 +77,8 @@ export async function visibleNav(user: AuthUser) {
   const counts = await badgeCounts(user);
   return items.map((n) => ({
     key: n.key, label: n.label, href: n.href, ready: n.ready, icon: ICONS[n.key],
-    badge: n.key === "pengaturan" ? counts.pengaturan : n.key === "jadwal" ? counts.jadwal : 0,
-    badgeKey: n.key === "pengaturan" ? ("pengaturan" as const) : n.key === "jadwal" ? ("jadwal" as const) : null,
+    badge: n.key === "pengaturan" ? counts.pengaturan : n.key === "jadwal" ? counts.jadwal : n.key === "renungan" ? counts.renungan : 0,
+    badgeKey: n.key === "pengaturan" ? ("pengaturan" as const) : n.key === "jadwal" ? ("jadwal" as const) : n.key === "renungan" ? ("renungan" as const) : null,
   }));
 }
 
@@ -95,8 +95,8 @@ export default async function AppShell({ active, title, subtitle, actions, back,
 }) {
   const user = await currentUser();
   const nav = await visibleNav(user);
-  const initialBadges = { pengaturan: nav.find((n) => n.key === "pengaturan")?.badge ?? 0, jadwal: nav.find((n) => n.key === "jadwal")?.badge ?? 0 };
-  const watchBadges = { pengaturan: nav.some((n) => n.key === "pengaturan"), jadwal: nav.some((n) => n.key === "jadwal") && can(user, "assignment.write") }; // hanya yang bisa menerima permintaan yang memantau
+  const initialBadges = { pengaturan: nav.find((n) => n.key === "pengaturan")?.badge ?? 0, jadwal: nav.find((n) => n.key === "jadwal")?.badge ?? 0, renungan: nav.find((n) => n.key === "renungan")?.badge ?? 0 };
+  const watchBadges = { pengaturan: nav.some((n) => n.key === "pengaturan"), jadwal: nav.some((n) => n.key === "jadwal") && can(user, "assignment.write"), renungan: true }; // hanya yang bisa menerima permintaan yang memantau
   const person = user.personId ? await prisma.person.findUnique({ where: { id: user.personId }, select: { name: true } }) : null;
   const church = await getChurchProfile(user.tenantId).catch(() => null);
   const popup = active === "renungan" ? null : await todayUnread(user).catch(() => null); // renungan hari ini yang belum dibaca, untuk popup sekali sehari
@@ -185,7 +185,7 @@ export default async function AppShell({ active, title, subtitle, actions, back,
             return (
               <Link key={n.key} href={n.href} aria-current={on ? "page" : undefined}
                 className={`flex h-[68px] flex-1 flex-col items-center justify-center gap-1 text-[11.5px] ${on ? "font-extrabold text-[var(--primary-ink)]" : "font-bold text-[var(--ink-2)]"}`}>
-                <span className="relative">{n.icon}{n.key === "profil" && <LiveNavDot keys={["pengaturan", "jadwal"]} initial={n.badge} />}</span>{n.label}
+                <span className="relative">{n.icon}{n.key === "profil" && <LiveNavDot keys={["pengaturan", "jadwal"]} initial={n.badge} />}{n.key === "renungan" && <LiveTabCount badgeKey="renungan" initial={n.badge} />}</span>{n.label}
               </Link>
             );
           })}

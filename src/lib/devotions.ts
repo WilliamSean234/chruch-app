@@ -83,6 +83,13 @@ export async function todayUnread(u: AuthUser, now = new Date()) {
   return r ? { id: r.id, title: r.title, reference: r.reference, excerpt: excerpt(r.body, 220), publishAt: r.publishAt!.toISOString() } : null;
 }
 
+/** Renungan tayang yang belum dibaca pengguna ini dalam 30 hari terakhir (untuk angka di menu; akun baru tidak dibanjiri arsip lama). */
+export const UNREAD_WINDOW_DAYS = 30;
+export async function unreadCount(u: AuthUser, now = new Date()): Promise<number> {
+  const since = new Date(now.getTime() - UNREAD_WINDOW_DAYS * 86_400_000);
+  return prisma.devotion.count({ where: { ...liveWhere(u.tenantId, now), publishAt: { gte: since, lte: now }, reads: { none: { userId: u.userId } } } });
+}
+
 /** Daftar untuk penulis: semua renungan (draf, terjadwal, tayang), yang terakhir diubah dulu. */
 export async function manageList(u: AuthUser, now = new Date()) {
   requirePermission(u, "devotion.write");
