@@ -10,6 +10,7 @@ import Link from "next/link";
 import { themeColor } from "@/lib/devotionThemeColors";
 import { dayLabel, timeLabel, type DevotionItem, type ThemeItem } from "./devotionUi";
 import DevotionReader from "./DevotionReader";
+import { useDraftGuard } from "./useDraftGuard";
 
 const label = "text-xs font-extrabold text-[var(--ink-2)]";
 const area = "w-full rounded-xl border border-[var(--line)] bg-white px-3.5 py-3 text-sm font-medium leading-relaxed";
@@ -52,6 +53,21 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Tulisan disimpan otomatis di perangkat ini dan gerakan kembali (geser dari tepi layar) ditanyakan dulu.
+  const guard = useDraftGuard(`renungan:${initial?.id ?? "baru"}`, { title, reference, verseText, body, reflection, options, prayer, shareLine, date, time, notify, themeId });
+  const leaveTo = (url: string) => { guard.release(); if (guard.hasExtraEntry()) router.replace(url); else router.push(url); };
+  const applyDraft = () => {
+    const r = guard.restore;
+    if (!r) return;
+    setTitle(r.title); setReference(r.reference); setVerseText(r.verseText); setBody(r.body); setReflection(r.reflection); setOptions(r.options);
+    setPrayer(r.prayer); setShareLine(r.shareLine); setDate(r.date); setTime(r.time); setNotify(r.notify); setThemeId(r.themeId);
+    guard.discardRestore();
+  };
+  const cancel = async () => {
+    if (guard.dirty && !(await askConfirm("Buang tulisan ini? Perubahan yang belum disimpan akan hilang.", { danger: true, confirmLabel: "Buang", title: "Buang perubahan", cancelLabel: "Tetap menulis" }))) return;
+    leaveTo("/renungan?tab=kelola");
+  };
+
   const save = async (mode: "DRAFT" | "SCHEDULE") => {
     setError(null);
     setBusy(true);
@@ -60,7 +76,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
     setBusy(false);
     if (!r.ok) { setError(errMsg(r.data)); return; }
     showToast(live ? "Perubahan disimpan" : mode === "DRAFT" ? "Draf disimpan" : "Renungan dijadwalkan");
-    router.push("/renungan?tab=kelola");
+    leaveTo("/renungan?tab=kelola");
     router.refresh();
   };
 
@@ -71,12 +87,19 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
     setBusy(false);
     if (!r.ok) { setError(errMsg(r.data)); return; }
     showToast("Renungan dihapus");
-    router.push("/renungan?tab=kelola");
+    leaveTo("/renungan?tab=kelola");
     router.refresh();
   };
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6">
+      {guard.restore && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#FBEFD6] px-3.5 py-2.5 text-[13px] font-bold text-[#6F4304]">
+          <span className="min-w-0 flex-1">Ada tulisan yang belum disimpan dari sebelumnya.</span>
+          <button type="button" onClick={applyDraft} className="h-9 rounded-lg bg-[#6F4304] px-3 text-[13px] font-extrabold text-white">Pulihkan</button>
+          <button type="button" onClick={guard.discardRestore} className="h-9 rounded-lg px-3 text-[13px] font-extrabold hover:underline">Buang</button>
+        </div>
+      )}
       {live && <p className="m-0 rounded-xl bg-[#E3F1EC] px-3.5 py-2.5 text-[13px] font-bold text-[#1F5F4A]">Sudah tayang{initial?.publishAt ? ` sejak ${dayLabel(initial.publishAt)}, ${timeLabel(initial.publishAt)}` : ""}. Perbaikan isi tampil seketika dan tidak mengirim notifikasi baru.</p>}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3"><span className={label}>Tema (opsional)</span><Link href="/renungan/tema" className="text-xs font-bold text-[var(--primary-ink)] hover:underline">Kelola tema</Link></div>
@@ -164,7 +187,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
           </>
         )}
         {initial && <button type="button" disabled={busy} onClick={remove} className="h-11 rounded-xl border border-[#efc7c1] bg-white px-4 text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus</button>}
-        <button type="button" onClick={() => router.push("/renungan?tab=kelola")} className="text-sm font-bold text-[var(--ink-2)] hover:underline">Batal</button>
+        <button type="button" onClick={cancel} className="text-sm font-bold text-[var(--ink-2)] hover:underline">Batal</button>
       </div>
       {preview && (
         <DevotionReader preview onClose={() => setPreview(false)}

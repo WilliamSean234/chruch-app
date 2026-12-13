@@ -46,17 +46,41 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
   const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
 
+  // Satu gerakan jari hanya boleh maju atau mundur satu layar: kelebihan gulir (lontaran jari yang kencang) dipotong.
+  const start = useRef<number | null>(null);
+  const touching = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const begin = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    start.current = activeStep(refs.current.map((r) => r?.offsetTop ?? 0), el.scrollTop, el.clientHeight);
+  }, []);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
+
+  const armSettle = useCallback(() => {
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => { if (!touching.current) start.current = null; }, 180);
+  }, []);
+
   const onScroll = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
+    if (start.current !== null) {
+      const hi = tops[Math.min(start.current + 1, tops.length - 1)] ?? el.scrollTop;
+      const lo = tops[Math.max(start.current - 1, 0)] ?? el.scrollTop;
+      if (el.scrollTop > hi) el.scrollTop = hi;
+      else if (el.scrollTop < lo) el.scrollTop = lo;
+    }
+    armSettle();
     setActive(activeStep(tops, el.scrollTop, el.clientHeight));
     // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
     const pos = stepPosition(tops, el.scrollTop);
     segs.current.forEach((seg, j) => { if (seg) seg.style.transform = `scaleY(${Math.min(Math.max(pos - (j - 1), 0), 1)})`; });
-  }, []);
+  }, [armSettle]);
 
   const goTo = useCallback((i: number) => {
+    start.current = null; // lompatan yang disengaja (tombol, panah) tidak dipotong
     const to = refs.current[Math.max(0, Math.min(i, steps.length - 1))];
     if (to && box.current) box.current.scrollTo({ top: to.offsetTop, behavior: "smooth" });
   }, [steps.length]);
@@ -182,7 +206,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   return (
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
-      <div ref={box} tabIndex={-1} onScroll={onScroll} onKeyDown={onKey} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={() => { touching.current = true; begin(); }} onTouchEnd={() => { touching.current = false; armSettle(); }} onTouchCancel={() => { touching.current = false; }} onWheel={() => { if (start.current === null) begin(); }} onKeyDown={onKey} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
           <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] snap-start snap-always flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
             <div className="mx-auto w-full max-w-[460px]">
