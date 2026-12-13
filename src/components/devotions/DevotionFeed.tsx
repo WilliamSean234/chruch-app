@@ -7,7 +7,7 @@ import { showToast } from "@/components/ui/Toast";
 import { dayLabel, dayShort, sameDay, type DevotionItem } from "./devotionUi";
 
 /** Tab Baca: renungan terbaru di atas (lengkap), arsip hari-hari sebelumnya di bawah dengan penanda sudah dibaca. */
-export default function DevotionFeed({ initial, next: initialNext }: { initial: DevotionItem[]; next: string | null }) {
+export default function DevotionFeed({ initial, next: initialNext, canWrite = false }: { initial: DevotionItem[]; next: string | null; canWrite?: boolean }) {
   const [items, setItems] = useState(initial);
   const [next, setNext] = useState(initialNext);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,16 @@ export default function DevotionFeed({ initial, next: initialNext }: { initial: 
   };
 
   if (!items.length) {
-    return <p className="m-0 rounded-[20px] border border-[var(--line)] bg-white p-6 text-sm font-semibold text-[var(--ink-2)]">Belum ada renungan yang tayang.</p>;
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-[22px] border border-dashed border-[#ecd9a8] bg-gradient-to-br from-[#fbf3df] to-[#f7ebd2] px-6 py-10 text-center">
+        <span className="grid size-14 place-items-center rounded-2xl bg-white/80 text-[var(--gold-ink)]" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" /><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" /></svg>
+        </span>
+        <h2 className="m-0 text-lg font-extrabold">Belum ada renungan</h2>
+        <p className="m-0 max-w-[300px] text-sm font-medium leading-relaxed text-[var(--ink-2)]">Renungan yang sudah tayang akan muncul di sini, dan Anda akan diberi tahu lewat notifikasi.</p>
+        {canWrite && <Link href="/renungan/baru" className="mt-1 flex h-11 items-center rounded-xl bg-[var(--primary)] px-5 text-sm font-extrabold text-white hover:brightness-110">+ Tulis renungan pertama</Link>}
+      </div>
+    );
   }
   const [first, ...rest] = items;
   const unread = items.filter((i) => !i.read).length;
@@ -37,7 +46,7 @@ export default function DevotionFeed({ initial, next: initialNext }: { initial: 
   const today = first!.publishAt ? sameDay(first!.publishAt, new Date()) : false;
 
   return (
-    <div className="flex max-w-[720px] flex-col gap-5">
+    <div className="flex w-full flex-col gap-5">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Tampilkan">
         <button type="button" aria-pressed={!only} onClick={() => setOnly(false)} className={`rounded-full px-3.5 py-1.5 text-[13px] font-extrabold ${!only ? "bg-[var(--primary)] text-white" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`}>Semua</button>
         <button type="button" aria-pressed={only} onClick={() => setOnly(true)} className={`rounded-full px-3.5 py-1.5 text-[13px] font-extrabold ${only ? "bg-[var(--primary)] text-white" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`}>Belum dibaca{unread ? ` · ${unread}` : ""}</button>

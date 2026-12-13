@@ -22,7 +22,7 @@ export default function DevotionView({ d, canWrite }: { d: DevotionItem; canWrit
   };
 
   return (
-    <article className="flex max-w-[720px] flex-col gap-4 rounded-[22px] border border-[#ecd9a8] bg-gradient-to-br from-[#fbf3df] to-[#f7ebd2] p-6">
+    <article className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[#ecd9a8] bg-gradient-to-br from-[#fbf3df] to-[#f7ebd2] p-6">
       {!live && <p className="m-0 rounded-xl bg-white/70 px-3 py-2 text-[13px] font-bold text-[#6F4304]">{d.state === "DRAFT" ? "Draf: belum tayang." : `Terjadwal tayang ${d.publishAt ? `${dayLabel(d.publishAt)}, ${timeLabel(d.publishAt)}` : ""}. Belum terlihat oleh pengguna lain.`}</p>}
       <div className="flex flex-col gap-1.5">
         <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--gold-ink)]">{d.publishAt ? dayLabel(d.publishAt) : "Draf"}</span>

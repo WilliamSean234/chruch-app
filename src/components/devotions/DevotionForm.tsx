@@ -51,7 +51,7 @@ export default function DevotionForm({ initial, today }: { initial?: DevotionIte
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6">
+    <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6">
       {live && <p className="m-0 rounded-xl bg-[#E3F1EC] px-3.5 py-2.5 text-[13px] font-bold text-[#1F5F4A]">Sudah tayang{initial?.publishAt ? ` sejak ${dayLabel(initial.publishAt)}, ${timeLabel(initial.publishAt)}` : ""}. Perbaikan isi tampil seketika dan tidak mengirim notifikasi baru.</p>}
       <label className="flex flex-col gap-1.5"><span className={label}>Judul</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Mis. Tenang di Tengah Badai" className={inputCls} /></label>

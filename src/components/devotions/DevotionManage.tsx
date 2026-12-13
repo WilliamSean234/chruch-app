@@ -4,7 +4,7 @@ import { dayShort, STATE_CHIP, timeLabel, type DevotionItem } from "./devotionUi
 /** Tab Kelola (hanya Penulis Renungan dan Superadmin): semua renungan dengan statusnya. Ketuk untuk mengubah. */
 export default function DevotionManage({ items }: { items: DevotionItem[] }) {
   return (
-    <div className="flex max-w-[720px] flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 text-[13.5px] font-medium leading-relaxed text-[var(--ink-2)]">Ketuk renungan untuk mengubah. Yang sudah terbit tetap bisa diperbaiki, tanpa notifikasi baru.</p>
         <Link href="/renungan/baru" className="flex h-11 items-center rounded-xl bg-[var(--primary)] px-5 text-sm font-extrabold text-white hover:brightness-110">+ Tulis renungan</Link>
