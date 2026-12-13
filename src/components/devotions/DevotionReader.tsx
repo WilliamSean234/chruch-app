@@ -7,6 +7,7 @@ import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
 import { activeStep, readerSteps, type ReaderStep } from "@/lib/devotionRules";
+import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
 export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "reflectionOptions" | "answer" | "prayer" | "shareLine" | "state" | "publishAt" | "author" | "theme" | "read">;
@@ -80,12 +81,63 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     return () => io.disconnect();
   }, [live, auto, read, d.id]);
 
+  // Gambar layar yang sedang tampil, dibuat ulang di kanvas (1080 x 1920). Layar Selesai membagikan layar Ayat.
+  const cards = useRef(new Map<string, File>());
+  const makeImage = useCallback(async (step: ReaderStep): Promise<File | null> => {
+    const key = step === "selesai" ? "ayat" : step;
+    const hit = cards.current.get(key);
+    if (hit) return hit;
+    const when = d.publishAt ? dayLabel(d.publishAt) : "";
+    const footer = ["Renungan", d.theme?.name, when].filter(Boolean).join(" · ");
+    const base = { footer };
+    const content: ShareContent =
+      key === "isi" ? { ...base, step: "isi", kicker: "Renungan", title: d.title, text: d.body, reference: d.reference }
+      : key === "refleksi" ? { ...base, step: "refleksi", kicker: "Refleksi", text: d.reflection }
+      : key === "doa" ? { ...base, step: "doa", kicker: "Doa", text: d.prayer }
+      : key === "bagikan" ? { ...base, step: "bagikan", kicker: "Bagikan imanmu", text: d.shareLine, reference: d.reference }
+      : d.verseText ? { ...base, step: "ayat", kicker: today ? "Ayat hari ini" : "Ayat", text: d.verseText, reference: d.reference }
+      : { ...base, step: "ayat", kicker: "Renungan", text: d.title, reference: d.reference };
+    try { await document.fonts.ready; } catch { /* lanjut dengan font yang ada */ }
+    const cv = document.createElement("canvas");
+    cv.width = IMG_W; cv.height = IMG_H;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return null;
+    drawCard(ctx, content, { solid: c.solid, accent: mixHex(c.solid, 38, "#ffffff"), sans: getComputedStyle(document.body).fontFamily || "system-ui, sans-serif", serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif' });
+    const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, "image/png"));
+    if (!blob) return null;
+    const file = new File([blob], `renungan-${key}.png`, { type: "image/png" });
+    cards.current.set(key, file);
+    return file;
+  }, [d, c.solid, today]);
+
+  // Siapkan gambar layar yang sedang tampil lebih dulu supaya tombol bagikan langsung membuka menu bagikan.
+  useEffect(() => {
+    const step = steps[active];
+    if (!step) return;
+    const t = window.setTimeout(() => { void makeImage(step); }, 500);
+    return () => window.clearTimeout(t);
+  }, [active, steps, makeImage]);
+
   const share = async () => {
+    const step = steps[active] ?? "ayat";
     const url = preview ? "" : `${window.location.origin}/renungan/${d.id}`;
-    const text = [d.shareLine.trim() || d.title, d.reference, url].filter(Boolean).join("\n");
+    const caption = [d.title, d.reference].join("\n");
     try {
-      if (navigator.share) { await navigator.share({ title: d.title, text: [d.shareLine.trim() || d.title, d.reference].join("\n"), ...(url ? { url } : {}) }); return; }
-      await navigator.clipboard.writeText(text);
+      const file = await makeImage(step);
+      if (file && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: d.title, text: [caption, url].filter(Boolean).join("\n") });
+        return;
+      }
+      if (file) { // perangkat tanpa menu bagikan gambar (mis. komputer): simpan gambarnya
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file); a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        showToast("Gambar disimpan");
+        return;
+      }
+      if (navigator.share) { await navigator.share({ title: d.title, text: caption, ...(url ? { url } : {}) }); return; }
+      await navigator.clipboard.writeText([caption, url].filter(Boolean).join("\n"));
       showToast("Disalin ke papan klip");
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return; // pengguna menutup lembar bagikan
@@ -151,7 +203,6 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
                   <span className={kicker} style={{ color: accent }}>Renungan</span>
                   <h2 className="m-0 text-[26px] font-extrabold leading-tight tracking-tight">{d.title}</h2>
                   <div className="whitespace-pre-line text-[17px] font-medium leading-[1.75] text-white/90">{d.body}</div>
-                  <p className="m-0 text-[13px] font-semibold text-white/60">Ditulis oleh {d.author}</p>
                 </div>
               )}
 
@@ -215,7 +266,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
                   <span className={kicker} style={{ color: accent }}>Bagikan imanmu</span>
                   <p className="m-0 whitespace-pre-line font-serif text-[26px] font-medium leading-[1.45]">{d.shareLine}</p>
                   <button type="button" onClick={share} className="flex h-[52px] items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-extrabold text-[#161a33] hover:bg-white/90">
-                    <ShareIcon /> Bagikan ke teman
+                    <ShareIcon /> Bagikan sebagai gambar
                   </button>
                 </div>
               )}
