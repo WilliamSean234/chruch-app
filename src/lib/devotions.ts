@@ -6,6 +6,7 @@ import { can, requirePermission, type AuthUser } from "./rbac";
 import { afterResponse, notifyUsers } from "./notify";
 import { DATE_RE, localParts, TIME_RE, zonedToUtc } from "./time";
 import { ymd } from "./ui";
+import { resolveTheme, type ThemeRef } from "./devotionThemes";
 import { DEVOTION_LIMITS, devotionState, dueForNotice, excerpt, tidyLine, tidyText, type DevotionState } from "./devotionRules";
 import { displayName } from "./loadStats";
 
@@ -24,30 +25,32 @@ export const devotionBody = z.object({
   date: optional.refine((v) => !v || DATE_RE.test(v), "Tanggal tayang tidak valid."),
   time: optional.refine((v) => !v || TIME_RE.test(v), "Jam tayang tidak valid."),
   notify: z.boolean().default(true),
+  /** Tema (opsional); kosong = renungan biasa tanpa tema. */
+  themeId: z.string().nullable().optional(),
 });
 export type DevotionBody = z.infer<typeof devotionBody>;
 
-type Row = { id: string; title: string; reference: string; verseText: string; body: string; status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null; authorName: string; updatedAt: Date };
+type Row = { id: string; title: string; reference: string; verseText: string; body: string; status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null; authorName: string; updatedAt: Date; theme: ThemeRef | null };
 
 function dto(r: Row, now: Date, read?: boolean) {
   const state: DevotionState = devotionState(r, now);
   const at = r.publishAt ? localParts(r.publishAt) : null;
   return {
     id: r.id, title: r.title, reference: r.reference, verseText: r.verseText, body: r.body, state, notify: r.notify, notified: !!r.notifiedAt,
-    publishAt: r.publishAt?.toISOString() ?? null, date: at?.date ?? null, time: at?.time ?? null, author: r.authorName, ...(read === undefined ? {} : { read }),
+    publishAt: r.publishAt?.toISOString() ?? null, date: at?.date ?? null, time: at?.time ?? null, author: r.authorName, theme: r.theme ? { id: r.theme.id, name: r.theme.name, color: r.theme.color } : null, ...(read === undefined ? {} : { read }),
   };
 }
-const SELECT = { id: true, title: true, reference: true, verseText: true, body: true, status: true, publishAt: true, notify: true, notifiedAt: true, authorName: true, updatedAt: true } as const;
+const SELECT = { id: true, title: true, reference: true, verseText: true, body: true, status: true, publishAt: true, notify: true, notifiedAt: true, authorName: true, updatedAt: true, theme: { select: { id: true, name: true, color: true } } } as const;
 const liveWhere = (tenantId: string, now: Date) => ({ tenantId, deletedAt: null, status: "SCHEDULED", publishAt: { lte: now } });
 
 const readSet = async (userId: string, ids: string[]) => new Set((await prisma.devotionRead.findMany({ where: { userId, devotionId: { in: ids } }, select: { devotionId: true } })).map((r) => r.devotionId));
 
 /** Renungan yang sudah tayang, terbaru dulu. `before` = waktu tayang terakhir yang sudah dimuat (halaman berikutnya). */
-export async function listLive(u: AuthUser, o: { before?: string; limit?: number } = {}, now = new Date()) {
+export async function listLive(u: AuthUser, o: { before?: string; limit?: number; themeId?: string } = {}, now = new Date()) {
   const limit = Math.min(Math.max(o.limit ?? 20, 1), 50);
   const before = o.before ? new Date(o.before) : null;
   const rows = await prisma.devotion.findMany({
-    where: { ...liveWhere(u.tenantId, now), ...(before && !Number.isNaN(before.getTime()) ? { publishAt: { lte: now, lt: before } } : {}) },
+    where: { ...liveWhere(u.tenantId, now), ...(o.themeId ? { themeId: o.themeId } : {}), ...(before && !Number.isNaN(before.getTime()) ? { publishAt: { lte: now, lt: before } } : {}) },
     orderBy: { publishAt: "desc" }, take: limit + 1, select: SELECT,
   });
   const page = rows.slice(0, limit);
@@ -78,9 +81,9 @@ export async function todayUnread(u: AuthUser, now = new Date()) {
   const start = zonedToUtc(ymd(now), "00:00");
   const r = await prisma.devotion.findFirst({
     where: { ...liveWhere(u.tenantId, now), publishAt: { gte: start, lte: now }, reads: { none: { userId: u.userId } } },
-    orderBy: { publishAt: "desc" }, select: { id: true, title: true, reference: true, body: true, publishAt: true },
+    orderBy: { publishAt: "desc" }, select: { id: true, title: true, reference: true, body: true, publishAt: true, theme: { select: { id: true, name: true, color: true } } },
   });
-  return r ? { id: r.id, title: r.title, reference: r.reference, excerpt: excerpt(r.body, 220), publishAt: r.publishAt!.toISOString() } : null;
+  return r ? { id: r.id, title: r.title, reference: r.reference, excerpt: excerpt(r.body, 220), publishAt: r.publishAt!.toISOString(), theme: r.theme } : null;
 }
 
 /** Renungan tayang yang belum dibaca pengguna ini dalam 30 hari terakhir (untuk angka di menu; akun baru tidak dibanjiri arsip lama). */
@@ -112,11 +115,12 @@ export async function createDevotion(u: AuthUser, b: DevotionBody, now = new Dat
   requirePermission(u, "devotion.write");
   const publishAt = schedule(b);
   const authorName = await authorOf(u);
+  const themeId = await resolveTheme(u.tenantId, b.themeId);
   const row = await prisma.devotion.create({
-    data: { tenantId: u.tenantId, title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt, notify: b.notify, authorId: u.userId, authorName },
+    data: { tenantId: u.tenantId, themeId, title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt, notify: b.notify, authorId: u.userId, authorName },
     select: SELECT,
   });
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "devotion.create", entity: "Devotion", entityId: row.id, payload: { name: row.title, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt: publishAt?.toISOString() ?? null } });
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "devotion.create", entity: "Devotion", entityId: row.id, payload: { name: row.title, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt: publishAt?.toISOString() ?? null, tema: row.theme?.name ?? null } });
   flush(u.tenantId, publishAt, b.notify, now);
   return dto(row, now);
 }
@@ -130,7 +134,7 @@ export async function updateDevotion(u: AuthUser, id: string, b: DevotionBody, n
   const cur = await prisma.devotion.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null }, select: SELECT });
   if (!cur) throw notFound("Renungan");
   const live = devotionState(cur, now) === "LIVE";
-  const content = { title: b.title, reference: b.reference, verseText: b.verseText, body: b.body };
+  const content = { title: b.title, reference: b.reference, verseText: b.verseText, body: b.body, themeId: await resolveTheme(u.tenantId, b.themeId) };
   let data: Record<string, unknown> = content;
   let publishAt = cur.publishAt;
   if (!live) {
@@ -138,7 +142,7 @@ export async function updateDevotion(u: AuthUser, id: string, b: DevotionBody, n
     data = { ...content, status: publishAt ? "SCHEDULED" : "DRAFT", publishAt, notify: b.notify, notifiedAt: null };
   }
   const row = await prisma.devotion.update({ where: { id }, data, select: SELECT });
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "devotion.update", entity: "Devotion", entityId: id, payload: { name: row.title, dulu: cur.title, status: devotionState(row, now) } });
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "devotion.update", entity: "Devotion", entityId: id, payload: { name: row.title, dulu: cur.title, status: devotionState(row, now), tema: row.theme?.name ?? null } });
   if (!live) flush(u.tenantId, publishAt, b.notify, now);
   return dto(row, now);
 }

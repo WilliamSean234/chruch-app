@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
+import { themeColor } from "@/lib/devotionThemeColors";
+import ThemeChip from "./ThemeChip";
 import { dayLabel, timeLabel, type DevotionItem } from "./devotionUi";
 
 /** Satu renungan dibaca lengkap, dengan tombol tandai sudah dibaca. Penulis juga melihat tombol Ubah. */
@@ -11,6 +13,7 @@ export default function DevotionView({ d, canWrite }: { d: DevotionItem; canWrit
   const [read, setRead] = useState(!!d.read);
   const [busy, setBusy] = useState(false);
   const live = d.state === "LIVE";
+  const c = d.theme ? themeColor(d.theme.color) : null;
 
   const toggle = async () => {
     setBusy(true);
@@ -22,14 +25,15 @@ export default function DevotionView({ d, canWrite }: { d: DevotionItem; canWrit
   };
 
   return (
-    <article className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[#ecd9a8] bg-gradient-to-br from-[#fbf3df] to-[#f7ebd2] p-6">
+    <article className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border p-6" style={c ? { background: `linear-gradient(135deg, ${c.softer}, ${c.soft})`, borderColor: c.border } : { background: "linear-gradient(135deg,#fbf3df,#f7ebd2)", borderColor: "#ecd9a8" }}>
       {!live && <p className="m-0 rounded-xl bg-white/70 px-3 py-2 text-[13px] font-bold text-[#6F4304]">{d.state === "DRAFT" ? "Draf: belum tayang." : `Terjadwal tayang ${d.publishAt ? `${dayLabel(d.publishAt)}, ${timeLabel(d.publishAt)}` : ""}. Belum terlihat oleh pengguna lain.`}</p>}
       <div className="flex flex-col gap-1.5">
-        <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--gold-ink)]">{d.publishAt ? dayLabel(d.publishAt) : "Draf"}</span>
+        <ThemeChip theme={d.theme} className="mb-1 self-start" />
+        <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em]" style={{ color: c ? c.ink : "var(--gold-ink)" }}>{d.publishAt ? dayLabel(d.publishAt) : "Draf"}</span>
         <h2 className="m-0 text-2xl font-extrabold leading-tight tracking-tight">{d.title}</h2>
-        <span className="text-sm font-bold text-[var(--gold-ink)]">{d.reference}</span>
+        <span className="text-sm font-bold" style={{ color: c ? c.ink : "var(--gold-ink)" }}>{d.reference}</span>
       </div>
-      {d.verseText && <blockquote className="m-0 whitespace-pre-line border-l-[3px] border-[var(--gold)] pl-3.5 text-[15px] font-semibold italic leading-relaxed text-[#3d3a2c]">{d.verseText}</blockquote>}
+      {d.verseText && <blockquote style={{ borderColor: c ? c.solid : "var(--gold)" }} className="m-0 whitespace-pre-line border-l-[3px] pl-3.5 text-[15px] font-semibold italic leading-relaxed text-[#3d3a2c]">{d.verseText}</blockquote>}
       <div className="whitespace-pre-line text-[15.5px] font-medium leading-[1.7] text-[#33301f]">{d.body}</div>
       <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">Ditulis oleh {d.author}</p>
       <div className="flex flex-wrap items-center gap-3 pt-1">

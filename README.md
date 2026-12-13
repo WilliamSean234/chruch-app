@@ -67,6 +67,7 @@ sekali sehari, jadi alert dikirim oleh endpoint `/api/cron/alert` yang harus dip
 - Tab **Renungan** di menu bawah untuk semua pengguna: **Baca** (hari ini, arsip, tandai sudah dibaca) dan, bagi Penulis Renungan dan Superadmin, **Kelola** (draf, terjadwal, terbit).
 - Role **Penulis Renungan** (izin `devotion.write`) punya kursi seperti role pengelola lain; Superadmin utama mengatur jumlahnya di Pengaturan → Kelola akun dan memberikan role-nya. Isi dan teks ayat diketik penulis sendiri.
 - Renungan bisa ditulis untuk hari apa pun. Draf dan yang belum tayang hanya terlihat penulis; yang sudah terbit tetap bisa diperbaiki tanpa notifikasi baru.
+- **Tema** (opsional): satu tema memuat banyak renungan (mis. tema sebulan) dan punya warna sendiri dari palet tetap (`src/lib/devotionThemeColors.ts`). Dikelola di Renungan → Kelola → Kelola tema; menghapus tema tidak menghapus renungannya, hanya melepas temanya. Warna tema dipakai di kartu, daftar, detail, popup, dan penyaring tema di tab Baca.
 - Popup renungan hari ini muncul sekali sehari per perangkat (penanda di penyimpanan browser) selama belum ditandai dibaca.
 
 ## Akun dan kata sandi

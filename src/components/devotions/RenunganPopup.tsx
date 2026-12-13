@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { callApi } from "@/components/jadwal/api";
+import { themeColor } from "@/lib/devotionThemeColors";
+import ThemeChip from "./ThemeChip";
 
-type Item = { id: string; title: string; reference: string; excerpt: string; publishAt: string };
+type Item = { id: string; title: string; reference: string; excerpt: string; publishAt: string; theme: { id: string; name: string; color: string } | null };
 
 const keyFor = (day: string) => `renungan-popup:${day}`;
 const jakartaDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
@@ -37,18 +39,20 @@ export default function RenunganPopup({ item }: { item: Item | null }) {
   }, [open]);
 
   if (!item || !open) return null;
+  const c = item.theme ? themeColor(item.theme.color) : null;
   const markRead = async () => { await callApi("POST", `/api/v1/devotions/${item.id}/read`, { read: true }); setOpen(false); };
 
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center bg-[#171a2c]/35 p-5 backdrop-blur-md" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="ren-popup-title" className="relative flex max-h-[88vh] w-full max-w-[420px] flex-col gap-2.5 overflow-y-auto rounded-[26px] bg-white p-6 shadow-[0_20px_50px_rgba(15,18,60,0.35)]">
         <button type="button" onClick={() => setOpen(false)} aria-label="Tutup" className="absolute right-3.5 top-3.5 grid size-8 place-items-center rounded-full bg-[var(--bg)] text-sm font-extrabold text-[var(--ink-2)] hover:brightness-95">✕</button>
-        <span className="grid size-[46px] place-items-center rounded-[15px] bg-[var(--gold-soft)] text-[var(--gold-ink)]" aria-hidden="true">
+        <span className="grid size-[46px] place-items-center rounded-[15px] bg-[var(--gold-soft)] text-[var(--gold-ink)]" style={c ? { background: c.soft, color: c.ink } : undefined} aria-hidden="true">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" /><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" /></svg>
         </span>
-        <span className="mt-1 text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--gold-ink)]">Renungan hari ini · {dateText(item.publishAt)}</span>
+        <ThemeChip theme={item.theme} className="mt-1 self-start" />
+        <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-[var(--gold-ink)]" style={c ? { color: c.ink } : undefined}>Renungan hari ini · {dateText(item.publishAt)}</span>
         <h2 id="ren-popup-title" className="m-0 pr-6 text-[22px] font-extrabold leading-tight">{item.title}</h2>
-        <span className="text-[13px] font-bold text-[var(--gold-ink)]">{item.reference}</span>
+        <span className="text-[13px] font-bold text-[var(--gold-ink)]" style={c ? { color: c.ink } : undefined}>{item.reference}</span>
         <p className="m-0 text-[14.5px] font-medium leading-relaxed text-[#3d3a2c]">{item.excerpt}</p>
         <Link href={`/renungan/${item.id}`} onClick={() => setOpen(false)} className="mt-2 flex h-12 items-center justify-center rounded-[14px] bg-[var(--primary)] text-[15px] font-extrabold text-white hover:brightness-110">Baca selengkapnya</Link>
         <div className="flex gap-2">

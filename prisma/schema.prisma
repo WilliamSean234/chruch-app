@@ -598,12 +598,29 @@ model Devotion {
   notifiedAt  DateTime? @db.Timestamptz(3) // sudah dikirim; mencegah kiriman ganda
   authorId    String? // userId penulis
   authorName  String // nama penulis saat ditulis
+  themeId     String? // tema (opsional); renungan biasa tanpa tema
+  theme       DevotionTheme? @relation(fields: [themeId], references: [id], onDelete: SetNull)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
   reads       DevotionRead[]
 
   @@index([tenantId, status, publishAt])
+  @@index([themeId])
+}
+
+/// Tema renungan: satu tema memuat banyak renungan (mis. tema bulan ini). Punya warna sendiri dari palet tetap (devotionThemeColors).
+model DevotionTheme {
+  id          String   @id @default(uuid())
+  tenantId    String
+  name        String
+  description String   @default("")
+  color       String   @default("indigo")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  devotions   Devotion[]
+
+  @@index([tenantId])
 }
 
 /// Tanda sudah dibaca per akun.

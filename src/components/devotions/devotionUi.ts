@@ -1,7 +1,10 @@
 export type DevotionItem = {
   id: string; title: string; reference: string; verseText: string; body: string; state: "DRAFT" | "SCHEDULED" | "LIVE"; notify: boolean; notified: boolean;
   publishAt: string | null; date: string | null; time: string | null; author: string; read?: boolean;
+  theme: { id: string; name: string; color: string } | null;
 };
+
+export type ThemeItem = { id: string; name: string; description: string; color: string; total: number; live: number };
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", ...o }).format(new Date(iso));
 export const dayLabel = (iso: string) => fmt(iso, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
