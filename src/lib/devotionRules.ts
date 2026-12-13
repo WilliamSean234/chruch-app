@@ -81,3 +81,15 @@ export function normalizeAnswer(input: { choice?: string | null; text?: string |
   if (choice && !options.includes(choice)) return null;
   return { choice, text };
 }
+
+/**
+ * Posisi gulir sebagai angka berlanjut di antara layar: 0 = layar pertama tepat di atas, 1,5 = separuh jalan dari layar kedua ke ketiga.
+ * Dipakai penanda kemajuan yang mengisi mulus mengikuti jari. Di layar yang tinggi (isi panjang) angkanya naik pelan selama dibaca.
+ */
+export function stepPosition(tops: number[], scrollTop: number): number {
+  if (tops.length < 2 || scrollTop <= tops[0]!) return 0;
+  for (let i = 0; i < tops.length - 1; i++) {
+    if (scrollTop < tops[i + 1]!) return i + (scrollTop - tops[i]!) / Math.max(1, tops[i + 1]! - tops[i]!);
+  }
+  return tops.length - 1;
+}

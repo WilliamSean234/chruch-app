@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
-import { activeStep, readerSteps, type ReaderStep } from "@/lib/devotionRules";
+import { activeStep, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
 import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
@@ -33,6 +33,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const steps = useMemo(() => readerSteps(d), [d]);
   const box = useRef<HTMLDivElement>(null);
   const refs = useRef<(HTMLElement | null)[]>([]);
+  const segs = useRef<(HTMLSpanElement | null)[]>([]);
   const [active, setActive] = useState(0);
   const [read, setRead] = useState(!!d.read);
   const marking = useRef(false);
@@ -48,7 +49,11 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const onScroll = useCallback(() => {
     const el = box.current;
     if (!el) return;
-    setActive(activeStep(refs.current.map((r) => r?.offsetTop ?? 0), el.scrollTop, el.clientHeight));
+    const tops = refs.current.map((r) => r?.offsetTop ?? 0);
+    setActive(activeStep(tops, el.scrollTop, el.clientHeight));
+    // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
+    const pos = stepPosition(tops, el.scrollTop);
+    segs.current.forEach((seg, j) => { if (seg) seg.style.transform = `scaleY(${Math.min(Math.max(pos - (j - 1), 0), 1)})`; });
   }, []);
 
   const goTo = useCallback((i: number) => {
@@ -57,6 +62,8 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   }, [steps.length]);
 
   const close = () => (onClose ? onClose() : router.push("/renungan"));
+
+  useEffect(() => { onScroll(); }, [onScroll, steps.length]);
 
   // Kunci gulir halaman di belakang dan beri fokus ke pembaca supaya tombol panah bekerja.
   useEffect(() => {
@@ -125,7 +132,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     try {
       const file = await makeImage(step);
       if (file && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: d.title, text: [caption, url].filter(Boolean).join("\n") });
+        await navigator.share({ files: [file] });
         return;
       }
       if (file) { // perangkat tanpa menu bagikan gambar (mis. komputer): simpan gambarnya
@@ -273,7 +280,6 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
               {s === "selesai" && (
                 <div className="flex flex-col items-center gap-5 text-center">
-                  <span className="grid size-16 place-items-center rounded-full bg-white/14 text-3xl" aria-hidden="true">{preview || !live ? "✦" : read ? "✓" : "…"}</span>
                   <h2 className="m-0 text-[26px] font-extrabold tracking-tight">{preview ? "Akhir pratinjau" : live ? (read ? "Renungan selesai" : "Menandai…") : "Akhir renungan"}</h2>
                   {live && read && <p className="m-0 text-[14px] font-medium text-white/70">Sudah ditandai dibaca.{" "}<button type="button" onClick={unread} className="font-bold underline underline-offset-2">Batalkan</button></p>}
                   {preview && <button type="button" onClick={close} className="h-12 rounded-2xl bg-white px-6 text-[15px] font-extrabold text-[#161a33]">Kembali ke formulir</button>}
@@ -311,10 +317,12 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
         </div>
       </div>
 
-      <nav aria-label="Posisi layar" className="absolute right-2.5 top-1/2 flex -translate-y-1/2 flex-col gap-1.5 rounded-full bg-black/25 px-1.5 py-2.5 backdrop-blur">
+      <nav aria-label="Posisi layar" className="absolute right-1 top-1/2 flex -translate-y-1/2 flex-col">
         {steps.map((s, i) => (
-          <button key={s} type="button" onClick={() => goTo(i)} aria-label={LABEL[s]} aria-current={i === active} className="grid size-4 place-items-center">
-            <span className={`block rounded-full transition-all ${i === active ? "h-5 w-1.5 bg-white" : "size-1.5 bg-white/45"}`} />
+          <button key={s} type="button" onClick={() => goTo(i)} aria-label={LABEL[s]} aria-current={i === active} className="group flex h-[34px] w-8 items-center justify-center">
+            <span className="relative block h-[26px] w-[3px] overflow-hidden rounded-full bg-white/25 shadow-[0_0_0_0.5px_rgba(0,0,0,0.15)] transition-[width] duration-200 group-hover:w-1">
+              <span ref={(el) => { segs.current[i] = el; }} className="absolute inset-0 origin-top rounded-full bg-white will-change-transform" style={{ transform: i === 0 ? "scaleY(1)" : "scaleY(0)" }} />
+            </span>
           </button>
         ))}
       </nav>

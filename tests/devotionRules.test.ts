@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -65,4 +65,16 @@ test("jawaban refleksi: satu pilihan yang ada, atau jawaban sendiri, tidak kedua
   assert.equal(normalizeAnswer({ text: "x".repeat(501) }, o), null);
   assert.deepEqual(normalizeAnswer({}, o), { choice: "", text: "" }); // kosong = hapus
   assert.deepEqual(normalizeAnswer({ text: "Bebas" }, []), { choice: "", text: "Bebas" }); // tanpa pilihan, tetap boleh menulis
+});
+
+test("posisi gulir berlanjut di antara layar", () => {
+  const tops = [0, 800, 1600, 2800];
+  assert.equal(stepPosition(tops, 0), 0);
+  assert.equal(stepPosition(tops, -20), 0);
+  assert.equal(stepPosition(tops, 400), 0.5);
+  assert.equal(stepPosition(tops, 800), 1);
+  assert.equal(stepPosition(tops, 2200), 2.5); // layar ketiga tinggi 1200: separuh jalan
+  assert.equal(stepPosition(tops, 2800), 3);
+  assert.equal(stepPosition(tops, 9999), 3);
+  assert.equal(stepPosition([0], 50), 0);
 });
