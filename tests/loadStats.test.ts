@@ -94,10 +94,10 @@ test("rentang tanggal: valid, terbalik, tidak ada di kalender, terlalu panjang",
 });
 
 test("nama berkas: satu bulan penuh memakai tahun-bulan", () => {
-  assert.equal(loadFileName("2026-12-01", "2026-12-31"), "BEBAN_PELAYAN_2026-12.xlsx");
-  assert.equal(loadFileName("2024-02-01", "2024-02-29"), "BEBAN_PELAYAN_2024-02.xlsx");
-  assert.equal(loadFileName("2026-12-05", "2026-12-31"), "BEBAN_PELAYAN_2026-12-05_2026-12-31.xlsx");
-  assert.equal(loadFileName("2026-01-01", "2026-03-31"), "BEBAN_PELAYAN_2026-01-01_2026-03-31.xlsx");
+  assert.equal(loadFileName("2026-12-01", "2026-12-31"), "RITME_PELAYANAN_2026-12.xlsx");
+  assert.equal(loadFileName("2024-02-01", "2024-02-29"), "RITME_PELAYANAN_2024-02.xlsx");
+  assert.equal(loadFileName("2026-12-05", "2026-12-31"), "RITME_PELAYANAN_2026-12-05_2026-12-31.xlsx");
+  assert.equal(loadFileName("2026-01-01", "2026-03-31"), "RITME_PELAYANAN_2026-01-01_2026-03-31.xlsx");
 });
 
 test("rincian tanggal: tiap kursi, urut tanggal; dua kursi di ibadah yang sama sama-sama tampil", () => {
@@ -286,7 +286,7 @@ test("aturan hari bisa diatur: validasi dan kalimat", () => {
   assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 61 }), null);
   assert.notEqual(loadRuleError({ highDays: 14, mediumDays: 14 }), null); // sedang harus lebih panjang
   assert.notEqual(loadRuleError({ highDays: 7.5, mediumDays: 14 }), null);
-  assert.equal(loadRuleText({ highDays: 7, mediumDays: 14 }), "bertugas lagi paling lama 7 hari setelah tugas sebelumnya = beban tinggi, paling lama 14 hari = beban sedang");
+  assert.equal(loadRuleText({ highDays: 7, mediumDays: 14 }), "bertugas lagi paling lama 7 hari setelah tugas sebelumnya = perlu jeda, paling lama 14 hari = jeda singkat");
 });
 
 test("Ibadah Minggu 1 dan 2 di hari yang sama dengan kursi yang sama: satu baris rincian, bukan dua", () => {

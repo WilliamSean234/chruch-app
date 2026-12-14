@@ -3,29 +3,29 @@
 import { dayShort } from "@/lib/ui";
 import { agoText, hintText, type GapLevel, type LoadHint as Hint } from "@/lib/loadStats";
 
-/** Warna tingkat beban; dipakai sama di halaman Beban, dialog, dan editor acara. */
+/** Warna tingkat jeda; dipakai sama di halaman Ritme pelayanan, dialog, dan editor acara. */
 export const LEVEL_STYLE: Record<GapLevel | "BELUM", { bg: string; fg: string; dot: string; label: string }> = {
-  TINGGI: { bg: "#FDE8E8", fg: "#9B1C1C", dot: "#D64545", label: "Beban tinggi" },
-  SEDANG: { bg: "#FBEFD6", fg: "#6F4304", dot: "#D9A031", label: "Beban sedang" },
-  WAJAR: { bg: "#E3F4E8", fg: "#1B6B34", dot: "#2E9E57", label: "Beban wajar" },
+  TINGGI: { bg: "#FDE8E8", fg: "#9B1C1C", dot: "#D64545", label: "Perlu jeda" },
+  SEDANG: { bg: "#FBEFD6", fg: "#6F4304", dot: "#D9A031", label: "Jeda singkat" },
+  WAJAR: { bg: "#E3F4E8", fg: "#1B6B34", dot: "#2E9E57", label: "Jeda cukup" },
   BELUM: { bg: "#ECEEF4", fg: "#3A3F58", dot: "#8A90AB", label: "Belum bertugas" },
 };
 
 /** Kalimat ringkas untuk hint: mengapa tingkatnya begini. */
 export const hintSummary = hintText;
 
-/** Kalimat untuk dialog konfirmasi saat orang berbeban tinggi/sedang akan ditambahkan. */
+/** Kalimat untuk dialog konfirmasi saat orang yang perlu jeda atau jedanya singkat akan ditambahkan. */
 export function hintWarning(name: string, h: Hint): string {
   const lines = h.recent.slice(0, 3).map((x) => `${dayShort(`${x.day}T05:00:00Z`)} ${x.title} (${x.seat}), ${agoText(x.ago)}${x.draft ? ", draf" : ""}`);
-  return `${name} ${h.level === "TINGGI" ? "berbeban tinggi" : "berbeban sedang"}: ${lines.join("; ")}. Tetap ditambahkan?`;
+  return `${name} ${h.level === "TINGGI" ? "perlu jeda" : "jedanya singkat"}: ${lines.join("; ")}. Tetap ditambahkan?`;
 }
 
 /** Ikon info bulat berwarna sesuai tingkat; klik untuk membuka rincian. Wajar dibuat tenang (hijau pucat). */
 export function HintIcon({ hint, open, onToggle, label }: { hint: Hint | undefined; open: boolean; onToggle: () => void; label: string }) {
   const st = LEVEL_STYLE[hint?.level ?? "WAJAR"];
   return (
-    <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`Info beban ${label}: ${hint ? st.label : "memuat"}`}
-      title={hint ? `${st.label}. ${hintSummary(hint)}` : "Memuat info beban…"}
+    <button type="button" onClick={onToggle} aria-expanded={open} aria-label={`Info jeda ${label}: ${hint ? st.label : "memuat"}`}
+      title={hint ? `${st.label}. ${hintSummary(hint)}` : "Memuat info jeda…"}
       className="grid size-6 flex-none place-items-center rounded-full border text-[12px] font-extrabold leading-none"
       style={{ background: hint ? st.bg : "#ECEEF4", color: hint ? st.fg : "#3A3F58", borderColor: hint ? st.dot : "#C9CDDD" }}>
       i
@@ -62,7 +62,7 @@ export function HintBadge({ hint }: { hint: Hint | null | undefined }) {
   return (
     <span className="flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-extrabold" style={{ background: st.bg, color: st.fg }}
       title={hintSummary(hint)}>
-      {hint.level === "TINGGI" ? "Tinggi" : "Sedang"} · {agoText(hint.recent[0]!.ago)}
+      {hint.level === "TINGGI" ? "Perlu jeda" : "Jeda singkat"} · {agoText(hint.recent[0]!.ago)}
     </span>
   );
 }

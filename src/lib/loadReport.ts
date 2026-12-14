@@ -163,9 +163,9 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
 /** Berkas Excel: semua baris (tanpa paging) plus lembar petunjuk cara membaca angkanya. */
 export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
   const d = await compute(u, q);
-  const LEVEL = { BELUM: "Belum bertugas", TINGGI: "Beban tinggi", SEDANG: "Beban sedang", WAJAR: "" } as const;
+  const LEVEL = { BELUM: "Belum bertugas", TINGGI: "Perlu jeda", SEDANG: "Jeda singkat", WAJAR: "" } as const;
   const table = tableSheet(
-    "Beban pelayan",
+    "Ritme pelayanan",
     [
       { head: "Nama", width: 30 }, { head: "Posisi utama", width: 22 }, { head: "Ibadah", width: 10 }, { head: "Kursi", width: 10 },
       { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat (hari)", width: 14 }, { head: "Keterangan", width: 16 }, { head: "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
@@ -174,13 +174,13 @@ export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
       r.services.map((x) => `${dateText(new Date(x.at))} ${timeText(new Date(x.at))} ${x.title} (${x.seat})`).join("; ")]),
   );
   const note = noteSheet("Petunjuk", [
-    "# Cara membaca statistik beban pelayan",
+    "# Cara membaca statistik ritme pelayanan",
     `- Periode: ${q.from} sampai ${q.to}${d.teamLabel ? ` · Tim: ${d.teamLabel}` : d.scoped ? " · Hanya tim yang menjadi tanggung jawab Anda" : " · Semua tim"}.`,
     "- Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan. Rapat tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.",
     "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah. Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama juga dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",
-    `- Tingkat beban memakai jarak antar hari bertugas, bukan rata-rata: ${loadRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}. Yang dilihat tugas sebelumnya, termasuk sebelum periode. Dua ibadah di hari yang sama bukan beban.`,
+    `- Tingkat jeda memakai jarak antar hari bertugas, bukan rata-rata: ${loadRuleText(d.rule)}${d.rule.isDefault ? "" : " (batas ini sudah diatur oleh Penjadwal atau Superadmin)"}. Yang dilihat tugas sebelumnya, termasuk sebelum periode. Dua ibadah di hari yang sama tidak dianggap rapat.`,
     "- Jarak terdekat (hari): jarak paling pendek antara dua hari tugasnya. Tingkat orang = yang tertinggi di antara hari-hari tugasnya.",
     "- Belum bertugas: orang yang tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini. Tanggal terakhir diambil dari jadwal sebelum periode (dibatasi data yang dibaca).",
     `- Rentang paling lama ${MAX_RANGE_DAYS} hari.`,

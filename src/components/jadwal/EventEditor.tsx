@@ -55,7 +55,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [overrideReason, setOverrideReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
-  const [hints, setHints] = useState<{ rule: { mediumDays: number }; byPerson: Record<string, LoadHint> } | null>(null); // info beban tiap orang yang dijadwalkan
+  const [hints, setHints] = useState<{ rule: { mediumDays: number }; byPerson: Record<string, LoadHint> } | null>(null); // info jeda tiap orang yang dijadwalkan
   const [hintOpen, setHintOpen] = useState<Set<string>>(new Set());
   const [addSeatTeam, setAddSeatTeam] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -94,7 +94,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
   }, [tab]);
 
-  // Info beban: dimuat ulang tiap daftar orang atau waktu acara berubah. Hanya untuk yang boleh mengatur petugas.
+  // Info jeda: dimuat ulang tiap daftar orang atau waktu acara berubah. Hanya untuk yang boleh mengatur petugas.
   const hintKey = d && perms.assign ? `${d.startsAt}|${d.seats.map((s) => s.person?.id ?? "").filter(Boolean).sort().join(",")}` : "";
   useEffect(() => {
     if (!hintKey || !hintKey.split("|")[1]) { setHints(null); return; }
@@ -185,7 +185,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     // orang yang sudah melayani dalam 7/14 hari sebelum atau sesudah acara ini (termasuk jadwal draf): minta konfirmasi dulu
     if (personId && pick?.load && pick.load.level !== "WAJAR") {
       const high = pick.load.level === "TINGGI";
-      if (!(await askConfirm(hintWarning(pick.name, pick.load), { title: high ? "Beban tinggi" : "Beban sedang", confirmLabel: "Tetap tambahkan", cancelLabel: "Batal", danger: high }))) { return false; }
+      if (!(await askConfirm(hintWarning(pick.name, pick.load), { title: high ? "Perlu jeda" : "Jeda singkat", confirmLabel: "Tetap tambahkan", cancelLabel: "Batal", danger: high }))) { return false; }
     }
     // kursi yang sama di ibadah pasangan masih sama dengan sebelum diubah: tanyakan apakah ikut diubah
     const twin = d?.pair?.seats.find((x) => x.ministryId === s.ministryId && x.slotNo === s.slotNo);

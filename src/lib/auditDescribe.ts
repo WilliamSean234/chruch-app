@@ -175,7 +175,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "Ministry": target = refs.names.ministries.get(r.entityId) ?? str(p.name) ?? `Posisi ${GONE}`; break;
     case "CgGroup": target = refs.names.cg.get(r.entityId) ?? `Kelompok CG ${GONE}`; break;
     case "MeetingSeries": target = `Rapat berulang · ${refs.series.get(r.entityId) ?? "kelompok"}`; break;
-    case "Tenant": target = a === "backup.download" ? "Cadangan data gereja" : a === "report.load.download" || a === "report.load.rule" ? "Statistik beban pelayan" : "Profil gereja"; break;
+    case "Tenant": target = a === "backup.download" ? "Cadangan data gereja" : a === "report.load.download" || a === "report.load.rule" ? "Statistik ritme pelayanan" : "Profil gereja"; break;
     case "Import": target = "File Excel"; break;
     case "Role": target = `Role ${roleText([p.role]) || ""}`.trim(); break;
     default: target = str(p.name); // pilihan data (posisi, komunitas, ruangan, kelompok CG)

@@ -7,7 +7,7 @@ import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "./api";
 import { DEFAULT_LOAD_RULE, LOAD_LIMITS, loadRuleError, loadRuleText, type LoadRuleInfo } from "@/lib/loadStats";
 import { LEVEL_STYLE } from "./LoadHint";
 
-/** Dialog "Atur batas beban": dua angka hari yang menentukan tingkat beban tinggi dan sedang. */
+/** Dialog "Atur batas jeda": dua angka hari yang menentukan tingkat perlu jeda dan jeda singkat. */
 export default function LoadRuleDialog({ rule, onClose, onSaved }: { rule: LoadRuleInfo; onClose: () => void; onSaved: () => void }) {
   const [high, setHigh] = useState(String(rule.highDays));
   const [medium, setMedium] = useState(String(rule.mediumDays));
@@ -23,13 +23,13 @@ export default function LoadRuleDialog({ rule, onClose, onSaved }: { rule: LoadR
     const r = await callApi("PUT", "/api/v1/reports/load/rule", body);
     setBusy(false);
     if (!r.ok) { setError(errMsg(r.data)); return; }
-    showToast("Batas beban disimpan.");
+    showToast("Batas jeda disimpan.");
     onSaved();
     onClose();
   }
 
   return (
-    <Modal title="Atur batas beban" onClose={onClose} dirty={dirty && !busy}
+    <Modal title="Atur batas jeda" onClose={onClose} dirty={dirty && !busy}
       footer={<>
         <button type="button" className={`${btnGhost} mr-auto`} disabled={busy || rule.isDefault} onClick={() => void send({ reset: true })}>
           Kembalikan ke bawaan
@@ -38,13 +38,13 @@ export default function LoadRuleDialog({ rule, onClose, onSaved }: { rule: LoadR
       </>}>
       <div className="flex flex-col gap-4">
         <p className="m-0 text-sm font-medium leading-relaxed text-[var(--ink-2)]">
-          Tingkat beban dilihat dari jarak ke tugas sebelumnya: makin dekat, makin berat. Angka ini berlaku di halaman Beban, unduhan Excel, dan ikon info saat menyusun jadwal. Jadwal tidak berubah.
+          Tingkat jeda dilihat dari jarak ke tugas sebelumnya: makin dekat, makin perlu jeda. Angka ini berlaku di halaman Ritme pelayanan, unduhan Excel, dan ikon info saat menyusun jadwal. Jadwal tidak berubah.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Beban tinggi (hari)" hint={`Sudah melayani dalam ... hari sebelumnya. ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}. Bawaan ${DEFAULT_LOAD_RULE.highDays}.`}>
+          <Field label="Perlu jeda (hari)" hint={`Sudah melayani dalam ... hari sebelumnya. ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}. Bawaan ${DEFAULT_LOAD_RULE.highDays}.`}>
             <input value={high} onChange={(e) => setHigh(e.target.value)} inputMode="numeric" className={inputCls} autoFocus />
           </Field>
-          <Field label="Beban sedang (hari)" hint={`Harus lebih besar dari beban tinggi. Bawaan ${DEFAULT_LOAD_RULE.mediumDays}.`}>
+          <Field label="Jeda singkat (hari)" hint={`Harus lebih besar dari batas perlu jeda. Bawaan ${DEFAULT_LOAD_RULE.mediumDays}.`}>
             <input value={medium} onChange={(e) => setMedium(e.target.value)} inputMode="numeric" className={inputCls} />
           </Field>
         </div>

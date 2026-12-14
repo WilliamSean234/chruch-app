@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, FilterBar, FMonth, FSearch, FSelect, listCard } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import { useOpenRows } from "@/components/ui/CompactList";
@@ -10,7 +10,7 @@ import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { btnGhost } from "@/components/jadwal/api";
 import LoadRuleDialog from "@/components/jadwal/LoadRuleDialog";
 import { LEVEL_STYLE } from "@/components/jadwal/LoadHint";
-import { DEFAULT_LOAD_RULE, loadRuleText, teamsText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
+import { DEFAULT_LOAD_RULE, dayGap, loadRuleText, shiftDay, teamsText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
 import { dayShort, hm, monthRange, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
@@ -44,13 +44,138 @@ function Stat({ label, value, level, active, onClick }: { label: string; value: 
 
 /** Lencana di kanan baris: warna menurut tingkat (merah tinggi, kuning sedang, hijau wajar, abu-abu belum bertugas). Lebar tetap di HP supaya sejajar. */
 function Count({ r }: { r: LoadRow }) {
-  const base = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold max-md:w-[132px] max-md:px-1.5 max-md:text-[11.5px]";
+  const base = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold max-md:w-[150px] max-md:px-1.5 max-md:text-[11.5px]";
   const st = LEVEL_STYLE[r.level];
-  const text = r.level === "BELUM" ? "Belum bertugas" : r.level === "WAJAR" ? `${r.events} ibadah` : `${r.events} ibadah · ${r.level === "TINGGI" ? "Tinggi" : "Sedang"}`;
+  const text = r.level === "BELUM" ? "Belum bertugas" : r.level === "WAJAR" ? `${r.events} ibadah` : `${r.events} ibadah · ${st.label}`;
   return <span className={base} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
 }
 
-/** Statistik beban pelayan: berapa ibadah tiap orang bertugas di satu bulan (atau rentang), dengan rincian tanggal dan per tim. */
+/** Rincian satu orang (dibuka dengan mengetuk namanya): per tim, posisi yang bisa, jarak terdekat, dan daftar tanggal bertugas. Sama di kedua tampilan. */
+function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string }) {
+  return (
+    <div id={id} className="mb-2 ml-9 flex flex-col gap-1.5">
+      {r.teams.length > 0 && (
+        <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">
+          Per tim: {teamsText(r.teams)}{r.seats !== r.events ? ` · ${r.seats} kursi` : ""}
+        </p>
+      )}
+      {r.can.length > 0 && <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">Bisa: {r.can.join(", ")}</p>}
+      {r.closest && (
+        <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: LEVEL_STYLE[r.level].bg, color: LEVEL_STYLE[r.level].fg }}>
+          Jarak terdekat {r.closest.gap} hari: {dayShort(`${r.closest.from}T05:00:00Z`)} → {dayShort(`${r.closest.to}T05:00:00Z`)}.
+        </p>
+      )}
+      {r.services.length === 0 && (
+        <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">
+          Belum bertugas di periode ini. {r.last ? `Terakhir bertugas sebelumnya: ${dayShort(r.last)}.` : "Belum ada jadwal sebelumnya yang tercatat."}
+        </p>
+      )}
+      {r.services.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {r.services.map((s, i) => {
+            const t = toneFor(s.title);
+            const d = dateBits(s.at);
+            return (
+              <li key={`${s.eventId}-${i}`} className="flex items-center gap-2.5" style={{ opacity: d.iso < today ? 0.62 : 1 }}>
+                <span className="flex w-[46px] flex-none items-baseline justify-end gap-1">
+                  <span className={`text-[10.5px] font-bold tracking-[0.06em] ${d.sunday ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{d.weekday}</span>
+                  <span className={`text-[13px] font-extrabold ${d.iso === today ? "text-[var(--primary)]" : "text-[var(--ink)]"}`}>{d.day}</span>
+                </span>
+                <span className="flex min-h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-bold leading-tight"
+                  style={{ background: t.bg, color: t.fg }} title={`${s.title} · ${s.seat} · ${s.team}`}>
+                  <span className="size-[7px] flex-none rounded-full" style={{ background: t.dot }} aria-hidden="true" />
+                  <span className="min-w-0 truncate">{hm(s.at)} {t.short}</span>
+                  <span className="ml-auto flex-none font-semibold opacity-80">{s.seat}</span>
+                </span>
+                <span className="w-[74px] flex-none whitespace-nowrap rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-extrabold"
+                  style={s.gap !== null && s.level !== "WAJAR" ? { background: LEVEL_STYLE[s.level].bg, color: LEVEL_STYLE[s.level].fg } : { color: "var(--ink-2)" }}
+                  title={s.gap === null ? "Tidak ada tugas dalam beberapa hari sebelumnya" : `${s.gap} hari setelah tugas sebelumnya`}>
+                  {s.gap === null ? "—" : `+${s.gap} hari`}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Kolom lebar tetap supaya sumbu tanggal sejajar dengan garis tiap orang (di HP nama di atas, garis di bawahnya). */
+const TL_GRID = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 md:grid-cols-[130px_minmax(0,1fr)_170px]";
+
+type Pt = { iso: string; level: LoadRow["level"]; gap: number | null; label: string };
+/** Tanggal bertugas menjadi titik: dua ibadah di hari yang sama satu titik; tingkat diambil dari yang pertama (jarak sebenarnya). */
+function points(r: LoadRow): Pt[] {
+  const out: Pt[] = [];
+  for (const s of [...r.services].sort((a, b) => a.at.localeCompare(b.at))) {
+    const d = dateBits(s.at);
+    const text = `${hm(s.at)} ${s.title} (${s.seat})`;
+    const last = out[out.length - 1];
+    if (last && last.iso === d.iso) last.label += `; ${text}`;
+    else out.push({ iso: d.iso, level: s.level, gap: s.gap, label: `${d.weekday} ${d.day} · ${text}` });
+  }
+  return out;
+}
+
+/** Sumbu tanggal: tanggal tiap hari Minggu di dalam periode. */
+function sundays(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from, n = 0; d <= to && n < 400; d = shiftDay(d, 1), n++) if (dateBits(d).sunday) out.push(d);
+  return out;
+}
+
+/** Garis waktu satu orang: titik = tanggal bertugas; garis berwarna = jarak dari tugas sebelumnya (merah perlu jeda, kuning jeda singkat, hijau cukup). */
+function Track({ r, from, to, today, suns }: { r: LoadRow; from: string; to: string; today: string; suns: string[] }) {
+  const span = Math.max(1, dayGap(from, to));
+  const pos = (iso: string) => Math.min(100, Math.max(0, (dayGap(from, iso) / span) * 100));
+  const pts = points(r);
+  return (
+    <span className="relative block h-7" role="img" aria-label={pts.length ? `Bertugas ${pts.length} hari di periode ini` : "Tidak bertugas di periode ini"}>
+      <span className="absolute inset-y-0 left-2 right-2">
+        {suns.map((d) => <span key={d} className="absolute inset-y-0 w-px bg-[var(--line-2)]" style={{ left: `${pos(d)}%` }} aria-hidden="true" />)}
+        <span className="absolute inset-x-0 top-1/2 border-t border-dashed border-[var(--line)]" aria-hidden="true" />
+        {today >= from && today <= to && <span className="absolute inset-y-0 w-px bg-[var(--primary)] opacity-60" style={{ left: `${pos(today)}%` }} aria-hidden="true" />}
+        {pts.map((p, i) => {
+          const st = LEVEL_STYLE[p.level];
+          const prev = pts[i - 1];
+          const x = pos(p.iso);
+          if (prev) {
+            const x0 = pos(prev.iso);
+            return <span key={`s${p.iso}`} className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full" style={{ left: `${x0}%`, width: `${x - x0}%`, background: st.dot, opacity: p.level === "WAJAR" ? 0.5 : 0.9 }} aria-hidden="true" />;
+          }
+          // tugas pertama di periode: tugas sebelumnya ada di luar periode, tampilkan potongan putus-putus dari tepi kiri
+          return p.gap !== null && p.level !== "WAJAR" && x > 0
+            ? <span key={`s${p.iso}`} className="absolute top-1/2 -translate-y-1/2 border-t-[3px] border-dashed" style={{ left: 0, width: `${x}%`, borderColor: st.dot }} aria-hidden="true" />
+            : null;
+        })}
+        {pts.map((p) => {
+          const st = LEVEL_STYLE[p.level];
+          return <span key={`d${p.iso}`} className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${pos(p.iso)}%`, background: st.dot }}
+            title={`${p.label}${p.gap === null ? "" : ` · ${p.gap} hari setelah tugas sebelumnya`}`} aria-hidden="true" />;
+        })}
+      </span>
+    </span>
+  );
+}
+
+/** Sumbu di atas daftar garis waktu: tanggal tiap hari Minggu. */
+function Axis({ from, to, suns }: { from: string; to: string; suns: string[] }) {
+  const span = Math.max(1, dayGap(from, to));
+  return (
+    <div className={`${TL_GRID} px-1 pb-1 text-[10.5px] font-bold text-[var(--gold-ink)]`} aria-hidden="true">
+      <span className="hidden md:block" />
+      <span className="relative col-span-2 block h-4 md:col-span-1">
+        <span className="absolute inset-y-0 left-2 right-2">
+          {suns.map((d) => <span key={d} className="absolute -translate-x-1/2" style={{ left: `${(dayGap(from, d) / span) * 100}%` }}>{dateBits(d).day}</span>)}
+        </span>
+      </span>
+      <span className="hidden md:block" />
+    </div>
+  );
+}
+
+/** Statistik ritme pelayanan: berapa ibadah tiap orang bertugas di satu bulan (atau rentang) dan seberapa rapat jaraknya, dengan rincian tanggal dan per tim. */
 export default function LoadStats() {
   const def = monthRange(ymd(new Date()));
   const today = ymd(new Date());
@@ -64,8 +189,12 @@ export default function LoadStats() {
   const [busy, setBusy] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
   const rows = useOpenRows();
+  const [view, setView] = useState<"garis" | "daftar">("garis");
+  useEffect(() => { try { if (localStorage.getItem("ritme:view") === "daftar") setView("daftar"); } catch { /* penyimpanan tidak tersedia */ } }, []);
+  const pickView = (v: "garis" | "daftar") => { setView(v); try { localStorage.setItem("ritme:view", v); } catch { /* abaikan */ } };
 
   const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level });
+  const suns = sundays(from, to);
   const sum = list.data?.summary;
   const opts = list.data?.options;
   const rule = list.data?.rule ?? { ...DEFAULT_LOAD_RULE, isDefault: true };
@@ -85,7 +214,7 @@ export default function LoadStats() {
         showNotice(msg, "Gagal mengunduh");
         return;
       }
-      const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "BEBAN_PELAYAN.xlsx";
+      const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "RITME_PELAYANAN.xlsx";
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url; a.download = name;
@@ -107,7 +236,7 @@ export default function LoadStats() {
         <FSelect label="Tim" value={team} onChange={setTeam} allLabel={list.data?.scoped ? "Semua tim saya" : "Semua tim"}
           options={(opts?.teams ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         <FSelect label="Urutan" value={sort} onChange={setSort} allLabel="Paling sering bertugas"
-          options={[{ value: "tingkat", label: "Beban tertinggi dulu" }, { value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
+          options={[{ value: "tingkat", label: "Paling rapat dulu" }, { value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
       </FilterBar>
       {list.error && <Alert>{list.error}</Alert>}
 
@@ -115,16 +244,22 @@ export default function LoadStats() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label="Pelayan bertugas" value={sum.serving} />
           <Stat label="Ibadah di periode" value={sum.events} />
-          <Stat label="Beban tinggi" value={sum.high} level="TINGGI" active={level === "TINGGI"} onClick={() => setLevel(level === "TINGGI" ? "" : "TINGGI")} />
-          <Stat label="Beban sedang" value={sum.medium} level="SEDANG" active={level === "SEDANG"} onClick={() => setLevel(level === "SEDANG" ? "" : "SEDANG")} />
+          <Stat label="Perlu jeda" value={sum.high} level="TINGGI" active={level === "TINGGI"} onClick={() => setLevel(level === "TINGGI" ? "" : "TINGGI")} />
+          <Stat label="Jeda singkat" value={sum.medium} level="SEDANG" active={level === "SEDANG"} onClick={() => setLevel(level === "SEDANG" ? "" : "SEDANG")} />
           <Stat label="Belum bertugas" value={sum.idle} level="BELUM" active={level === "BELUM"} onClick={() => setLevel(level === "BELUM" ? "" : "BELUM")} />
         </div>
       )}
 
       <div className={listCard} aria-busy={list.loading}>
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--line-2)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--line-2)] px-4 py-3">
           <span className="text-[13px] font-bold text-[var(--ink-2)]">{list.total ? `${list.total} orang` : "Daftar pelayan"}</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+            <div className="flex rounded-[10px] bg-[#e6e8f3] p-0.5 max-md:w-full" role="group" aria-label="Tampilan">
+              {([["garis", "Garis waktu"], ["daftar", "Daftar"]] as const).map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={view === k} onClick={() => pickView(k)}
+                  className={`h-8 rounded-[8px] px-3 text-[13px] font-extrabold max-md:flex-1 ${view === k ? "bg-white text-[var(--primary)] shadow-sm" : "text-[var(--ink-2)]"}`}>{t}</button>
+              ))}
+            </div>
             {list.data?.canEditRule && <button type="button" onClick={() => setRuleOpen(true)} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>Atur batas</button>}
             <button type="button" onClick={download} disabled={busy || !sum} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>{busy ? "Menyiapkan…" : "Unduh Excel"}</button>
           </div>
@@ -132,7 +267,7 @@ export default function LoadStats() {
 
         <div className="flex flex-col gap-2 px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[var(--ink-2)]">
-            <span>Klik nama untuk melihat tanggal dan jaraknya.</span>
+            <span>{view === "garis" ? "Titik = tanggal bertugas, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian." : "Klik nama untuk melihat tanggal dan jaraknya."}</span>
             {(["TINGGI", "SEDANG", "WAJAR", "BELUM"] as const).map((k) => (
               <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: LEVEL_STYLE[k].dot }} aria-hidden="true" />{LEVEL_STYLE[k].label}</span>
             ))}
@@ -148,11 +283,37 @@ export default function LoadStats() {
             <p className="py-6 text-center text-sm font-semibold text-[var(--ink-2)]">{search || level ? "Tidak ada nama yang cocok." : "Tidak ada data untuk periode dan tim ini."}</p>
           )}
 
-          {!!list.items?.length && (
-            <ul className="flex flex-col" aria-label="Beban pelayan">
+          {!!list.items?.length && view === "garis" && (
+            <div className="flex flex-col">
+              <Axis from={from} to={to} suns={suns} />
+              <ul className="flex flex-col" aria-label="Ritme pelayanan, garis waktu">
+                {list.items.map((r) => {
+                  const on = rows.open.has(r.personId);
+                  const panel = `ritme-${r.personId}`;
+                  return (
+                    <li key={r.personId} className="border-b border-[var(--line-2)] last:border-b-0">
+                      <button type="button" onClick={() => rows.toggle(r.personId)} aria-expanded={on} aria-controls={panel}
+                        className={`${TL_GRID} w-full items-center rounded-lg px-1 py-1.5 text-left hover:bg-[var(--bg)]`}>
+                        <span className="flex min-w-0 items-center gap-1.5 md:order-1">
+                          <span className={`flex-none text-sm font-bold text-[var(--ink-2)] transition-transform ${on ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                          <span className="min-w-0 truncate text-sm font-bold">{r.name}</span>
+                        </span>
+                        <span className="flex justify-end md:order-3"><Count r={r} /></span>
+                        <span className="col-span-2 md:order-2 md:col-span-1"><Track r={r} from={from} to={to} today={today} suns={suns} /></span>
+                      </button>
+                      {on && <PersonDetail r={r} id={panel} today={today} />}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {!!list.items?.length && view === "daftar" && (
+            <ul className="flex flex-col" aria-label="Ritme pelayanan, daftar">
               {list.items.map((r) => {
                 const on = rows.open.has(r.personId);
-                const panel = `beban-${r.personId}`;
+                const panel = `ritme-${r.personId}`;
                 return (
                   <li key={r.personId} className="border-b border-[var(--line-2)] last:border-b-0">
                     <button type="button" onClick={() => rows.toggle(r.personId)} aria-expanded={on} aria-controls={panel}
@@ -173,54 +334,7 @@ export default function LoadStats() {
                         <Count r={r} />
                       </span>
                     </button>
-
-                    {on && (
-                      <div id={panel} className="mb-2 ml-9 flex flex-col gap-1.5">
-                        {r.teams.length > 0 && (
-                          <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">
-                            Per tim: {teamsText(r.teams)}{r.seats !== r.events ? ` · ${r.seats} kursi` : ""}
-                          </p>
-                        )}
-                        {r.can.length > 0 && <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">Bisa: {r.can.join(", ")}</p>}
-                        {r.closest && (
-                          <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: LEVEL_STYLE[r.level].bg, color: LEVEL_STYLE[r.level].fg }}>
-                            Jarak terdekat {r.closest.gap} hari: {dayShort(`${r.closest.from}T05:00:00Z`)} → {dayShort(`${r.closest.to}T05:00:00Z`)}.
-                          </p>
-                        )}
-                        {r.services.length === 0 && (
-                          <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">
-                            Belum bertugas di periode ini. {r.last ? `Terakhir bertugas sebelumnya: ${dayShort(r.last)}.` : "Belum ada jadwal sebelumnya yang tercatat."}
-                          </p>
-                        )}
-                        {r.services.length > 0 && (
-                          <ul className="flex flex-col gap-1">
-                            {r.services.map((s, i) => {
-                              const t = toneFor(s.title);
-                              const d = dateBits(s.at);
-                              return (
-                                <li key={`${s.eventId}-${i}`} className="flex items-center gap-2.5" style={{ opacity: d.iso < today ? 0.62 : 1 }}>
-                                  <span className="flex w-[46px] flex-none items-baseline justify-end gap-1">
-                                    <span className={`text-[10.5px] font-bold tracking-[0.06em] ${d.sunday ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{d.weekday}</span>
-                                    <span className={`text-[13px] font-extrabold ${d.iso === today ? "text-[var(--primary)]" : "text-[var(--ink)]"}`}>{d.day}</span>
-                                  </span>
-                                  <span className="flex min-h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-bold leading-tight"
-                                    style={{ background: t.bg, color: t.fg }} title={`${s.title} · ${s.seat} · ${s.team}`}>
-                                    <span className="size-[7px] flex-none rounded-full" style={{ background: t.dot }} aria-hidden="true" />
-                                    <span className="min-w-0 truncate">{hm(s.at)} {t.short}</span>
-                                    <span className="ml-auto flex-none font-semibold opacity-80">{s.seat}</span>
-                                  </span>
-                                  <span className="w-[74px] flex-none whitespace-nowrap rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-extrabold"
-                                    style={s.gap !== null && s.level !== "WAJAR" ? { background: LEVEL_STYLE[s.level].bg, color: LEVEL_STYLE[s.level].fg } : { color: "var(--ink-2)" }}
-                                    title={s.gap === null ? "Tidak ada tugas dalam beberapa hari sebelumnya" : `${s.gap} hari setelah tugas sebelumnya`}>
-                                    {s.gap === null ? "—" : `+${s.gap} hari`}
-                                  </span>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
-                      </div>
-                    )}
+                    {on && <PersonDetail r={r} id={panel} today={today} />}
                   </li>
                 );
               })}
@@ -233,7 +347,7 @@ export default function LoadStats() {
       <div className="flex flex-col gap-1.5 text-xs font-semibold leading-relaxed text-[var(--ink-2)]">
         <p className="m-0">Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.</p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah; Ibadah Minggu 1 dan 2 di hari yang sama juga dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
-        <p className="m-0">Tingkat beban dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama bukan beban. Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
+        <p className="m-0">Tingkat jeda dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama tidak dianggap rapat. Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
         {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}
         {list.data?.truncated && <p className="m-0 text-[#6F4304]">Datanya terlalu banyak sehingga dipotong. Persempit periodenya.</p>}
       </div>

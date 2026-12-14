@@ -53,14 +53,14 @@ export const isDefaultRule = (r: LoadRule): boolean => r.highDays === DEFAULT_LO
 /** Pesan galat untuk angka yang tidak boleh dipakai; null bila boleh. */
 export function loadRuleError(r: LoadRule): string | null {
   const ok = (n: number) => Number.isInteger(n) && n >= LOAD_LIMITS.low && n <= LOAD_LIMITS.high;
-  if (!ok(r.highDays)) return `Hari untuk beban tinggi harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
-  if (!ok(r.mediumDays)) return `Hari untuk beban sedang harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
-  if (r.mediumDays <= r.highDays) return "Hari untuk beban sedang harus lebih banyak dari hari beban tinggi.";
+  if (!ok(r.highDays)) return `Hari untuk perlu jeda harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
+  if (!ok(r.mediumDays)) return `Hari untuk jeda singkat harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
+  if (r.mediumDays <= r.highDays) return "Hari untuk jeda singkat harus lebih banyak dari hari perlu jeda.";
   return null;
 }
 
 /** Kalimat aturan untuk layar dan lembar petunjuk Excel. */
-export const loadRuleText = (r: LoadRule): string => `bertugas lagi paling lama ${r.highDays} hari setelah tugas sebelumnya = beban tinggi, paling lama ${r.mediumDays} hari = beban sedang`;
+export const loadRuleText = (r: LoadRule): string => `bertugas lagi paling lama ${r.highDays} hari setelah tugas sebelumnya = perlu jeda, paling lama ${r.mediumDays} hari = jeda singkat`;
 
 const DAY_MS = 86_400_000;
 const dayMs = (d: string): number => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
@@ -307,7 +307,7 @@ export function loadFileName(from: string, to: string): string {
     const f = new Date(a), l = new Date(b);
     const fullMonth = f.getUTCDate() === 1 && l.getUTCMonth() === f.getUTCMonth() && l.getUTCFullYear() === f.getUTCFullYear()
       && new Date(Date.UTC(l.getUTCFullYear(), l.getUTCMonth() + 1, 0)).getUTCDate() === l.getUTCDate();
-    if (fullMonth) return `BEBAN_PELAYAN_${from.slice(0, 7)}.xlsx`;
+    if (fullMonth) return `RITME_PELAYANAN_${from.slice(0, 7)}.xlsx`;
   }
-  return `BEBAN_PELAYAN_${from}_${to}.xlsx`;
+  return `RITME_PELAYANAN_${from}_${to}.xlsx`;
 }
