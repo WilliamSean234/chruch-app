@@ -47,7 +47,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
 
   // Gulir bebas mengikuti jari. Saat dilepas: pindah ke bagian tetangga hanya bila ditarik cukup jauh
-  // (40% bila lambat, 70% bila cepat), selain itu kembali; di bagian yang panjang, luncuran berhenti di ujung bagian.
+  // (15% bila lambat, 70% bila cepat), selain itu kembali; di bagian yang panjang, luncuran berhenti di ujung bagian.
   // Geraknya memakai gulir halus bawaan browser, tanpa animasi buatan sendiri.
   const origin = useRef(0);
   const touching = useRef(false);
@@ -67,7 +67,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     const heights = refs.current.map((r) => r?.offsetHeight ?? 0);
     const H = el.clientHeight;
     const pos = el.scrollTop;
-    const gap = pageTarget(tops, heights, H, pos, origin.current, Math.abs(v) > 1 ? 0.7 : 0.4);
+    const gap = pageTarget(tops, heights, H, pos, origin.current, Math.abs(v) > 1 ? 0.7 : 0.15);
     if (gap !== null) { if (Math.abs(gap - pos) > 1) glide(gap); else origin.current = pos; return; }
     // di dalam satu bagian (mungkin panjang): luncuran berhenti di ujung bagian itu
     let o = 0;
