@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition, pageTarget } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition, pageTarget, springOmega, springRemaining } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -107,4 +107,21 @@ test("pageTarget: layar yang lebih tinggi dari tampilan bebas digulir di dalamny
   // di bawah ujung layar tinggi: ditarik 30% kembali ke ujungnya, 50% pindah
   assert.equal(pageTarget(tops, h, 800, 1800 + 240, 1500), 1800);
   assert.equal(pageTarget(tops, h, 800, 1800 + 400, 1500), 2600);
+});
+
+test("pegas berhenti: mulus, tidak melewati tujuan, dan menyambung kecepatan jari", () => {
+  for (const [r0, v0] of [[400, 0], [400, 3000], [60, 4000], [800, -500], [1, 2000]] as const) {
+    const w = springOmega(r0, v0);
+    let prev = r0;
+    for (let t = 0; t <= 1.2; t += 0.01) {
+      const r = springRemaining(r0, v0, w, t);
+      assert.ok(r >= -0.001, `tidak melewati tujuan (r0=${r0}, v0=${v0})`);
+      if (v0 >= 0) assert.ok(r <= prev + 0.001, "sisa jarak terus berkurang");
+      prev = r;
+    }
+    assert.ok(springRemaining(r0, v0, w, 1.2) < 1, "berhenti dalam sekitar satu detik");
+  }
+  // kecepatan awal terbawa: sisa berkurang kira-kira v0 * dt pada awal gerak
+  const w = springOmega(400, 2000);
+  assert.ok(Math.abs((400 - springRemaining(400, 2000, w, 0.001)) - 2) < 0.2);
 });

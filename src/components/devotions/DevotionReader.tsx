@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
-import { activeStep, pageTarget, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
+import { activeStep, pageTarget, readerSteps, springOmega, springRemaining, stepPosition, type ReaderStep } from "@/lib/devotionRules";
 import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
@@ -46,14 +46,14 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
   const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
 
-  // Gulir bebas; saat jari dilepas pindah layar hanya bila sudah ditarik cukup jauh (pageTarget), tidak pernah melompati layar.
+  // Gulir bebas mengikuti jari. Saat dilepas, geraknya diteruskan dengan pegas yang mulus dan berhenti di ujung bagian
+  // (atau pindah ke bagian tetangga bila sudah ditarik cukup jauh); tidak pernah melompati lebih dari satu bagian.
   const origin = useRef(0);
   const touching = useRef(false);
   const animating = useRef(false);
   const anim = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bound = useRef<[number, number] | null>(null); // batas luncuran sisa jari: tidak boleh keluar dari bagian tempat jari dilepas
-  const lastMove = useRef({ y: 0, t: 0, v: 0 });
+  const lastMove = useRef({ y: 0, t: 0, v: 0 }); // v: px per milidetik, positif = menggulir ke bawah
 
   const stopAnim = useCallback(() => {
     cancelAnimationFrame(anim.current);
@@ -61,68 +61,61 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     if (box.current) box.current.style.overflowY = "";
   }, []);
 
-  const animateTo = useCallback((y: number) => {
+  /** Geser ke `y` dengan pegas teredam kritis yang melanjutkan kecepatan `v` (px/ms). */
+  const springTo = useCallback((y: number, v = 0) => {
     const el = box.current;
     if (!el) return;
     cancelAnimationFrame(anim.current);
     const from = el.scrollTop;
-    if (Math.abs(y - from) < 1) { stopAnim(); origin.current = y; return; }
-    el.style.overflowY = "hidden"; // menghentikan luncuran sisa jari
+    const r0 = y - from;
+    if (Math.abs(r0) < 0.5) { stopAnim(); origin.current = y; return; }
+    const dir = Math.sign(r0);
+    const omega = springOmega(Math.abs(r0), v * 1000 * dir);
+    const v0 = v * 1000 * dir;
+    el.style.overflowY = "hidden"; // menghentikan luncuran bawaan; pegas kita yang melanjutkan
     el.scrollTop = from;
     animating.current = true;
     const t0 = performance.now();
-    const dur = Math.min(420, 180 + Math.abs(y - from) * 0.3);
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / dur);
-      el.scrollTop = from + (y - from) * (1 - Math.pow(1 - k, 3));
-      if (k < 1) anim.current = requestAnimationFrame(step);
-      else { stopAnim(); origin.current = y; }
+    const step = (now: number) => {
+      const t = (now - t0) / 1000;
+      const rem = springRemaining(Math.abs(r0), v0, omega, t);
+      if (rem <= 0.4 || t > 1.2) { el.scrollTop = y; stopAnim(); origin.current = y; return; }
+      el.scrollTop = y - dir * Math.max(0, rem);
+      anim.current = requestAnimationFrame(step);
     };
     anim.current = requestAnimationFrame(step);
   }, [stopAnim]);
 
-  const evaluate = useCallback(() => {
+  /** Tentukan tujuan setelah jari dilepas (atau gulir berhenti sendiri) lalu gerakkan ke sana. */
+  const release = useCallback((v: number) => {
     const el = box.current;
     if (!el || touching.current || animating.current) return;
-    bound.current = null;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
     const heights = refs.current.map((r) => r?.offsetHeight ?? 0);
-    const fast = Math.abs(lastMove.current.v) > 0.8 && performance.now() - lastMove.current.t < 120; // lontaran cepat: cukup ditarik sedikit
-    const to = pageTarget(tops, heights, el.clientHeight, el.scrollTop, origin.current, fast ? 0.2 : 0.4);
-    if (to === null) origin.current = el.scrollTop; else animateTo(to);
-  }, [animateTo]);
-
-  // Luncuran sisa jari berhenti di ujung bagian tempat jari dilepas, secepat apa pun gulirnya.
-  const lockBound = useCallback(() => {
-    const el = box.current;
-    if (!el) return;
-    const tops = refs.current.map((r) => r?.offsetTop ?? 0);
     const H = el.clientHeight;
+    const pos = el.scrollTop;
+    const gap = pageTarget(tops, heights, H, pos, origin.current, Math.abs(v) > 0.8 ? 0.2 : 0.4);
+    if (gap !== null) { springTo(gap, v); return; }
+    // di dalam satu bagian (mungkin panjang): luncuran berhenti di ujung bagian itu
     let o = 0;
-    tops.forEach((t, i) => { if (t <= el.scrollTop + 0.5) o = i; });
-    const hi = Math.max(tops[o]!, tops[o]! + (refs.current[o]?.offsetHeight ?? H) - H);
-    bound.current = el.scrollTop >= tops[o]! - 0.5 && el.scrollTop <= hi + 0.5 ? [tops[o]!, hi] : null;
-  }, []);
+    tops.forEach((t, i) => { if (t <= pos + 0.5) o = i; });
+    const lo = tops[o] ?? 0;
+    const hi = Math.max(lo, lo + (heights[o] ?? H) - H);
+    const target = Math.min(hi, Math.max(lo, pos + v * 350));
+    if (Math.abs(target - pos) < 1) { origin.current = pos; return; }
+    springTo(target, v);
+  }, [springTo]);
 
   const armSettle = useCallback(() => {
     if (settle.current) clearTimeout(settle.current);
-    settle.current = setTimeout(evaluate, 140);
-  }, [evaluate]);
+    settle.current = setTimeout(() => release(0), 140);
+  }, [release]);
   useEffect(() => () => { if (settle.current) clearTimeout(settle.current); cancelAnimationFrame(anim.current); }, []);
 
   const onScroll = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
-    if (bound.current && !touching.current && !animating.current) {
-      const [lo, hi] = bound.current;
-      if (el.scrollTop > hi + 0.5 || el.scrollTop < lo - 0.5) {
-        const to = el.scrollTop > hi ? hi : lo;
-        el.style.overflowY = "hidden"; // menghentikan luncuran di ujung bagian
-        el.scrollTop = to;
-        requestAnimationFrame(() => { if (!animating.current) el.style.overflowY = ""; });
-      }
-    }
     if (!animating.current) armSettle();
     setActive(activeStep(tops, el.scrollTop, el.clientHeight));
     // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
@@ -132,8 +125,8 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   const goTo = useCallback((i: number) => {
     const to = refs.current[Math.max(0, Math.min(i, steps.length - 1))];
-    if (to) animateTo(to.offsetTop);
-  }, [steps.length, animateTo]);
+    if (to) springTo(to.offsetTop, 0);
+  }, [steps.length, springTo]);
 
   const close = () => (onClose ? onClose() : router.push("/renungan"));
 
@@ -256,7 +249,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   return (
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
-      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={(e) => { if (animating.current) stopAnim(); touching.current = true; bound.current = null; lastMove.current = { y: e.touches[0]?.clientY ?? 0, t: performance.now(), v: 0 }; }} onTouchMove={(e) => { const y = e.touches[0]?.clientY ?? 0; const t = performance.now(); const dt = Math.max(1, t - lastMove.current.t); lastMove.current = { y, t, v: (lastMove.current.y - y) / dt }; }} onTouchEnd={() => { touching.current = false; evaluate(); if (!animating.current) lockBound(); armSettle(); }} onTouchCancel={() => { touching.current = false; armSettle(); }} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={(e) => { if (animating.current) stopAnim(); touching.current = true; lastMove.current = { y: e.touches[0]?.clientY ?? 0, t: performance.now(), v: 0 }; }} onTouchMove={(e) => { const y = e.touches[0]?.clientY ?? 0; const t = performance.now(); const dt = Math.max(1, t - lastMove.current.t); const inst = (lastMove.current.y - y) / dt; lastMove.current = { y, t, v: lastMove.current.v * 0.35 + inst * 0.65 }; }} onTouchEnd={() => { touching.current = false; const m = lastMove.current; release(performance.now() - m.t < 100 ? m.v : 0); armSettle(); }} onTouchCancel={() => { touching.current = false; armSettle(); }} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
           <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
             <div className="mx-auto w-full max-w-[460px]">

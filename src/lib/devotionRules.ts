@@ -121,3 +121,17 @@ export function pageTarget(tops: number[], heights: number[], viewport: number, 
   const progress = (tops[o]! - pos) / Math.max(1, tops[o]! - ends[o - 1]!);
   return progress >= threshold ? ends[o - 1]! : tops[o]!;
 }
+
+/**
+ * Gerak berhenti yang mulus untuk pembaca renungan: pegas teredam kritis yang melanjutkan kecepatan jari.
+ * `remaining` = sisa jarak ke tujuan (px) setelah t detik, dari sisa awal r0 dan kecepatan awal v0 (px/detik, positif = menuju tujuan).
+ * `springOmega` memilih kekakuan: cukup besar agar tidak melewati tujuan, tetapi tidak kurang dari `min`.
+ */
+export function springOmega(r0: number, v0: number, min = 10, max = 38): number {
+  const need = r0 > 0.5 && v0 > 0 ? (v0 / r0) * 1.05 : 0;
+  return Math.min(max, Math.max(min, need));
+}
+export function springRemaining(r0: number, v0: number, omega: number, t: number): number {
+  const v = Math.min(v0, omega * r0); // kecepatan yang terlalu tinggi untuk jarak sependek ini dipangkas agar tidak melewati tujuan
+  return (r0 + (omega * r0 - v) * t) * Math.exp(-omega * t);
+}
