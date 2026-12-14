@@ -50,6 +50,20 @@ function Count({ r }: { r: LoadRow }) {
   return <span className={base} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
 }
 
+type Service = LoadRow["services"][number];
+type ServiceRow = { s: Service; seats: string[]; teams: string[] };
+/** Satu ibadah satu baris: kursi yang dipegang orang yang sama di ibadah (waktu dan judul) yang sama digabung, mis. "Bass, PIC". */
+function groupServices(list: Service[]): ServiceRow[] {
+  const out: ServiceRow[] = [];
+  for (const s of list) {
+    const hit = out.find((g) => g.s.at === s.at && g.s.title === s.title);
+    if (!hit) { out.push({ s, seats: [s.seat], teams: [s.team] }); continue; }
+    if (!hit.seats.includes(s.seat)) hit.seats.push(s.seat);
+    if (!hit.teams.includes(s.team)) hit.teams.push(s.team);
+  }
+  return out;
+}
+
 /** Rincian satu orang (dibuka dengan mengetuk namanya): per tim, posisi yang bisa, jarak terdekat, dan daftar tanggal bertugas. */
 function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string }) {
   return (
@@ -72,7 +86,7 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
       )}
       {r.services.length > 0 && (
         <ul className="flex flex-col gap-1">
-          {r.services.map((s, i) => {
+          {groupServices(r.services).map(({ s, seats, teams }, i) => {
             const t = toneFor(s.title);
             const d = dateBits(s.at);
             return (
@@ -82,10 +96,10 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
                   <span className={`text-[13px] font-extrabold ${d.iso === today ? "text-[var(--primary)]" : "text-[var(--ink)]"}`}>{d.day}</span>
                 </span>
                 <span className="flex min-h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-bold leading-tight"
-                  style={{ background: t.bg, color: t.fg }} title={`${s.title} · ${s.seat} · ${s.team}`}>
+                  style={{ background: t.bg, color: t.fg }} title={`${s.title} · ${seats.join(", ")} · ${teams.join(", ")}`}>
                   <span className="size-[7px] flex-none rounded-full" style={{ background: t.dot }} aria-hidden="true" />
                   <span className="min-w-0 truncate">{hm(s.at)} {t.short}</span>
-                  <span className="ml-auto flex-none font-semibold opacity-80">{s.seat}</span>
+                  <span className="ml-auto flex-none font-semibold opacity-80">{seats.join(", ")}</span>
                 </span>
                 <span className="w-[74px] flex-none whitespace-nowrap rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-extrabold"
                   style={s.gap !== null && s.level !== "WAJAR" ? { background: LEVEL_STYLE[s.level].bg, color: LEVEL_STYLE[s.level].fg } : { color: "var(--ink-2)" }}
@@ -108,9 +122,10 @@ type Pt = { iso: string; level: LoadRow["level"]; gap: number | null; label: str
 /** Tanggal bertugas menjadi titik: dua ibadah di hari yang sama satu titik; tingkat diambil dari yang pertama (jarak sebenarnya). */
 function points(r: LoadRow): Pt[] {
   const out: Pt[] = [];
-  for (const s of [...r.services].sort((a, b) => a.at.localeCompare(b.at))) {
+  for (const g of groupServices([...r.services].sort((a, b) => a.at.localeCompare(b.at)))) {
+    const s = g.s;
     const d = dateBits(s.at);
-    const text = `${hm(s.at)} ${s.title} (${s.seat})`;
+    const text = `${hm(s.at)} ${s.title} (${g.seats.join(", ")})`;
     const last = out[out.length - 1];
     if (last && last.iso === d.iso) last.label += `; ${text}`;
     else out.push({ iso: d.iso, level: s.level, gap: s.gap, label: `${d.weekday} ${d.day} · ${text}` });
