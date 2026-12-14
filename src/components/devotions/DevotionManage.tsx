@@ -17,7 +17,7 @@ export default function DevotionManage({ items }: { items: DevotionItem[] }) {
       {items.length === 0 ? (
         <p className="m-0 rounded-[20px] border border-[var(--line)] bg-white p-6 text-sm font-semibold text-[var(--ink-2)]">Belum ada renungan. Tulis yang pertama.</p>
       ) : (
-        <ul className="m-0 list-none overflow-hidden rounded-[20px] border border-[var(--line)] bg-white p-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent">
+        <ul className="m-0 list-none overflow-hidden rounded-[20px] border border-[var(--line)] bg-white p-0 lg:grid lg:grid-cols-2 lg:gap-4 2xl:grid-cols-3 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent">
           {items.map((i) => {
             const chip = STATE_CHIP[i.state];
             return (
