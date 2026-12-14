@@ -16,6 +16,18 @@ export function excerpt(text: string, max: number): string {
   return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
 }
 
+/**
+ * Ayat pertama saja dari teks bacaan, untuk kartu di halaman Renungan. Judul perikop dan nomor ayat dibuang.
+ * Nomor ayat dikenali sebagai "(18)", atau bila tidak ada, angka di awal baris. Tanpa nomor ayat, teks dikembalikan utuh.
+ */
+export function firstVerse(text: string): string {
+  const paren = /\(\d{1,3}\)/g;
+  const marker = paren.test(text) ? paren : /^[ \t]*\d{1,3}[ \t]+/gm;
+  const parts = text.split(marker);
+  const verse = parts.length > 1 ? parts.slice(1).find((p) => p.trim()) : text;
+  return (verse ?? text).replace(/\s+/g, " ").trim();
+}
+
 export type DevotionState = "DRAFT" | "SCHEDULED" | "LIVE";
 
 /** Sudah tayang bila dijadwalkan dan waktunya tiba. Sebelum itu hanya terlihat penulis. */

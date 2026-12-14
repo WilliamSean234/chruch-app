@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition, pageTarget } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, firstVerse, stepPosition, pageTarget } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -109,3 +109,9 @@ test("pageTarget: layar yang lebih tinggi dari tampilan bebas digulir di dalamny
   assert.equal(pageTarget(tops, h, 800, 1800 + 400, 1500), 2600);
 });
 
+
+test("ayat pertama: judul perikop dan nomor ayat dibuang", () => {
+  assert.equal(firstVerse("Kelahiran Yesus Kristus\n\n(18) Ayat satu. (19) Ayat dua."), "Ayat satu.");
+  assert.equal(firstVerse("18 Ayat satu.\n19 Ayat dua."), "Ayat satu.");
+  assert.equal(firstVerse("Ada 12 murid bersama-Nya."), "Ada 12 murid bersama-Nya.");
+});

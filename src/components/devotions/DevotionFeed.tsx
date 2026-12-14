@@ -4,11 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
+import { firstVerse } from "@/lib/devotionRules";
 import { themeColor } from "@/lib/devotionThemeColors";
 import ThemeChip from "./ThemeChip";
 import { dayLabel, dayShort, sameDay, type DevotionItem, type ThemeItem } from "./devotionUi";
 
-/** Tab Baca: renungan terbaru di atas (lengkap), arsip hari-hari sebelumnya di bawah dengan penanda sudah dibaca. */
+/** Tab Baca: renungan terbaru di atas (hanya ayat pertama), arsip hari-hari sebelumnya di bawah dengan penanda sudah dibaca. */
 export default function DevotionFeed({ initial, next: initialNext, canWrite = false, themes = [] }: { initial: DevotionItem[]; next: string | null; canWrite?: boolean; themes?: ThemeItem[] }) {
   const [items, setItems] = useState(initial);
   const [next, setNext] = useState(initialNext);
@@ -83,8 +84,7 @@ export default function DevotionFeed({ initial, next: initialNext, canWrite = fa
           <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em]" style={{ color: fc ? fc.ink : "var(--gold-ink)" }}>{today ? "Hari ini" : "Terbaru"} · {dayLabel(first!.publishAt!)}</span>
           <h2 className="m-0 text-xl font-extrabold leading-tight">{first!.title}</h2>
           <span className="text-sm font-bold" style={{ color: fc ? fc.ink : "var(--gold-ink)" }}>{first!.reference}</span>
-          {first!.verseText && <blockquote style={{ borderColor: fc ? fc.solid : "var(--gold)" }} className="m-0 whitespace-pre-line border-l-[3px] pl-3 text-[14.5px] font-semibold italic leading-relaxed text-[#3d3a2c]">{first!.verseText}</blockquote>}
-          <p className="m-0 line-clamp-6 whitespace-pre-line text-[15px] font-medium leading-relaxed text-[#33301f]">{first!.body}</p>
+          {first!.verseText && <p className="m-0 line-clamp-6 py-1 font-serif text-[19px] font-medium leading-relaxed text-[#33301f]">{firstVerse(first!.verseText)}</p>}
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link href={`/renungan/${first!.id}`} className="flex h-10 items-center rounded-xl bg-[var(--primary)] px-4 text-[13px] font-extrabold text-white hover:brightness-110">Mulai membaca ›</Link>
             {first!.read ? <span className="text-[13px] font-extrabold text-[#1F5F4A]">✓ Sudah dibaca</span>
