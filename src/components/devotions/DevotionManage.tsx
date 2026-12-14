@@ -17,11 +17,11 @@ export default function DevotionManage({ items }: { items: DevotionItem[] }) {
       {items.length === 0 ? (
         <p className="m-0 rounded-[20px] border border-[var(--line)] bg-white p-6 text-sm font-semibold text-[var(--ink-2)]">Belum ada renungan. Tulis yang pertama.</p>
       ) : (
-        <ul className="m-0 list-none overflow-hidden rounded-[20px] border border-[var(--line)] bg-white p-0">
+        <ul className="m-0 list-none overflow-hidden rounded-[20px] border border-[var(--line)] bg-white p-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent">
           {items.map((i) => {
             const chip = STATE_CHIP[i.state];
             return (
-              <li key={i.id} className="border-b border-[var(--line-2)] last:border-b-0">
+              <li key={i.id} className="border-b border-[var(--line-2)] last:border-b-0 lg:overflow-hidden lg:rounded-[20px] lg:border lg:border-[var(--line)] lg:bg-white lg:last:border-b">
                 <Link href={`/renungan/${i.id}/ubah`} className="flex items-center gap-3 border-l-4 px-4 py-3.5 hover:bg-[var(--bg)]" style={{ borderLeftColor: i.theme ? themeColor(i.theme.color).solid : "transparent" }}>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     {i.theme && <ThemeChip theme={i.theme} className="mb-0.5 self-start" />}

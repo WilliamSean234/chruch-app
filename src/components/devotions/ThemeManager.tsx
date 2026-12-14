@@ -55,7 +55,7 @@ export default function ThemeManager({ initial }: { initial: ThemeItem[] }) {
   };
 
   const form = (
-    <div className="flex flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5">
+    <div className="flex w-full flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 lg:max-w-[720px]">
       <h2 className="m-0 text-base font-extrabold">{editing === "new" ? "Tema baru" : "Ubah tema"}</h2>
       <label className="flex flex-col gap-1.5"><span className={label}>Nama tema</span>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Mis. Bulan Keluarga" className={inputCls} /></label>
@@ -84,7 +84,7 @@ export default function ThemeManager({ initial }: { initial: ThemeItem[] }) {
   );
 
   return (
-    <div className="flex w-full max-w-[720px] flex-col gap-4">
+    <div className="flex w-full max-w-[720px] flex-col gap-4 lg:max-w-[1120px]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 max-w-[460px] text-[13.5px] font-medium leading-relaxed text-[var(--ink-2)]">Satu tema bisa memuat banyak renungan, mis. tema satu bulan. Tema bersifat opsional: renungan tanpa tema tetap biasa.</p>
         {editing === null && <button type="button" onClick={() => open()} className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-extrabold text-white hover:brightness-110">+ Tema baru</button>}
@@ -93,10 +93,10 @@ export default function ThemeManager({ initial }: { initial: ThemeItem[] }) {
       {items.length === 0 && editing === null ? (
         <p className="m-0 rounded-[20px] border border-[var(--line)] bg-white p-6 text-sm font-semibold text-[var(--ink-2)]">Belum ada tema.</p>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 lg:grid lg:grid-cols-2 lg:gap-4">
           {items.map((t) => {
             const c = themeColor(t.color);
-            return editing === t.id ? <li key={t.id}>{form}</li> : (
+            return editing === t.id ? <li key={t.id} className="lg:col-span-2">{form}</li> : (
               <li key={t.id} className="flex items-center gap-3 rounded-[20px] border bg-white p-4" style={{ borderColor: c.border, borderLeftWidth: 6, borderLeftColor: c.solid }}>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="inline-flex max-w-full items-center gap-1.5 self-start rounded-full px-2.5 py-1 text-[13px] font-extrabold" style={{ background: c.soft, color: c.ink }}><span className="size-2 flex-none rounded-full" style={{ background: c.solid }} aria-hidden="true" /><span className="truncate">{t.name}</span></span>

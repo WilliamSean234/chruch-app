@@ -15,9 +15,9 @@ export default async function RenunganPage({ searchParams }: { searchParams: Pro
   const [live, mine, themes] = await Promise.all([manage ? null : listLive(u), manage ? manageList(u) : null, manage ? null : listThemes(u)]);
   return (
     <AppShell active="renungan" title="Renungan" subtitle={manage ? "Tulis dan atur renungan" : new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}>
-      <div className="flex w-full max-w-[720px] flex-col gap-5">
+      <div className="flex w-full max-w-[720px] flex-col gap-5 lg:max-w-[1120px]">
       {canWrite && (
-        <div className="flex w-full rounded-[14px] bg-[#e6e8f3] p-1" role="tablist" aria-label="Renungan">
+        <div className="flex w-full rounded-[14px] bg-[#e6e8f3] p-1 lg:max-w-[420px]" role="tablist" aria-label="Renungan">
           <Link href="/renungan" role="tab" aria-selected={!manage} className={seg(!manage)}>Baca</Link>
           <Link href="/renungan?tab=kelola" role="tab" aria-selected={manage} className={seg(manage)}>Kelola</Link>
         </div>

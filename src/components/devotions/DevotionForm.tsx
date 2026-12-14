@@ -92,7 +92,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6">
+    <form onSubmit={(e) => { e.preventDefault(); void save(live ? "SCHEDULE" : "SCHEDULE"); }} className="flex w-full max-w-[720px] flex-col gap-4 rounded-[22px] border border-[var(--line)] bg-white p-5 md:p-6 lg:max-w-[1120px] lg:p-8">
       {guard.restore && (
         <div data-keep className="flex flex-col gap-2.5 rounded-xl border border-[#EAD9AE] bg-[#FFFBF0] px-3.5 py-3 text-[13px] font-semibold leading-relaxed text-[#6F4304]">
           <p className="m-0"><b>Ada tulisan yang belum sempat disimpan</b>{guard.restore.title.trim() ? <>: &ldquo;{guard.restore.title.trim()}&rdquo;</> : ""}{guard.restoredAt ? `, tersimpan otomatis ${dayLabel(guard.restoredAt.toISOString())} pukul ${timeLabel(guard.restoredAt.toISOString())}` : ""}. Pulihkan untuk melanjutkan menulis dari situ; formulir di bawah akan terisi tulisan itu.</p>
@@ -103,6 +103,8 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
         </div>
       )}
       {live && <p className="m-0 rounded-xl bg-[#E3F1EC] px-3.5 py-2.5 text-[13px] font-bold text-[#1F5F4A]">Sudah tayang{initial?.publishAt ? ` sejak ${dayLabel(initial.publishAt)}, ${timeLabel(initial.publishAt)}` : ""}. Perbaikan isi tampil seketika dan tidak mengirim notifikasi baru.</p>}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+      <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3"><span className={label}>Tema (opsional)</span><Link href="/renungan/tema" className="text-xs font-bold text-[var(--primary-ink)] hover:underline">Kelola tema</Link></div>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Tema">
@@ -131,9 +133,12 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
       </Part>
 
       <Part n={2} title="Isi renungan" hint="Bacaan utama. Pisahkan paragraf dengan satu baris kosong supaya enak dibaca.">
-        <textarea aria-label="Isi renungan" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} rows={9} className={area} />
+        <textarea aria-label="Isi renungan" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} rows={9} className={`${area} lg:min-h-[300px]`} />
         <span className="text-right text-xs font-semibold text-[var(--ink-2)]">{body.length}/10000</span>
       </Part>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4">
 
       <Part n={3} title="Refleksi" optional hint="Satu pertanyaan untuk direnungkan pembaca. Kosong = layar ini tidak ditampilkan. Pembaca bisa mengetuk salah satu pilihan jawaban (bila Anda menambahkannya) atau menulis jawaban sendiri; jawabannya hanya bisa dilihat pembacanya sendiri.">
         <textarea aria-label="Refleksi" value={reflection} onChange={(e) => setReflection(e.target.value)} maxLength={600} rows={3} placeholder="Mis. Di bagian hidup mana Anda perlu mempercayakan badai itu kepada Tuhan hari ini?" className={area} />
@@ -176,6 +181,8 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
           <p className="m-0 text-xs font-medium leading-relaxed text-[var(--ink-2)]">Waktu di masa lalu berarti tayang sekarang. Sebelum tayang, renungan hanya terlihat oleh penulis.</p>
         </div>
       )}
+      </div>
+      </div>
 
       {error && <p role="alert" className="m-0 rounded-xl border border-[#f0c7c7] bg-[#fdf1f1] px-4 py-3 text-sm font-semibold text-[#9b1c1c]">{error}</p>}
 

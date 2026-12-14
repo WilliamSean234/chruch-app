@@ -64,6 +64,7 @@ export default function DevotionFeed({ initial, next: initialNext, canWrite = fa
   const [first, ...rest] = items;
   const unread = items.filter((i) => !i.read).length;
   const list = only ? rest.filter((i) => !i.read) : rest;
+  const showHero = !only || !first!.read;
   const today = first!.publishAt ? sameDay(first!.publishAt, new Date()) : false;
   const fc = first!.theme ? themeColor(first!.theme.color) : null; // warna tema; tanpa tema memakai emas bawaan
 
@@ -75,7 +76,8 @@ export default function DevotionFeed({ initial, next: initialNext, canWrite = fa
         <button type="button" aria-pressed={only} onClick={() => setOnly(true)} className={`rounded-full px-3.5 py-1.5 text-[13px] font-extrabold ${only ? "bg-[var(--primary)] text-white" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`}>Belum dibaca{unread ? ` · ${unread}` : ""}</button>
       </div>
 
-      {!only || !first!.read ? (
+      <div className={`flex flex-col gap-5 ${showHero && list.length > 0 ? "lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-6" : ""}`}>
+      {showHero ? (
         <article className="flex flex-col gap-2.5 rounded-[22px] border p-5" style={fc ? { background: `linear-gradient(135deg, ${fc.softer}, ${fc.soft})`, borderColor: fc.border } : { background: "linear-gradient(135deg,#fbf3df,#f7ebd2)", borderColor: "#ecd9a8" }}>
           <ThemeChip theme={first!.theme} className="self-start" />
           <span className="text-[11.5px] font-extrabold uppercase tracking-[0.08em]" style={{ color: fc ? fc.ink : "var(--gold-ink)" }}>{today ? "Hari ini" : "Terbaru"} · {dayLabel(first!.publishAt!)}</span>
@@ -110,6 +112,7 @@ export default function DevotionFeed({ initial, next: initialNext, canWrite = fa
           </ul>
         </section>
       )}
+      </div>
       {only && list.length === 0 && first!.read && <p className="m-0 text-sm font-semibold text-[var(--ink-2)]">Semua renungan yang dimuat sudah dibaca.</p>}
       {next && <button type="button" onClick={more} disabled={busy} className="h-11 self-start rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-60">{busy ? "Memuat…" : "Muat yang lebih lama"}</button>}
     </div>
