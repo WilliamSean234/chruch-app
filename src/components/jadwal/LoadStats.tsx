@@ -159,11 +159,11 @@ function Track({ r, from, to, today, suns }: { r: LoadRow; from: string; to: str
   );
 }
 
-/** Sumbu di atas daftar garis waktu: tanggal tiap hari Minggu. Di HP menempel di bawah kotak cari saat digulir. */
-function Axis({ from, to, suns, top }: { from: string; to: string; suns: string[]; top: number }) {
+/** Sumbu di atas daftar garis waktu: tanggal tiap hari Minggu. Di HP ikut menempel bersama keterangannya (lihat blok di atas daftar). */
+function Axis({ from, to, suns }: { from: string; to: string; suns: string[] }) {
   const span = Math.max(1, dayGap(from, to));
   return (
-    <div className={`${TL_GRID} px-1 pb-1 text-[10.5px] font-bold text-[var(--gold-ink)] max-md:sticky max-md:z-10 max-md:border-b max-md:border-[var(--line-2)] max-md:bg-white max-md:pt-1.5`} style={{ top }} aria-hidden="true">
+    <div className={`${TL_GRID} px-1 pb-1 text-[10.5px] font-bold text-[var(--gold-ink)]`} aria-hidden="true">
       <span className="hidden md:block" />
       <span className="relative col-span-2 block h-4 md:col-span-1">
         <span className="absolute inset-y-0 left-2 right-2">
@@ -269,6 +269,7 @@ export default function LoadStats() {
         </div>
 
         <div className="flex flex-col gap-2 px-4 py-3">
+          <div className="flex flex-col gap-2 max-md:sticky max-md:z-10 max-md:-mx-4 max-md:-mt-3 max-md:border-b max-md:border-[var(--line-2)] max-md:bg-white max-md:px-4 max-md:pt-3" style={{ top: barH }}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[var(--ink-2)]">
             <span>Titik = tanggal bertugas, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian.</span>
             {(["TINGGI", "SEDANG", "WAJAR", "BELUM"] as const).map((k) => (
@@ -280,6 +281,8 @@ export default function LoadStats() {
               Disaring: {LEVEL_STYLE[level].label}. <button type="button" className="underline" onClick={() => setLevel("")}>Tampilkan semua</button>
             </p>
           )}
+          {!!list.items?.length && <Axis from={from} to={to} suns={suns} />}
+          </div>
 
           {list.items === null && <p className="py-6 text-center text-sm text-[var(--ink-2)]">Memuat…</p>}
           {list.items?.length === 0 && (
@@ -288,7 +291,6 @@ export default function LoadStats() {
 
           {!!list.items?.length && (
             <div className="flex flex-col">
-              <Axis from={from} to={to} suns={suns} top={barH} />
               <ul className="flex flex-col" aria-label="Ritme pelayanan, garis waktu">
                 {list.items.map((r) => {
                   const on = rows.open.has(r.personId);
