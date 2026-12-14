@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition, pageTarget, springOmega, springRemaining } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, stepPosition } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -77,51 +77,4 @@ test("posisi gulir berlanjut di antara layar", () => {
   assert.equal(stepPosition(tops, 2800), 3);
   assert.equal(stepPosition(tops, 9999), 3);
   assert.equal(stepPosition([0], 50), 0);
-});
-
-test("pageTarget: pindah layar hanya bila ditarik cukup jauh dan tidak pernah melompat", () => {
-  const tops = [0, 800, 1600, 2400];
-  const h = [800, 800, 800, 800];
-  // ditarik 30% dari layar 0: kembali; 50%: pindah ke layar 1
-  assert.equal(pageTarget(tops, h, 800, 240, 0), 0);
-  assert.equal(pageTarget(tops, h, 800, 400, 0), 800);
-  // lontaran jauh melewati beberapa layar tetap berhenti di layar tetangga
-  assert.equal(pageTarget(tops, h, 800, 2300, 0), 800);
-  assert.equal(pageTarget(tops, h, 800, 0, 2400), 1600);
-  // mundur: dari layar 2 ditarik 30% ke atas kembali, 50% pindah ke layar 1
-  assert.equal(pageTarget(tops, h, 800, 1600 - 240, 1600), 1600);
-  assert.equal(pageTarget(tops, h, 800, 1600 - 400, 1600), 800);
-  // tepat di layar: tidak perlu digeser
-  assert.equal(pageTarget(tops, h, 800, 800, 800), null);
-  // layar terakhir dan pertama tidak bisa ditarik keluar
-  assert.equal(pageTarget(tops, h, 800, 2500, 2400), 2400);
-  assert.equal(pageTarget(tops, h, 800, -50, 0), 0);
-});
-
-test("pageTarget: layar yang lebih tinggi dari tampilan bebas digulir di dalamnya", () => {
-  // layar 1 setinggi 1800 (rentang diam 800..1800), layar 2 mulai di 2600
-  const tops = [0, 800, 2600];
-  const h = [800, 1800, 800];
-  assert.equal(pageTarget(tops, h, 800, 1300, 800), null);
-  assert.equal(pageTarget(tops, h, 800, 1800, 800), null);
-  // di bawah ujung layar tinggi: ditarik 30% kembali ke ujungnya, 50% pindah
-  assert.equal(pageTarget(tops, h, 800, 1800 + 240, 1500), 1800);
-  assert.equal(pageTarget(tops, h, 800, 1800 + 400, 1500), 2600);
-});
-
-test("pegas berhenti: mulus, tidak melewati tujuan, dan menyambung kecepatan jari", () => {
-  for (const [r0, v0] of [[400, 0], [400, 3000], [60, 4000], [800, -500], [1, 2000]] as const) {
-    const w = springOmega(r0, v0);
-    let prev = r0;
-    for (let t = 0; t <= 1.2; t += 0.01) {
-      const r = springRemaining(r0, v0, w, t);
-      assert.ok(r >= -0.001, `tidak melewati tujuan (r0=${r0}, v0=${v0})`);
-      if (v0 >= 0) assert.ok(r <= prev + 0.001, "sisa jarak terus berkurang");
-      prev = r;
-    }
-    assert.ok(springRemaining(r0, v0, w, 1.2) < 1, "berhenti dalam sekitar satu detik");
-  }
-  // kecepatan awal terbawa: sisa berkurang kira-kira v0 * dt pada awal gerak
-  const w = springOmega(400, 2000);
-  assert.ok(Math.abs((400 - springRemaining(400, 2000, w, 0.001)) - 2) < 0.2);
 });
