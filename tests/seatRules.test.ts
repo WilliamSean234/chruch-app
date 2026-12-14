@@ -26,9 +26,23 @@ test("PIC boleh merangkap Usher, dari dua arah, dengan catatan", () => {
   assert.match((a as { note: string }).note, /Budi merangkap PIC dan Usher/);
 });
 
-test("Liturgos atau pemusik tidak ikut kelonggaran PIC", () => {
+test("PIC boleh merangkap pemusik (alat musik dan Singer), dari dua arah, dengan catatan", () => {
+  const bass = seat("Penatalayan ibadah", "Bass");
+  const singer = seat("Penatalayan ibadah", "Singer");
+  const a = judgePair(PIC, bass, "Kevin");
+  const b = judgePair(bass, seat("Penatalayan ibadah", "PIC"), "Kevin");
+  assert.equal(a.kind, "ALLOWED");
+  assert.equal(b.kind, "ALLOWED");
+  assert.match((a as { note: string }).note, /Kevin merangkap PIC dan Bass/);
+  assert.match((b as { note: string }).note, /Kevin merangkap PIC dan Bass/);
+  assert.equal(judgePair(PIC, KEYS, "Budi").kind, "ALLOWED");
+  assert.equal(judgePair(singer, PIC, "Budi").kind, "ALLOWED");
+});
+
+test("Liturgos tidak ikut kelonggaran PIC; pemusik dan Liturgos tetap bentrok", () => {
   assert.equal(judgePair(USHER, LITURGOS, "Budi").kind, "CONFLICT");
-  assert.equal(judgePair(PIC, KEYS, "Budi").kind, "CONFLICT");
+  assert.equal(judgePair(LITURGOS, KEYS, "Budi").kind, "CONFLICT");
+  assert.equal(judgePair(seat("Penatalayan ibadah", "Bass"), seat("Penatalayan ibadah", "Gitar"), "Budi").kind, "CONFLICT");
 });
 
 test("orang EBM tidak boleh merangkap Usher atau pemusik, dari dua arah", () => {
@@ -103,7 +117,7 @@ test("kursi di Penatalayan: PIC, Liturgos, Pembicara = pimpinan; alat musik dan 
   assert.equal(seatKind("Usher", "Usher"), "USHER");
 });
 
-test("setelah digabung: EBM tetap tidak boleh merangkap pemusik, PIC tetap boleh merangkap Usher", () => {
+test("setelah digabung: EBM tetap tidak boleh merangkap pemusik, PIC boleh merangkap Usher dan pemusik", () => {
   const keys = seat(PEN, "Keyboard");
   const singer = seat(PEN, "Singer");
   assert.equal(judgePair(keys, LCD, "Sari").kind, "BLOCKED");
@@ -111,8 +125,9 @@ test("setelah digabung: EBM tetap tidak boleh merangkap pemusik, PIC tetap boleh
   assert.equal(judgePair(USHER, seat(PEN, "PIC"), "Budi").kind, "ALLOWED");
   assert.equal(judgePair(USHER, seat(PEN, "Liturgos (WL)"), "Budi").kind, "CONFLICT");
   assert.equal(judgePair(USHER, keys, "Budi").kind, "CONFLICT");
-  // pemusik merangkap posisi lain di Penatalayan: bentrok biasa
-  assert.equal(judgePair(keys, seat(PEN, "PIC"), "Budi").kind, "CONFLICT");
+  // PIC boleh merangkap pemusik; pemusik dengan Liturgos tetap bentrok biasa
+  assert.equal(judgePair(keys, seat(PEN, "PIC"), "Budi").kind, "ALLOWED");
+  assert.equal(judgePair(keys, seat(PEN, "Liturgos (WL)"), "Budi").kind, "CONFLICT");
 });
 
 test("konfirmasi masuk kelompok EBM hanya untuk orang yang pertama kali melayani di EBM dan belum anggota", () => {

@@ -39,6 +39,11 @@ test("PIC merangkap Usher dan EBM merangkap EBM: dibolehkan", () => {
   assert.deepEqual(codes(run(seats, ["b"])), []);
 });
 
+test("PIC merangkap pemusik (mis. Bass): dibolehkan, bukan pelanggaran", () => {
+  const seats = [seat("a", "Penatalayan ibadah", "PIC"), seat("a", "Penatalayan ibadah", "Bass")];
+  assert.deepEqual(codes(run(seats, [])), []);
+});
+
 test("kursi EBM diisi orang di luar EBM", () => {
   assert.deepEqual(codes(run([seat("x", "Tim EBM", "LCD")], [])), ["KURSI_EBM"]);
 });

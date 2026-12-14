@@ -2,6 +2,7 @@
  * Aturan merangkap tugas dalam satu acara. Murni (tanpa database) supaya mudah diuji.
  *
  * - PIC boleh merangkap Usher (dan sebaliknya), tetap diberi catatan.
+ * - PIC boleh merangkap posisi pemusik (alat musik atau Singer, dan sebaliknya), tetap diberi catatan.
  * - Sesama posisi EBM boleh dirangkap oleh satu orang di acara yang sama, tetap diberi catatan.
  * - Orang yang bertugas di EBM tidak boleh merangkap Usher atau tim pemusik (dan sebaliknya).
  * - Anggota EBM yang bertugas di luar EBM (pemusik, pimpinan ibadah, usher) sebaiknya hanya satu orang per acara (peringatan).
@@ -52,6 +53,13 @@ export function judgePair(mine: SeatRef, other: SeatRef, who: string): PairVerdi
 
   if ((isPic(mine.ministryName) && ko === "USHER") || (km === "USHER" && isPic(other.ministryName))) {
     return { kind: "ALLOWED", note: `${who} merangkap PIC dan Usher di acara ini.` };
+  }
+  // PIC yang juga bermain musik atau menyanyi (mis. PIC dan Bass) di acara yang sama.
+  if (isPic(mine.ministryName) && ko === "PEMUSIK") {
+    return { kind: "ALLOWED", note: `${who} merangkap PIC dan ${other.ministryName} di acara ini.` };
+  }
+  if (km === "PEMUSIK" && isPic(other.ministryName)) {
+    return { kind: "ALLOWED", note: `${who} merangkap PIC dan ${mine.ministryName} di acara ini.` };
   }
   // Tim EBM kecil: anggotanya boleh memegang lebih dari satu posisi EBM di acara yang sama (tetap diberi catatan).
   if (km === "EBM" && ko === "EBM") {
