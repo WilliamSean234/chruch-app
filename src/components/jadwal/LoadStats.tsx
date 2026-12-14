@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, FilterBar, FMonth, FSearch, FSelect, listCard } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import { useOpenRows } from "@/components/ui/CompactList";
@@ -50,7 +50,7 @@ function Count({ r }: { r: LoadRow }) {
   return <span className={base} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
 }
 
-/** Rincian satu orang (dibuka dengan mengetuk namanya): per tim, posisi yang bisa, jarak terdekat, dan daftar tanggal bertugas. Sama di kedua tampilan. */
+/** Rincian satu orang (dibuka dengan mengetuk namanya): per tim, posisi yang bisa, jarak terdekat, dan daftar tanggal bertugas. */
 function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string }) {
   return (
     <div id={id} className="mb-2 ml-9 flex flex-col gap-1.5">
@@ -159,11 +159,11 @@ function Track({ r, from, to, today, suns }: { r: LoadRow; from: string; to: str
   );
 }
 
-/** Sumbu di atas daftar garis waktu: tanggal tiap hari Minggu. */
-function Axis({ from, to, suns }: { from: string; to: string; suns: string[] }) {
+/** Sumbu di atas daftar garis waktu: tanggal tiap hari Minggu. Di HP menempel di bawah kotak cari saat digulir. */
+function Axis({ from, to, suns, top }: { from: string; to: string; suns: string[]; top: number }) {
   const span = Math.max(1, dayGap(from, to));
   return (
-    <div className={`${TL_GRID} px-1 pb-1 text-[10.5px] font-bold text-[var(--gold-ink)]`} aria-hidden="true">
+    <div className={`${TL_GRID} px-1 pb-1 text-[10.5px] font-bold text-[var(--gold-ink)] max-md:sticky max-md:z-10 max-md:border-b max-md:border-[var(--line-2)] max-md:bg-white max-md:pt-1.5`} style={{ top }} aria-hidden="true">
       <span className="hidden md:block" />
       <span className="relative col-span-2 block h-4 md:col-span-1">
         <span className="absolute inset-y-0 left-2 right-2">
@@ -189,9 +189,18 @@ export default function LoadStats() {
   const [busy, setBusy] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
   const rows = useOpenRows();
-  const [view, setView] = useState<"garis" | "daftar">("garis");
-  useEffect(() => { try { if (localStorage.getItem("ritme:view") === "daftar") setView("daftar"); } catch { /* penyimpanan tidak tersedia */ } }, []);
-  const pickView = (v: "garis" | "daftar") => { setView(v); try { localStorage.setItem("ritme:view", v); } catch { /* abaikan */ } };
+  // Di HP kotak cari menempel di atas layar; sumbu tanggal menempel tepat di bawahnya, jadi tingginya diukur.
+  const root = useRef<HTMLDivElement>(null);
+  const [barH, setBarH] = useState(0);
+  useEffect(() => {
+    const bar = root.current?.querySelector<HTMLElement>('[role="search"]');
+    if (!bar) return;
+    const calc = () => setBarH(Math.round(bar.getBoundingClientRect().height));
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
 
   const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level });
   const suns = sundays(from, to);
@@ -229,7 +238,7 @@ export default function LoadStats() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4">
       <FilterBar active={dirty} onReset={reset}>
         <FSearch value={q} onChange={setQ} placeholder="Nama pelayan" />
         <FMonth from={from} years={opts?.years} onRange={(f, t) => { setFrom(f); setTo(t); }} />
@@ -250,16 +259,10 @@ export default function LoadStats() {
         </div>
       )}
 
-      <div className={listCard} aria-busy={list.loading}>
+      <div className={listCard.replace("overflow-hidden", "overflow-clip")} aria-busy={list.loading}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--line-2)] px-4 py-3">
           <span className="text-[13px] font-bold text-[var(--ink-2)]">{list.total ? `${list.total} orang` : "Daftar pelayan"}</span>
           <div className="flex flex-wrap items-center gap-2 max-md:w-full">
-            <div className="flex rounded-[10px] bg-[#e6e8f3] p-0.5 max-md:w-full" role="group" aria-label="Tampilan">
-              {([["garis", "Garis waktu"], ["daftar", "Daftar"]] as const).map(([k, t]) => (
-                <button key={k} type="button" aria-pressed={view === k} onClick={() => pickView(k)}
-                  className={`h-8 rounded-[8px] px-3 text-[13px] font-extrabold max-md:flex-1 ${view === k ? "bg-white text-[var(--primary)] shadow-sm" : "text-[var(--ink-2)]"}`}>{t}</button>
-              ))}
-            </div>
             {list.data?.canEditRule && <button type="button" onClick={() => setRuleOpen(true)} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>Atur batas</button>}
             <button type="button" onClick={download} disabled={busy || !sum} className={`${btnGhost} !h-9 !px-3.5 text-[13px]`}>{busy ? "Menyiapkan…" : "Unduh Excel"}</button>
           </div>
@@ -267,7 +270,7 @@ export default function LoadStats() {
 
         <div className="flex flex-col gap-2 px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[var(--ink-2)]">
-            <span>{view === "garis" ? "Titik = tanggal bertugas, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian." : "Klik nama untuk melihat tanggal dan jaraknya."}</span>
+            <span>Titik = tanggal bertugas, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian.</span>
             {(["TINGGI", "SEDANG", "WAJAR", "BELUM"] as const).map((k) => (
               <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: LEVEL_STYLE[k].dot }} aria-hidden="true" />{LEVEL_STYLE[k].label}</span>
             ))}
@@ -283,9 +286,9 @@ export default function LoadStats() {
             <p className="py-6 text-center text-sm font-semibold text-[var(--ink-2)]">{search || level ? "Tidak ada nama yang cocok." : "Tidak ada data untuk periode dan tim ini."}</p>
           )}
 
-          {!!list.items?.length && view === "garis" && (
+          {!!list.items?.length && (
             <div className="flex flex-col">
-              <Axis from={from} to={to} suns={suns} />
+              <Axis from={from} to={to} suns={suns} top={barH} />
               <ul className="flex flex-col" aria-label="Ritme pelayanan, garis waktu">
                 {list.items.map((r) => {
                   const on = rows.open.has(r.personId);
@@ -309,37 +312,6 @@ export default function LoadStats() {
             </div>
           )}
 
-          {!!list.items?.length && view === "daftar" && (
-            <ul className="flex flex-col" aria-label="Ritme pelayanan, daftar">
-              {list.items.map((r) => {
-                const on = rows.open.has(r.personId);
-                const panel = `ritme-${r.personId}`;
-                return (
-                  <li key={r.personId} className="border-b border-[var(--line-2)] last:border-b-0">
-                    <button type="button" onClick={() => rows.toggle(r.personId)} aria-expanded={on} aria-controls={panel}
-                      className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left hover:bg-[var(--bg)]">
-                      <span className="grid size-7 flex-none place-items-center text-sm font-bold text-[var(--ink-2)]" aria-hidden="true">
-                        <span className={`transition-transform ${on ? "rotate-90" : ""}`}>›</span>
-                      </span>
-                      <span className="min-w-0 truncate px-1 py-1 text-sm font-bold max-md:flex-1">{r.name}</span>
-                      <span className="flex min-h-8 min-w-0 flex-1 items-center justify-end gap-1.5 max-md:flex-none">
-                        {r.can.length > 0 && (
-                          <span className="hidden min-w-0 items-center justify-end gap-1 overflow-hidden sm:flex" title={`Bisa: ${r.can.join(", ")}`}>
-                            {r.can.slice(0, 3).map((c) => (
-                              <span key={c} className="truncate rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-2)]">{c}</span>
-                            ))}
-                            {r.can.length > 3 && <span className="flex-none whitespace-nowrap rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-2)]">+{r.can.length - 3}</span>}
-                          </span>
-                        )}
-                        <Count r={r} />
-                      </span>
-                    </button>
-                    {on && <PersonDetail r={r} id={panel} today={today} />}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
         </div>
         <Pager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} onPageSize={list.setPageSize} noun="orang" />
       </div>
