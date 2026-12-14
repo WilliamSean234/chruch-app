@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
-import { activeStep, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
+import { activeStep, pageTarget, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
 import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
@@ -46,29 +46,51 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const accent = mix(c.solid, 38, "#ffffff"); // label dan garis: terang di atas latar gelap
   const today = d.publishAt ? sameDay(d.publishAt, new Date()) : false;
 
-  // Gulir memakai snap bawaan browser (halus dan ringan). Pengaman: bila lontaran kencang tetap melewati lebih dari satu bagian,
-  // setelah gulir berhenti pembaca kembali ke bagian tetangga terdekat dari titik awal. Tidak menyentuh gulir selama jari bergerak.
-  const startIdx = useRef(0);
+  // Gulir bebas mengikuti jari. Saat dilepas: pindah ke bagian tetangga hanya bila ditarik cukup jauh
+  // (40% bila lambat, 70% bila cepat), selain itu kembali; di bagian yang panjang, luncuran berhenti di ujung bagian.
+  // Geraknya memakai gulir halus bawaan browser, tanpa animasi buatan sendiri.
+  const origin = useRef(0);
   const touching = useRef(false);
+  const lastMove = useRef({ y: 0, t: 0, v: 0 }); // v: px per milidetik, positif = menggulir ke bawah
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (idle.current) clearTimeout(idle.current); }, []);
-  const guard = useCallback(() => {
+
+  const glide = useCallback((y: number) => {
+    origin.current = y;
+    box.current?.scrollTo({ top: y, behavior: "smooth" });
+  }, []);
+
+  const release = useCallback((v: number) => {
     const el = box.current;
     if (!el || touching.current) return;
     const tops = refs.current.map((r) => r?.offsetTop ?? 0);
-    const now = activeStep(tops, el.scrollTop, el.clientHeight);
-    const lo = Math.max(0, startIdx.current - 1);
-    const hi = Math.min(tops.length - 1, startIdx.current + 1);
-    if (now > hi) el.scrollTo({ top: tops[hi]!, behavior: "smooth" });
-    else if (now < lo) el.scrollTo({ top: tops[lo]!, behavior: "smooth" });
-    else startIdx.current = now;
-  }, []);
-  const onTouchStart = () => {
-    touching.current = true;
-    const el = box.current;
-    if (el) startIdx.current = activeStep(refs.current.map((r) => r?.offsetTop ?? 0), el.scrollTop, el.clientHeight);
+    const heights = refs.current.map((r) => r?.offsetHeight ?? 0);
+    const H = el.clientHeight;
+    const pos = el.scrollTop;
+    const gap = pageTarget(tops, heights, H, pos, origin.current, Math.abs(v) > 1 ? 0.7 : 0.4);
+    if (gap !== null) { if (Math.abs(gap - pos) > 1) glide(gap); else origin.current = pos; return; }
+    // di dalam satu bagian (mungkin panjang): luncuran berhenti di ujung bagian itu
+    let o = 0;
+    tops.forEach((t, i) => { if (t <= pos + 0.5) o = i; });
+    const lo = tops[o] ?? 0;
+    const hi = Math.max(lo, lo + (heights[o] ?? H) - H);
+    const target = Math.min(hi, Math.max(lo, pos + v * 350));
+    if (Math.abs(target - pos) > 1 && Math.abs(v) > 0.05) glide(target); else origin.current = pos;
+  }, [glide]);
+
+  const armIdle = useCallback(() => {
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => release(0), 150);
+  }, [release]);
+
+  const onTouchStart = (e: React.TouchEvent) => { touching.current = true; lastMove.current = { y: e.touches[0]?.clientY ?? 0, t: performance.now(), v: 0 }; };
+  const onTouchMove = (e: React.TouchEvent) => {
+    const y = e.touches[0]?.clientY ?? 0;
+    const t = performance.now();
+    const inst = (lastMove.current.y - y) / Math.max(1, t - lastMove.current.t);
+    lastMove.current = { y, t, v: lastMove.current.v * 0.35 + inst * 0.65 };
   };
-  const onTouchEnd = () => { touching.current = false; if (idle.current) clearTimeout(idle.current); idle.current = setTimeout(guard, 160); };
+  const onTouchEnd = () => { touching.current = false; const m = lastMove.current; release(performance.now() - m.t < 100 ? m.v : 0); armIdle(); };
 
   const onScroll = useCallback(() => {
     const el = box.current;
@@ -78,14 +100,13 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     // Penanda kemajuan: tiap ruas terisi mulus mengikuti gulir (langsung ke elemen, tanpa render ulang).
     const pos = stepPosition(tops, el.scrollTop);
     segs.current.forEach((seg, j) => { if (seg) seg.style.transform = `scaleY(${Math.min(Math.max(pos - (j - 1), 0), 1)})`; });
-    if (!touching.current) { if (idle.current) clearTimeout(idle.current); idle.current = setTimeout(guard, 160); }
-  }, [guard]);
+    if (!touching.current) armIdle();
+  }, [armIdle]);
 
   const goTo = useCallback((i: number) => {
     const to = refs.current[Math.max(0, Math.min(i, steps.length - 1))];
-    startIdx.current = Math.max(0, Math.min(i, steps.length - 1));
-    if (to && box.current) box.current.scrollTo({ top: to.offsetTop, behavior: "smooth" });
-  }, [steps.length]);
+    if (to) glide(to.offsetTop);
+  }, [steps.length, glide]);
 
   const close = () => (onClose ? onClose() : router.push("/renungan"));
 
@@ -208,9 +229,9 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
 
   return (
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
-      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} onKeyDown={onKey} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
-          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] snap-start snap-always flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
+          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
             <div className="mx-auto w-full max-w-[460px]">
               {s === "ayat" && (
                 <div className="flex flex-col gap-5">
