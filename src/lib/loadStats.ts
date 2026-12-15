@@ -281,7 +281,10 @@ export function buildLoad(
         const off = dayGap(d, x.e);
         if (off >= 0 && off < VISIT_WINDOW && levelRank(levelOfVisits(x.n, rule)) > levelRank(level)) level = levelOfVisits(x.n, rule);
       }
-      perDay.set(d, { level, gap: shown });
+      // Bila warna hari ini berasal dari jarak antar IBADAH (mis. Minggu lalu → Natal 5 hari), angka yang tampil juga jarak ibadah itu,
+      // bukan jarak ke latihan acaranya sendiri (yang tidak memicu merah). Selain itu: jarak ke hari ke gereja sebelumnya.
+      const fromIbadahGap = g.gap !== null && levelRank(g.level) > 0 && levelRank(g.level) >= levelRank(level);
+      perDay.set(d, { level, gap: fromIbadahGap ? g.gap : shown });
       if (levelRank(level) > levelRank(worst)) worst = level;
       if (g.gap !== null && g.previous !== null && (closest === null || g.gap < closest.gap)) closest = { gap: g.gap, from: g.previous, to: d };
     }

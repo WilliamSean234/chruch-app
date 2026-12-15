@@ -406,3 +406,19 @@ test("orang yang hanya punya latihan di periode ikut tampil dan terurut menurut 
   assert.equal(a.teams.length, 0);
   assert.equal(rows[0]!.personId, "a"); // 0 ibadah + 2 latihan lebih padat daripada 1 ibadah
 });
+
+test("merah karena jarak antar ibadah menampilkan jarak ibadah itu, bukan jarak ke latihan acaranya sendiri", () => {
+  // Minggu 13 Des → Natal 18 Des = 5 hari (perlu jeda). Latihan Natal 15 Des tidak memicu merah; angka di baris Natal harus 5, bukan 3.
+  const seats = [
+    seat("a", "m", "2026-12-13T00:00:00.000Z", "Musik", "Sound", "Patrick"),
+    rehearsal("a", "2026-12-15", 2, "Patrick"),
+    seat("a", "n", "2026-12-18T12:00:00.000Z", "Musik", "Bass", "Patrick"),
+  ];
+  const r = buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true).rows[0]!;
+  const natal = r.services.find((x) => x.eventId === "n")!;
+  assert.equal(natal.level, "TINGGI");
+  assert.equal(natal.gap, 5);
+  const latihan = r.services.find((x) => x.kind === "LATIHAN")!;
+  assert.equal(latihan.level, "WAJAR"); // latihan sendiri tidak merah
+  assert.equal(r.closest?.gap, 5);
+});
