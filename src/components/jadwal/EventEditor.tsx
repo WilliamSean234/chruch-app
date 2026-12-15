@@ -744,7 +744,10 @@ function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy }: 
   onCreate: (name: string, rehearsalRequired: boolean, count: number) => void; onClose: () => void; busy: boolean;
 }) {
   const [m, setM] = useState("");
-  const [n, setN] = useState(1);
+  // teks, bukan angka, supaya kolom bisa dikosongkan lalu diketik ulang ("1" tidak terkunci)
+  const [nText, setNText] = useState("1");
+  const n = Number(nText);
+  const nOk = nText !== "" && n >= 1 && n <= 10;
   const [name, setName] = useState("");
   const [req, setReq] = useState(false);
   const isNew = m === NEW_POSITION;
@@ -758,8 +761,8 @@ function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy }: 
             {canCreate && <option value={NEW_POSITION}>＋ Tambah posisi baru</option>}
           </select>
         </label>
-        <label className="flex w-24 flex-col gap-1.5 text-[13px] font-bold">Jumlah<input type="number" min={1} max={10} className={inputCls} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value)))} /></label>
-        <button className={btnPrimary} disabled={!m || (isNew && !name.trim()) || busy} onClick={() => (isNew ? onCreate(name, req, n) : onAdd(m, n))}>Tambah</button>
+        <label className="flex w-24 flex-col gap-1.5 text-[13px] font-bold">Jumlah<input inputMode="numeric" maxLength={2} aria-invalid={!nOk} className={inputCls} value={nText} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setNText(e.target.value.replace(/\D/g, ""))} /></label>
+        <button className={btnPrimary} disabled={!m || !nOk || (isNew && !name.trim()) || busy} onClick={() => (isNew ? onCreate(name, req, n) : onAdd(m, n))}>Tambah</button>
         <button className={btnGhost} onClick={onClose}>Batal</button>
       </div>
       {isNew && (
