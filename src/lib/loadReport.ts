@@ -10,7 +10,7 @@ import { rehearsalNumbers } from "./rehearsalNumbers";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
-import { buildLoad, displayName, loadFileName, loadRuleText, MAX_RANGE_DAYS, rangeError, seatLabel, shiftDay, teamsText, type IdlePerson, type LoadSeat } from "./loadStats";
+import { buildLoad, displayName, loadFileName, loadRuleText, MAX_RANGE_DAYS, rangeError, seatLabel, shiftDay, teamsText, visitRuleText, VISIT_WINDOW, type IdlePerson, type LoadSeat } from "./loadStats";
 import { canEditLoadRule, getLoadRule } from "./loadRule";
 
 export const loadQuery = z
@@ -191,12 +191,15 @@ async function compute(u: AuthUser, q: LoadQuery) {
 
   // hari tugas SEBELUM periode (sampai `mediumDays` hari ke belakang) bagi yang bertugas di periode ini, supaya tugas pertama di periode ikut dibandingkan
   const prior = new Map<string, string[]>();
+  const priorRehearsal = new Map<string, string[]>();
   if (served.size) {
+    // aturan hari ke gereja butuh paling sedikit 6 hari ke belakang
+    const backFrom = zonedToUtc(shiftDay(q.from, -Math.max(rule.mediumDays, VISIT_WINDOW)), "00:00");
     const back = await prisma.eventAssignment.findMany({
       where: {
         tenantId: u.tenantId, personId: { in: [...served] },
         ...(teamFilter ? { teamTypeId: { in: teamFilter } } : {}),
-        event: { ...eventWhere, startsAt: { gte: zonedToUtc(shiftDay(q.from, -rule.mediumDays), "00:00"), lt: gte } },
+        event: { ...eventWhere, startsAt: { gte: backFrom, lt: gte } },
       },
       select: { personId: true, event: { select: { startsAt: true } } },
       take: MAX_SEATS,
@@ -207,15 +210,15 @@ async function compute(u: AuthUser, q: LoadQuery) {
       prior.set(r.personId!, list);
     }
     if (q.rehearsal) {
-      for (const h of await rehearsalsOf(u.tenantId, teamFilter, { gte: zonedToUtc(shiftDay(q.from, -rule.mediumDays), "00:00"), lt: gte }, [...served])) {
-        const list = prior.get(h.personId) ?? [];
+      for (const h of await rehearsalsOf(u.tenantId, teamFilter, { gte: backFrom, lt: gte }, [...served])) {
+        const list = priorRehearsal.get(h.personId) ?? [];
         list.push(localParts(h.at).date);
-        prior.set(h.personId, list);
+        priorRehearsal.set(h.personId, list);
       }
     }
   }
 
-  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior);
+  const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior, priorRehearsal, !!q.rehearsal);
   return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
 }
 
@@ -245,16 +248,16 @@ export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
     "Ritme pelayanan",
     [
       { head: "Nama", width: 30 }, { head: "Posisi utama", width: 22 }, { head: "Ibadah", width: 10 }, ...(withR ? [{ head: "Latihan", width: 10 }] : []), { head: "Kursi", width: 10 },
-      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat (hari)", width: 14 }, { head: "Keterangan", width: 16 }, { head: withR ? "Jadwal (tanggal, jam, ibadah atau latihan, posisi)" : "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
+      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat antar ibadah (hari)", width: 16 }, ...(withR ? [{ head: `Hari ke gereja terpadat (dalam ${VISIT_WINDOW} hari)`, width: 18 }] : []), { head: "Keterangan", width: 16 }, { head: withR ? "Jadwal (tanggal, jam, ibadah atau latihan, posisi)" : "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
     ],
-    d.rows.map((r) => [r.name, r.main, r.events, ...(withR ? [r.rehearsals] : []), r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", r.closest ? r.closest.gap : "", LEVEL[r.level],
+    d.rows.map((r) => [r.name, r.main, r.events, ...(withR ? [r.rehearsals] : []), r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", r.closest ? r.closest.gap : "", ...(withR ? [r.busiest ? r.busiest.visits : ""] : []), LEVEL[r.level],
       r.services.map((x) => `${dateText(new Date(x.at))} ${timeText(new Date(x.at))} ${x.title}${x.seat ? ` (${x.seat})` : ""}`).join("; ")]),
   );
   const note = noteSheet("Petunjuk", [
     "# Cara membaca statistik ritme pelayanan",
     `- Periode: ${q.from} sampai ${q.to}${d.teamLabel ? ` · Tim: ${d.teamLabel}` : d.scoped ? " · Hanya tim yang menjadi tanggung jawab Anda" : " · Semua tim"}.`,
     "- Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan. Rapat tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.",
-    ...(withR ? ["- Latihan ikut dihitung: tiap orang yang wajib latihan dihitung hadir di latihan itu. Latihan menambah hari bertugas sehingga ikut menentukan jarak dan tingkat jeda, tetapi tidak menambah kolom Ibadah, Kursi, atau rincian per tim. Kolom Latihan berisi jumlah latihan berbeda; latihan Ibadah Minggu 1 dan 2 di waktu yang sama dihitung satu."] : []),
+    ...(withR ? [`- Latihan ikut dihitung: tiap orang yang wajib latihan dihitung hadir di latihan itu. Latihan tidak ikut aturan jarak antar ibadah (latihan Kamis dan Sabtu sebelum ibadah Minggu itu wajar), tetapi ikut aturan hari ke gereja: ${visitRuleText(d.rule)}. Hari yang sama dihitung satu kali datang. Tingkat yang tampil adalah yang terberat dari kedua aturan. Latihan tidak menambah kolom Ibadah, Kursi, atau rincian per tim. Kolom Latihan berisi jumlah latihan berbeda; latihan Ibadah Minggu 1 dan 2 di waktu yang sama dihitung satu.`] : []),
     "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah. Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama juga dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",

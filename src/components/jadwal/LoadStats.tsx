@@ -10,7 +10,7 @@ import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { btnGhost } from "@/components/jadwal/api";
 import LoadRuleDialog from "@/components/jadwal/LoadRuleDialog";
 import { LEVEL_STYLE } from "@/components/jadwal/LoadHint";
-import { DEFAULT_LOAD_RULE, dayGap, loadRuleText, shiftDay, teamsText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
+import { DEFAULT_LOAD_RULE, dayGap, levelOfGap, loadRuleText, shiftDay, teamsText, VISIT_WINDOW, visitRuleText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
 import { dayShort, hm, monthRange, REHEARSAL_TONE, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
@@ -68,7 +68,7 @@ function groupServices(list: Service[]): ServiceRow[] {
 }
 
 /** Rincian satu orang (dibuka dengan mengetuk namanya): per tim, posisi yang bisa, jarak terdekat, dan daftar tanggal bertugas. */
-function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string }) {
+function PersonDetail({ r, id, today, rule }: { r: LoadRow; id: string; today: string; rule: LoadRuleInfo }) {
   return (
     <div id={id} className="mb-2 ml-9 flex flex-col gap-1.5">
       {r.teams.length > 0 && (
@@ -77,9 +77,14 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
         </p>
       )}
       {r.can.length > 0 && <p className="m-0 text-xs font-semibold text-[var(--ink-2)]">Bisa: {r.can.join(", ")}</p>}
-      {r.closest && (
-        <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: LEVEL_STYLE[r.level].bg, color: LEVEL_STYLE[r.level].fg }}>
-          Jarak terdekat {r.closest.gap} hari: {dayShort(`${r.closest.from}T05:00:00Z`)} → {dayShort(`${r.closest.to}T05:00:00Z`)}.
+      {r.closest && (() => { const st = LEVEL_STYLE[levelOfGap(r.closest.gap, rule)]; return (
+        <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: st.bg, color: st.fg }}>
+          Jarak terdekat antar ibadah {r.closest.gap} hari: {dayShort(`${r.closest.from}T05:00:00Z`)} → {dayShort(`${r.closest.to}T05:00:00Z`)}.
+        </p>
+      ); })()}
+      {r.busiest && (
+        <p className="m-0 rounded-lg px-2.5 py-1.5 text-xs font-bold" style={{ background: LEVEL_STYLE[r.busiest.level].bg, color: LEVEL_STYLE[r.busiest.level].fg }}>
+          Terpadat: {r.busiest.visits} hari ke gereja dalam {VISIT_WINDOW} hari ({dayShort(`${r.busiest.from}T05:00:00Z`)} → {dayShort(`${r.busiest.to}T05:00:00Z`)}).
         </p>
       )}
       {r.services.length === 0 && (
@@ -329,7 +334,7 @@ export default function LoadStats() {
                         <span className="flex justify-end md:order-3"><Count r={r} /></span>
                         <span className="col-span-2 md:order-2 md:col-span-1"><Track r={r} from={from} to={to} today={today} suns={suns} /></span>
                       </button>
-                      {on && <PersonDetail r={r} id={panel} today={today} />}
+                      {on && <PersonDetail r={r} id={panel} today={today} rule={rule} />}
                     </li>
                   );
                 })}
@@ -348,7 +353,7 @@ export default function LoadStats() {
             : "Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Pilih Hitung → Ibadah dan latihan untuk menyertakan latihan."} Ini angka jadwal, bukan kehadiran sebenarnya.
         </p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah; Ibadah Minggu 1 dan 2 di hari yang sama juga dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
-        <p className="m-0">Tingkat jeda dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama tidak dianggap rapat. Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
+        <p className="m-0">Tingkat jeda dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama tidak dianggap rapat. {rehearsal ? `Latihan tidak ikut aturan jarak itu (latihan Kamis dan Sabtu sebelum ibadah Minggu itu wajar), tetapi dinilai dari hari ke gereja: ${visitRuleText(rule)}. Hari yang sama dihitung satu kali datang; yang tampil yang terberat dari kedua aturan. ` : ""}Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
         {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}
         {list.data?.truncated && <p className="m-0 text-[#6F4304]">Datanya terlalu banyak sehingga dipotong. Persempit periodenya.</p>}
       </div>

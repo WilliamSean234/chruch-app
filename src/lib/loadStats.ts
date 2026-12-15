@@ -44,13 +44,21 @@ export type IdlePerson = { id: string; name: string; ministries: string[] };
 
 export type GapLevel = "TINGGI" | "SEDANG" | "WAJAR";
 export type LoadLevel = "BELUM" | GapLevel;
-export type LoadRule = { highDays: number; mediumDays: number };
+/**
+ * Dua aturan: jarak antar hari bertugas ibadah (`highDays`, `mediumDays`) dan, saat latihan ikut dihitung, berapa hari seseorang harus ke gereja
+ * (ibadah maupun latihan) dalam 7 hari bergulir (`busyVisits` = jeda singkat, `highVisits` = perlu jeda).
+ */
+export type LoadRule = { highDays: number; mediumDays: number; busyVisits: number; highVisits: number };
+export type GapRule = Pick<LoadRule, "highDays" | "mediumDays">;
+/** Panjang jendela hari ke gereja (hari). */
+export const VISIT_WINDOW = 7;
 /** Aturan yang berlaku plus keterangan apakah masih angka bawaan (dikirim ke layar). */
 export type LoadRuleInfo = LoadRule & { isDefault: boolean };
-export const DEFAULT_LOAD_RULE: LoadRule = { highDays: 7, mediumDays: 14 };
+export const DEFAULT_LOAD_RULE: LoadRule = { highDays: 7, mediumDays: 14, busyVisits: 4, highVisits: 5 };
 /** Rentang yang boleh dipilih untuk kedua angka hari. */
 export const LOAD_LIMITS = { low: 1, high: 60 } as const;
-export const isDefaultRule = (r: LoadRule): boolean => r.highDays === DEFAULT_LOAD_RULE.highDays && r.mediumDays === DEFAULT_LOAD_RULE.mediumDays;
+export const isDefaultRule = (r: LoadRule): boolean =>
+  r.highDays === DEFAULT_LOAD_RULE.highDays && r.mediumDays === DEFAULT_LOAD_RULE.mediumDays && r.busyVisits === DEFAULT_LOAD_RULE.busyVisits && r.highVisits === DEFAULT_LOAD_RULE.highVisits;
 
 /** Pesan galat untuk angka yang tidak boleh dipakai; null bila boleh. */
 export function loadRuleError(r: LoadRule): string | null {
@@ -58,11 +66,19 @@ export function loadRuleError(r: LoadRule): string | null {
   if (!ok(r.highDays)) return `Hari untuk perlu jeda harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
   if (!ok(r.mediumDays)) return `Hari untuk jeda singkat harus bilangan bulat ${LOAD_LIMITS.low}–${LOAD_LIMITS.high}.`;
   if (r.mediumDays <= r.highDays) return "Hari untuk jeda singkat harus lebih banyak dari hari perlu jeda.";
+  const okV = (n: number) => Number.isInteger(n) && n >= 2 && n <= VISIT_WINDOW;
+  if (!okV(r.busyVisits)) return `Hari ke gereja untuk jeda singkat harus bilangan bulat 2–${VISIT_WINDOW}.`;
+  if (!okV(r.highVisits)) return `Hari ke gereja untuk perlu jeda harus bilangan bulat 2–${VISIT_WINDOW}.`;
+  if (r.highVisits <= r.busyVisits) return "Hari ke gereja untuk perlu jeda harus lebih banyak dari jeda singkat.";
   return null;
 }
 
 /** Kalimat aturan untuk layar dan lembar petunjuk Excel. */
-export const loadRuleText = (r: LoadRule): string => `bertugas lagi paling lama ${r.highDays} hari setelah tugas sebelumnya = perlu jeda, paling lama ${r.mediumDays} hari = jeda singkat`;
+export const loadRuleText = (r: GapRule): string => `bertugas lagi paling lama ${r.highDays} hari setelah tugas sebelumnya = perlu jeda, paling lama ${r.mediumDays} hari = jeda singkat`;
+/** Kalimat aturan hari ke gereja (hanya dipakai bila latihan ikut dihitung). */
+export const visitRuleText = (r: Pick<LoadRule, "busyVisits" | "highVisits">): string => `ke gereja (ibadah atau latihan) ${r.highVisits} hari atau lebih dalam ${VISIT_WINDOW} hari = perlu jeda, ${r.busyVisits} hari = jeda singkat`;
+/** Tingkat untuk `n` hari ke gereja dalam satu jendela 7 hari. */
+export const levelOfVisits = (n: number, r: Pick<LoadRule, "busyVisits" | "highVisits">): GapLevel => (n >= r.highVisits ? "TINGGI" : n >= r.busyVisits ? "SEDANG" : "WAJAR");
 
 const DAY_MS = 86_400_000;
 const dayMs = (d: string): number => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
@@ -72,7 +88,7 @@ export const dayGap = (from: string, to: string): number => Math.round((dayMs(to
 export const shiftDay = (d: string, n: number): string => new Date(dayMs(d) + n * DAY_MS).toISOString().slice(0, 10);
 
 /** Tingkat untuk jarak `gap` hari dari tugas sebelumnya; null (tidak ada tugas sebelumnya yang dekat) = WAJAR. */
-export function levelOfGap(gap: number | null, rule: LoadRule = DEFAULT_LOAD_RULE): GapLevel {
+export function levelOfGap(gap: number | null, rule: GapRule = DEFAULT_LOAD_RULE): GapLevel {
   if (gap === null || gap < 1) return "WAJAR";
   if (gap <= rule.highDays) return "TINGGI";
   if (gap <= rule.mediumDays) return "SEDANG";
@@ -82,7 +98,7 @@ const RANK: Record<LoadLevel, number> = { TINGGI: 3, SEDANG: 2, WAJAR: 1, BELUM:
 export const levelRank = (l: LoadLevel): number => RANK[l];
 
 /** Tugas terdekat SEBELUM `day` (tanggal yang lebih awal) dan tingkat bebannya. */
-export function gapBefore(day: string, others: Iterable<string>, rule: LoadRule = DEFAULT_LOAD_RULE): { level: GapLevel; gap: number | null; previous: string | null } {
+export function gapBefore(day: string, others: Iterable<string>, rule: GapRule = DEFAULT_LOAD_RULE): { level: GapLevel; gap: number | null; previous: string | null } {
   let previous: string | null = null;
   for (const o of others) if (o < day && (previous === null || o > previous)) previous = o;
   const gap = previous === null ? null : dayGap(previous, day);
@@ -131,6 +147,7 @@ export function hintText(h: LoadHint): string {
 
 // ───────── Daftar beban ─────────
 
+export type Busiest = { visits: number; from: string; to: string; level: GapLevel };
 export type LoadService = { kind: "IBADAH" | "LATIHAN"; eventId: string; at: string; title: string; seat: string; team: string; /** Tingkat hari tugas ini menurut jarak dari tugas sebelumnya. */ level: GapLevel; /** Jarak hari dari tugas sebelumnya (null = tidak ada yang dekat). */ gap: number | null };
 export type TeamLoad = { teamTypeId: string; team: string; events: number; seats: number };
 export type Closest = { gap: number; from: string; to: string };
@@ -139,6 +156,8 @@ export type LoadRow = {
   events: number; seats: number;
   /** Jumlah latihan yang ia hadiri di periode ini (selalu 0 bila latihan tidak ikut dihitung). */
   rehearsals: number;
+  /** Jendela 7 hari terpadat (hari ke gereja, ibadah dan latihan); hanya terisi bila latihan ikut dihitung dan ada paling sedikit 3 hari. */
+  busiest: Busiest | null;
   /** Posisi yang paling sering dipegang di periode ini (bagi yang belum bertugas: posisi pertama yang ia bisa). */
   main: string;
   teams: TeamLoad[];
@@ -213,6 +232,10 @@ export function sortLoad(rows: LoadRow[], sort: LoadSort): LoadRow[] {
 export function buildLoad(
   seats: LoadSeat[], idle: IdlePerson[], lastBefore: ReadonlyMap<string, string> = new Map(), sort: LoadSort = "beban",
   rule: LoadRule = DEFAULT_LOAD_RULE, prior: ReadonlyMap<string, readonly string[]> = new Map(),
+  /** Hari latihan sebelum periode (per orang); hanya dipakai untuk aturan hari ke gereja. */
+  priorRehearsal: ReadonlyMap<string, readonly string[]> = new Map(),
+  /** true = latihan ikut dihitung, jadi aturan hari ke gereja per 7 hari berlaku. */
+  withVisits = false,
 ): { rows: LoadRow[]; summary: LoadSummary } {
   const by = new Map<string, Acc>();
   for (const s of seats) {
@@ -236,17 +259,39 @@ export function buildLoad(
   const rows: LoadRow[] = [];
   for (const [id, a] of by) {
     const events = a.events.size;
-    // jarak tiap hari tugas ke hari tugas sebelumnya (termasuk sebelum periode)
+    // Aturan jarak: hanya hari ibadah (latihan tidak ikut). Aturan hari ke gereja: semua hari ibadah dan latihan. Tugas sebelum periode ikut dilihat.
+    const ibadahDays = new Set(a.services.filter((x) => x.kind !== "LATIHAN").map((x) => x.day));
     const days = new Set(a.services.map((x) => x.day));
-    const all = new Set([...(prior.get(id) ?? []), ...days]);
-    const perDay = new Map<string, { level: GapLevel; gap: number | null; previous: string | null }>();
+    const ibadahAll = new Set([...(prior.get(id) ?? []), ...ibadahDays]);
+    const anyAll = new Set([...ibadahAll, ...(priorRehearsal.get(id) ?? []), ...days]);
+    const sortedAll = [...anyAll].sort();
+    // jumlah hari ke gereja dalam jendela 7 hari yang berakhir pada hari e
+    const visitsEnding = (e: string): number => sortedAll.filter((x) => x <= e && dayGap(x, e) < VISIT_WINDOW).length;
+    const endings = withVisits ? sortedAll.map((e) => ({ e, n: visitsEnding(e) })) : [];
+    const perDay = new Map<string, { level: GapLevel; gap: number | null }>();
     let worst: GapLevel = "WAJAR";
     let closest: Closest | null = null;
     for (const d of [...days].sort()) {
-      const g = gapBefore(d, all, rule);
-      perDay.set(d, g);
-      if (levelRank(g.level) > levelRank(worst)) worst = g.level;
+      const g = ibadahDays.has(d) ? gapBefore(d, ibadahAll, rule) : { level: "WAJAR" as GapLevel, gap: null, previous: null };
+      // jarak yang ditampilkan di garis waktu = ke hari ke gereja sebelumnya (ibadah atau latihan); tingkatnya dari dua aturan tadi
+      const shown = withVisits ? gapBefore(d, anyAll, rule).gap : g.gap;
+      // hari ini ikut jendela 7 hari yang berakhir di hari d sampai d+6; ambil yang terpadat
+      let level = g.level;
+      for (const x of endings) {
+        const off = dayGap(d, x.e);
+        if (off >= 0 && off < VISIT_WINDOW && levelRank(levelOfVisits(x.n, rule)) > levelRank(level)) level = levelOfVisits(x.n, rule);
+      }
+      perDay.set(d, { level, gap: shown });
+      if (levelRank(level) > levelRank(worst)) worst = level;
       if (g.gap !== null && g.previous !== null && (closest === null || g.gap < closest.gap)) closest = { gap: g.gap, from: g.previous, to: d };
+    }
+    let busiest: Busiest | null = null;
+    for (const x of endings) {
+      if (!days.has(x.e)) continue; // hanya jendela yang berakhir di hari tugas dalam periode
+      if (x.n >= 3 && (busiest === null || x.n > busiest.visits)) {
+        const first = sortedAll.find((y) => dayGap(y, x.e) < VISIT_WINDOW)!;
+        busiest = { visits: x.n, from: first, to: x.e, level: levelOfVisits(x.n, rule) };
+      }
     }
     rows.push({
       personId: id, name: a.name, events, rehearsals: a.rehearsals.size, seats: a.seats, main: mostOften(a.ministries),
@@ -257,12 +302,13 @@ export function buildLoad(
         .map((x) => ({ kind: x.kind, eventId: x.eventId, at: x.at, title: x.title, seat: x.seat, team: x.team, level: perDay.get(x.day)!.level, gap: perDay.get(x.day)!.gap })),
       last: a.last || null,
       closest,
+      busiest,
       level: worst,
     });
   }
   const idleRows: LoadRow[] = idle
     .filter((p) => !by.has(p.id))
-    .map((p) => ({ personId: p.id, name: p.name, events: 0, rehearsals: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, closest: null, level: "BELUM" as const }));
+    .map((p) => ({ personId: p.id, name: p.name, events: 0, rehearsals: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, closest: null, busiest: null, level: "BELUM" as const }));
 
   const all = sortLoad([...rows, ...idleRows], sort);
   return {

@@ -19,6 +19,10 @@ model Tenant {
   /// paling lama `loadMediumDays` hari = sedang. Kosong = angka bawaan (7 dan 14).
   loadHighDays   Int?
   loadMediumDays Int?
+  /// Saat latihan ikut dihitung: berapa hari seseorang ke gereja (ibadah atau latihan) dalam 7 hari = sedang (`loadBusyVisits`) atau tinggi (`loadHighVisits`).
+  /// Kosong = angka bawaan (4 dan 5).
+  loadBusyVisits Int?
+  loadHighVisits Int?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 }

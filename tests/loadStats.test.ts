@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agoText, buildLoad, DEFAULT_LOAD_RULE, dayGap, displayName, gapBefore, hintText, isDefaultRule, levelOfGap, loadFileName, loadHint, loadRuleError, loadRuleText, rangeError, seatLabel, shiftDay, sortLoad, teamsText, type LoadSeat } from "../src/lib/loadStats";
+import { agoText, buildLoad, DEFAULT_LOAD_RULE, dayGap, displayName, gapBefore, hintText, isDefaultRule, levelOfGap, loadFileName, loadHint, loadRuleError, loadRuleText, rangeError, seatLabel, shiftDay, sortLoad, teamsText, visitRuleText, levelOfVisits, type LoadSeat } from "../src/lib/loadStats";
 
 const seat = (personId: string, eventId: string, at: string, team: string, ministry: string, name = personId.toUpperCase()): LoadSeat =>
   ({ personId, personName: name, eventId, at, day: at.slice(0, 10), teamTypeId: `t-${team}`, teamName: team, ministryName: ministry, title: `Ibadah ${eventId}`, seat: ministry });
@@ -76,7 +76,7 @@ test("urutan: beban, paling sedikit, nama", () => {
   const base = [
     { personId: "1", name: "Citra", events: 2, seats: 2 }, { personId: "2", name: "Andi", events: 5, seats: 5 },
     { personId: "3", name: "Budi", events: 2, seats: 3 }, { personId: "4", name: "Dedi", events: 0, seats: 0 },
-  ].map((r) => ({ ...r, rehearsals: 0, main: "", teams: [], can: [], services: [], last: null, closest: null, level: "WAJAR" as const }));
+  ].map((r) => ({ ...r, rehearsals: 0, main: "", teams: [], can: [], services: [], last: null, closest: null, busiest: null, level: "WAJAR" as const }));
   assert.deepEqual(sortLoad(base, "beban").map((r) => r.name), ["Andi", "Budi", "Citra", "Dedi"]); // seri 2: kursi lebih banyak dulu
   assert.deepEqual(sortLoad(base, "sedikit").map((r) => r.name), ["Dedi", "Citra", "Budi", "Andi"]);
   assert.deepEqual(sortLoad(base, "nama").map((r) => r.name), ["Andi", "Budi", "Citra", "Dedi"]);
@@ -158,7 +158,7 @@ test("jarak hari: selisih kalender dan geser tanggal", () => {
 });
 
 test("tingkat menurut jarak: paling lama 7 hari tinggi, paling lama 14 hari sedang, selebihnya wajar", () => {
-  assert.deepEqual(DEFAULT_LOAD_RULE, { highDays: 7, mediumDays: 14 });
+  assert.deepEqual(DEFAULT_LOAD_RULE, { highDays: 7, mediumDays: 14, busyVisits: 4, highVisits: 5 });
   assert.equal(levelOfGap(null), "WAJAR");
   assert.equal(levelOfGap(1), "TINGGI");
   assert.equal(levelOfGap(7), "TINGGI"); // tepat 7 hari = "7 hari sebelumnya sudah melayani"
@@ -277,16 +277,23 @@ test("teks jarak: kemarin, hari lalu, besok, hari lagi", () => {
 });
 
 test("aturan hari bisa diatur: validasi dan kalimat", () => {
-  assert.equal(isDefaultRule({ highDays: 7, mediumDays: 14 }), true);
-  assert.equal(isDefaultRule({ highDays: 5, mediumDays: 14 }), false);
-  assert.equal(loadRuleError({ highDays: 7, mediumDays: 14 }), null);
-  assert.equal(loadRuleError({ highDays: 1, mediumDays: 2 }), null);
-  assert.equal(loadRuleError({ highDays: 30, mediumDays: 60 }), null);
-  assert.notEqual(loadRuleError({ highDays: 0, mediumDays: 14 }), null);
-  assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 61 }), null);
-  assert.notEqual(loadRuleError({ highDays: 14, mediumDays: 14 }), null); // sedang harus lebih panjang
-  assert.notEqual(loadRuleError({ highDays: 7.5, mediumDays: 14 }), null);
+  assert.equal(isDefaultRule({ highDays: 7, mediumDays: 14, busyVisits: 4, highVisits: 5 }), true);
+  assert.equal(isDefaultRule({ highDays: 5, mediumDays: 14, busyVisits: 4, highVisits: 5 }), false);
+  assert.equal(loadRuleError({ highDays: 7, mediumDays: 14, busyVisits: 4, highVisits: 5 }), null);
+  assert.equal(loadRuleError({ highDays: 1, mediumDays: 2, busyVisits: 4, highVisits: 5 }), null);
+  assert.equal(loadRuleError({ highDays: 30, mediumDays: 60, busyVisits: 4, highVisits: 5 }), null);
+  assert.notEqual(loadRuleError({ highDays: 0, mediumDays: 14, busyVisits: 4, highVisits: 5 }), null);
+  assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 61, busyVisits: 4, highVisits: 5 }), null);
+  assert.notEqual(loadRuleError({ highDays: 14, mediumDays: 14, busyVisits: 4, highVisits: 5 }), null); // sedang harus lebih panjang
+  assert.notEqual(loadRuleError({ highDays: 7.5, mediumDays: 14, busyVisits: 4, highVisits: 5 }), null);
   assert.equal(loadRuleText({ highDays: 7, mediumDays: 14 }), "bertugas lagi paling lama 7 hari setelah tugas sebelumnya = perlu jeda, paling lama 14 hari = jeda singkat");
+  // hari ke gereja per 7 hari
+  assert.equal(isDefaultRule({ highDays: 7, mediumDays: 14, busyVisits: 3, highVisits: 5 }), false);
+  assert.equal(loadRuleError({ highDays: 7, mediumDays: 14, busyVisits: 3, highVisits: 4 }), null);
+  assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 14, busyVisits: 5, highVisits: 5 }), null); // perlu jeda harus lebih banyak
+  assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 14, busyVisits: 1, highVisits: 5 }), null);
+  assert.notEqual(loadRuleError({ highDays: 7, mediumDays: 14, busyVisits: 4, highVisits: 8 }), null); // lebih dari 7 hari tidak mungkin dalam 7 hari
+  assert.match(visitRuleText({ busyVisits: 4, highVisits: 5 }), /5 hari atau lebih dalam 7 hari = perlu jeda, 4 hari = jeda singkat/);
 });
 
 test("Ibadah Minggu 1 dan 2 di hari yang sama dengan kursi yang sama: satu baris rincian, bukan dua", () => {
@@ -309,32 +316,90 @@ test("petunjuk: kursi yang sama di Minggu 1 dan 2 pada hari yang sama menjadi sa
   assert.equal(h.gap, 7);
 });
 
-test("latihan menambah hari bertugas (jarak dan tingkat) tetapi tidak dihitung sebagai ibadah, kursi, atau posisi", () => {
-  // ibadah 20 Des; latihan 17 Des = 3 hari sebelumnya → perlu jeda, padahal ibadah-ibadahnya sendiri berjarak jauh
-  const ibadah = seat("a", "e1", "2026-12-20T02:00:00.000Z", "Musik", "Bass", "Ani");
-  const latihan = { ...seat("a", "r1", "2026-12-17T11:00:00.000Z", "Musik", "Latihan", "Ani"), kind: "LATIHAN" as const, unit: "latihan:1", seat: "", title: "Latihan 1 · Minggu I & II" };
-  const without = buildLoad([ibadah], []).rows[0]!;
-  assert.equal(without.level, "WAJAR");
-  const { rows, summary } = buildLoad([ibadah, latihan], []);
+const rehearsal = (p: string, day: string, n: number, name = p.toUpperCase()): LoadSeat =>
+  ({ ...seat(p, `r${day}`, `${day}T11:00:00.000Z`, "Musik", "Latihan", name), kind: "LATIHAN" as const, unit: `latihan:${day}`, seat: "", title: `Latihan ${n} · Minggu I & II` });
+
+test("latihan tidak dihitung sebagai ibadah, kursi, atau posisi", () => {
+  const { rows, summary } = buildLoad([seat("a", "e1", "2026-12-20T02:00:00.000Z", "Musik", "Bass", "Ani"), rehearsal("a", "2026-12-17", 1, "Ani")], [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true);
   const r = rows[0]!;
   assert.equal(r.events, 1);
   assert.equal(r.rehearsals, 1);
   assert.equal(r.seats, 1);
   assert.equal(r.main, "Bass");
   assert.deepEqual(r.teams.map((t) => [t.team, t.events, t.seats]), [["Musik", 1, 1]]);
-  assert.equal(r.level, "TINGGI");
-  assert.equal(r.closest?.gap, 3);
   assert.deepEqual(r.services.map((x) => x.kind), ["LATIHAN", "IBADAH"]);
   assert.equal(summary.events, 1);
   assert.equal(summary.rehearsals, 1);
 });
 
+test("pola normal latihan Kamis dan Sabtu sebelum ibadah Minggu = 3 hari ke gereja: tidak ditandai", () => {
+  const seats = [rehearsal("a", "2026-12-17", 1), rehearsal("a", "2026-12-19", 2), seat("a", "e1", "2026-12-20T02:00:00.000Z", "Musik", "Bass")];
+  const { rows } = buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true);
+  const r = rows[0]!;
+  assert.equal(r.level, "WAJAR");
+  assert.equal(r.closest, null); // jarak antar ibadah: hanya satu ibadah
+  assert.deepEqual([r.busiest?.visits, r.busiest?.from, r.busiest?.to], [3, "2026-12-17", "2026-12-20"]);
+  assert.deepEqual(r.services.map((x) => x.level), ["WAJAR", "WAJAR", "WAJAR"]);
+  // jarak yang ditampilkan di garis waktu tetap ke hari ke gereja sebelumnya
+  assert.deepEqual(r.services.map((x) => x.gap), [null, 2, 1]);
+});
+
+test("minggu Natal: 4 hari ke gereja dalam 7 hari = jeda singkat, 5 hari = perlu jeda, seluruh hari di jendela itu ikut diwarnai", () => {
+  const run = (seats: LoadSeat[]) => buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true).rows[0]!;
+  // satu ibadah (Natal 24 Des) dan tiga latihan di sekitarnya
+  const base = [rehearsal("a", "2026-12-22", 1), rehearsal("a", "2026-12-23", 2), seat("a", "e1", "2026-12-24T12:00:00.000Z", "Musik", "Bass"), rehearsal("a", "2026-12-26", 3)];
+  const four = run(base);
+  assert.equal(four.level, "SEDANG");
+  assert.equal(four.busiest?.visits, 4);
+  assert.deepEqual(four.services.map((x) => x.level), ["SEDANG", "SEDANG", "SEDANG", "SEDANG"]);
+  assert.equal(four.closest, null); // satu ibadah saja: aturan jarak tidak berlaku
+  const five = run([...base, rehearsal("a", "2026-12-25", 4)]);
+  assert.equal(five.level, "TINGGI");
+  assert.equal(five.busiest?.visits, 5);
+  // dua ibadah yang rapat (Natal 24 dan Minggu 27 = 3 hari) tetap perlu jeda menurut aturan jarak antar ibadah
+  const both = run([seat("a", "e1", "2026-12-24T12:00:00.000Z", "Musik", "Bass"), seat("a", "e2", "2026-12-27T02:00:00.000Z", "Musik", "Bass"), rehearsal("a", "2026-12-26", 1)]);
+  assert.equal(both.level, "TINGGI");
+  assert.equal(both.closest?.gap, 3);
+  assert.equal(both.busiest?.visits, 3);
+});
+
+test("tanpa pilihan latihan, aturan hari ke gereja tidak berlaku: hasilnya sama dengan aturan jarak lama", () => {
+  const seats = [seat("a", "e1", "2026-12-06T02:00:00.000Z", "Musik", "Bass"), seat("a", "e2", "2026-12-20T02:00:00.000Z", "Musik", "Bass")];
+  const { rows } = buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE);
+  assert.equal(rows[0]!.level, "SEDANG");
+  assert.equal(rows[0]!.busiest, null);
+});
+
+test("hari yang sama (latihan dan ibadah) dihitung satu kali datang; latihan sebelum periode ikut dihitung", () => {
+  // periode mulai 27 Des; latihan sebelumnya 24, 25, 26 Des ikut mengisi jendela 7 hari
+  const seats = [seat("a", "e1", "2026-12-27T02:00:00.000Z", "Musik", "Bass"), rehearsal("a", "2026-12-27", 4)];
+  const prior = new Map([["a", ["2026-12-20"]]]);
+  const priorR = new Map([["a", ["2026-12-24", "2026-12-25", "2026-12-26"]]]);
+  const r = buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE, prior, priorR, true).rows[0]!;
+  assert.equal(r.busiest?.visits, 4); // 24, 25, 26, 27 (20 Des sudah di luar 7 hari); 27 Des ibadah + latihan = 1 hari
+  assert.equal(r.level, "TINGGI"); // jarak ibadah 20 → 27 = 7 hari = perlu jeda juga
+  const light = buildLoad(seats, [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map([["a", ["2026-12-26"]]]), true).rows[0]!;
+  assert.equal(light.level, "WAJAR");
+  assert.equal(light.busiest, null); // hanya 2 hari: tidak perlu ditampilkan
+});
+
+test("jendela 7 hari bergulir: 7 hari dihitung, hari ke-8 tidak", () => {
+  assert.equal(levelOfVisits(4, DEFAULT_LOAD_RULE), "SEDANG");
+  assert.equal(levelOfVisits(5, DEFAULT_LOAD_RULE), "TINGGI");
+  assert.equal(levelOfVisits(3, DEFAULT_LOAD_RULE), "WAJAR");
+  const days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-20"]; // 14 s.d. 20 = tepat 7 hari
+  const inWindow = buildLoad(days.map((d, i) => rehearsal("a", d, i + 1)), [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true).rows[0]!;
+  assert.equal(inWindow.busiest?.visits, 4);
+  const outside = buildLoad(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-21"].map((d, i) => rehearsal("a", d, i + 1)), [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true).rows[0]!;
+  assert.equal(outside.busiest?.visits, 3); // 21 Des sudah di luar jendela 14 Des
+  assert.equal(outside.level, "WAJAR");
+});
+
 test("orang yang hanya punya latihan di periode ikut tampil dan terurut menurut ibadah plus latihan", () => {
-  const l = (id: string, unit: string, at: string) => ({ ...seat(id, unit, at, "Musik", "Latihan"), kind: "LATIHAN" as const, unit, seat: "" });
   const { rows } = buildLoad([
     seat("b", "e1", "2026-12-06T02:00:00.000Z", "Musik", "Bass", "Budi"),
-    l("a", "latihan:1", "2026-12-02T11:00:00.000Z"), l("a", "latihan:2", "2026-12-09T11:00:00.000Z"),
-  ], []);
+    rehearsal("a", "2026-12-02", 1), rehearsal("a", "2026-12-09", 2),
+  ], [], new Map(), "beban", DEFAULT_LOAD_RULE, new Map(), new Map(), true);
   const a = rows.find((r) => r.personId === "a")!;
   assert.equal(a.events, 0);
   assert.equal(a.rehearsals, 2);
