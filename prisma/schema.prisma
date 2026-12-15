@@ -436,6 +436,8 @@ model Event { // header; nomor EV-YYYYMM-0001
   speakerName    String? // pembicara luar yang diketik (terenkripsi); dipakai bila speakerPersonId kosong
   onlineReminder Boolean           @default(true) // acara online: pengingat sehari sebelumnya (petugas, pembicara, dan penerima tautan atau anggota kelompok)
   onlineCommunityIds String[]      @default([]) // ibadah online: tautan hanya untuk komunitas ini; kosong = semua orang. Rapat: selalu hanya anggota kelompok
+  colorKey      String? // warna pilihan penjadwal (lib/ui EVENT_COLORS); kosong = warna menurut jenis acara
+  marker        String? // penanda di tanggal kalender (lib/ui EVENT_MARKERS) untuk acara khusus; kosong = tanpa penanda
   audienceCommunityIds String[]    @default([]) // acara khusus komunitas (mis. Fellowship Pemuda): anggota komunitas ini melihatnya di Jadwal saya; kosong = acara umum
   group         MeetingGroup?      @relation(fields: [groupId], references: [id])
   seriesId      String? // rapat yang dibuat dari satu pengulangan

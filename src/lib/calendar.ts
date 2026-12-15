@@ -103,7 +103,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
     items: rows.map((e) => {
       const myOwn = u.personId ? e.assignments.find((a) => a.personId === u.personId) : undefined;
       return {
-        id: e.id, number: e.number, title: e.title, status: e.status, attendanceMode: e.attendanceMode,
+        id: e.id, number: e.number, title: e.title, status: e.status, attendanceMode: e.attendanceMode, colorKey: e.colorKey, marker: e.marker,
         startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(), room: { id: e.room.id, name: e.room.name }, isOnline: e.isOnline,
         teams: e.teams.map((t) => t.teamType.name),
         seatsTotal: e.assignments.length, seatsFilled: e.assignments.filter((a) => a.personId).length,
@@ -142,7 +142,7 @@ export async function myCommunityEvents(u: AuthUser, from: Date, to: Date, skip:
   });
   const names = new Map((await prisma.community.findMany({ where: { id: { in: [...new Set(rows.flatMap((e) => e.audienceCommunityIds))] }, tenantId: u.tenantId, deletedAt: null }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
   return rows.map((e) => ({
-    eventId: e.id, number: e.number, title: e.title, status: e.status,
+    eventId: e.id, number: e.number, title: e.title, status: e.status, colorKey: e.colorKey,
     startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
     room: e.isOnline ? "Online" : e.room.name, isOnline: e.isOnline,
     communities: e.audienceCommunityIds.map((id) => names.get(id)).filter((n): n is string => !!n),
@@ -179,7 +179,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       // petugas acara online selalu boleh melihat tautannya (ia ditugaskan di acara itu)
       onlineUrl: s.event.isOnline ? safeOnlineUrl(s.event.id, s.event.onlineUrl) : null,
       role: s.ministry.name, rehearsalRequired: s.rehearsalRequired,
-      attendanceMode: s.event.attendanceMode,
+      attendanceMode: s.event.attendanceMode, colorKey: s.event.colorKey, marker: s.event.marker,
       canAttend: canRecordAttendance(u, s.event),
       rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
     })),

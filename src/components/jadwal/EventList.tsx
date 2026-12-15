@@ -11,7 +11,7 @@ import { dayShort, floorText, hm, monthRange, REHEARSAL_TONE, STATUS_LABEL, tone
 
 type Rehearsal = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; floor: number | null }; note: string | null };
 type Row = {
-  id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; templateId: string | null; templateName: string | null;
+  id: string; number: string; title: string; status: string; colorKey: string | null; startsAt: string; endsAt: string; templateId: string | null; templateName: string | null;
   room: { id: string; name: string; floor: number | null }; seatsTotal: number; seatsFilled: number; createdBy: string | null; teamTypeIds: string[]; rehearsals: Rehearsal[];
 };
 type Options = { templates: { id: string; name: string }[]; rooms: { id: string; name: string; floor: number | null }[]; years: number[] };
@@ -89,7 +89,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
         {!!list.items?.length && (
           <CompactList label="Daftar acara">
             {list.items.map((e) => {
-              const t = toneFor(e.title);
+              const t = toneFor(e.title, e.colorKey);
               const st = STATUS_LABEL[e.status] ?? STATUS_LABEL.DRAFT;
               return (
                 <CompactRow key={e.id} id={e.id} open={rows.open.has(e.id)} onToggle={rows.toggle}
@@ -121,7 +121,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
               {list.items === null && <tr><td colSpan={6} className="px-4 py-8 text-center text-[var(--ink-2)]">Memuat…</td></tr>}
               {list.items?.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-[var(--ink-2)]">{dirty ? "Tidak ada acara yang cocok dengan filter ini." : "Belum ada acara."}</td></tr>}
               {list.items?.map((e) => {
-                const t = toneFor(e.title);
+                const t = toneFor(e.title, e.colorKey);
                 const st = STATUS_LABEL[e.status] ?? STATUS_LABEL.DRAFT;
                 const open = isOpen(e.id);
                 return (

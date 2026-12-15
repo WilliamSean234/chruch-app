@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { colorField, markerField } from "./eventLook";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
@@ -37,6 +38,8 @@ export const eventCreateBody = z.object({
   attendanceMode: z.enum(["COUNT", "NAMES"]).default("COUNT"),
   theme: optText(THEME_MAX), // tema ibadah (opsional)
   padus: optText(PADUS_MAX), // catatan paduan suara (opsional)
+  colorKey: colorField.transform((v) => v ?? null), // warna pilihan; kosong = menurut jenis acara
+  marker: markerField.transform((v) => v ?? null), // penanda tanggal untuk acara khusus; kosong = tanpa
   teamTypeIds: z.array(z.string().uuid()).default([]), // tim kosong tanpa kursi, mis. "Bagi roti & anggur"
   seats: z.array(seatSpec).default([]),
 });
@@ -52,6 +55,8 @@ export const eventUpdateBody = z.object({
   attendanceMode: z.enum(["COUNT", "NAMES"]).optional(),
   theme: z.string().trim().max(THEME_MAX).nullish().transform((v) => (v === undefined ? undefined : v ? v : null)), // kosong = hapus tema
   padus: z.string().trim().max(PADUS_MAX).nullish().transform((v) => (v === undefined ? undefined : v ? v : null)),
+  colorKey: colorField, // tidak dikirim = tidak diubah; null = kembali ke warna menurut jenis acara
+  marker: markerField, // tidak dikirim = tidak diubah; null = hapus penanda
   /** true = tema dan catatan padus juga disalin ke Ibadah Minggu pasangan. Judul, waktu, dan ruangan tidak ikut. */
   alsoPair: z.boolean().optional(),
 });
@@ -72,7 +77,7 @@ type EventFull = Prisma.EventGetPayload<{ include: typeof include }>;
 
 export const toDto = (e: EventFull, nums: Map<string, number> = new Map()) => ({
   id: e.id, number: e.number, title: e.title, status: e.status, attendanceMode: e.attendanceMode,
-  isOnline: e.isOnline, theme: e.theme, padus: e.padus, bandMode: e.bandMode, locked: isLockedByAge(e.startsAt),
+  isOnline: e.isOnline, theme: e.theme, padus: e.padus, colorKey: e.colorKey, marker: e.marker, bandMode: e.bandMode, locked: isLockedByAge(e.startsAt),
   startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
   durationMin: Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000),
   room: { id: e.room.id, name: e.room.name },
@@ -184,7 +189,7 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
   ]);
   const [names, nums] = await Promise.all([creatorNames(rows.map((e) => e.createdById)), rehearsalNumbers(tenantId, rows.map((e) => e.id))]);
   const items = rows.map((e) => ({
-    id: e.id, number: e.number, title: e.title, status: e.status, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
+    id: e.id, number: e.number, title: e.title, status: e.status, colorKey: e.colorKey, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
     templateId: e.templateId, templateName: e.template?.name ?? null,
     createdBy: (e.createdById && names.get(e.createdById)) || null,
     isOnline: e.isOnline,
@@ -233,7 +238,7 @@ export async function createEvent(u: AuthUser, b: z.infer<typeof eventCreateBody
       const e = await tx.event.create({
         data: {
           id, ...(onl ?? {}), audienceCommunityIds: audience,
-          tenantId: u.tenantId, number, title: b.title, startsAt, endsAt, roomId, status: "DRAFT", attendanceMode: b.attendanceMode, theme: b.theme, padus: online ? null : b.padus, createdById: u.userId,
+          tenantId: u.tenantId, number, title: b.title, startsAt, endsAt, roomId, status: "DRAFT", attendanceMode: b.attendanceMode, theme: b.theme, padus: online ? null : b.padus, colorKey: b.colorKey, marker: b.marker, createdById: u.userId,
           teams: { create: teamIds.map((teamTypeId) => ({ teamTypeId })) },
           assignments: { create: seats.map((s, i) => ({ tenantId: u.tenantId, ...s, sortOrder: i })) },
         },
@@ -285,7 +290,7 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
   await translateOverlap(
     () =>
       prisma.$transaction(async (tx) => {
-        await tx.event.update({ where: { id }, data: { title: b.title, attendanceMode: b.attendanceMode, theme: b.theme, padus: willBeOnline ? null : b.padus, startsAt, endsAt, roomId, ...(onl ?? {}), ...(audience !== undefined ? { audienceCommunityIds: audience } : {}) } });
+        await tx.event.update({ where: { id }, data: { title: b.title, attendanceMode: b.attendanceMode, theme: b.theme, padus: willBeOnline ? null : b.padus, ...(b.colorKey !== undefined ? { colorKey: b.colorKey } : {}), ...(b.marker !== undefined ? { marker: b.marker } : {}), startsAt, endsAt, roomId, ...(onl ?? {}), ...(audience !== undefined ? { audienceCommunityIds: audience } : {}) } });
         if (willBeOnline && !cur.isOnline) await tx.eventAssignment.updateMany({ where: { eventId: id, rehearsalRequired: true }, data: { rehearsalRequired: false } });
         if (timeChanged || roomChanged) {
           await releaseBookings(tx, { sourceType: "EVENT", sourceId: id, resourceType: "ROOM" });

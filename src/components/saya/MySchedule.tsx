@@ -15,7 +15,7 @@ import EventDetailDialog, { type DialogTarget } from "./EventDetailDialog";
 import type { SwapState } from "./SwapRequestSection";
 
 export type ScheduleRow = {
-  key: string; kind: "SERVICE" | "REHEARSAL" | "MEETING" | "COMMUNITY"; eventId: string; title: string; startsAt: string; endsAt: string; room: string;
+  key: string; kind: "SERVICE" | "REHEARSAL" | "MEETING" | "COMMUNITY"; eventId: string; title: string; colorKey?: string | null; startsAt: string; endsAt: string; room: string;
   role: string; status: string; rehearsalRequired: boolean; canAttend: boolean; attendanceMode: string; note?: string;
   /** Latihan: acara yang memakai sesi ini (Ibadah Minggu 1 dan 2 bisa berbagi satu latihan). */
   events?: RehearsalEvent[];
@@ -149,7 +149,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   };
 
   const renderRow = (r: ScheduleRow, nested: boolean) => {
-    const tone = r.kind === "REHEARSAL" ? REHEARSAL_TONE : r.kind === "MEETING" ? MEETING_TONE : toneFor(r.title);
+    const tone = r.kind === "REHEARSAL" ? REHEARSAL_TONE : r.kind === "MEETING" ? MEETING_TONE : toneFor(r.title, r.colorKey);
     const past = Date.parse(r.endsAt) < now;
     const body = (<>
       <DateChip iso={r.startsAt} bg={tone.bg} fg={tone.fg} />
@@ -184,7 +184,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const renderGroup = (g: Extract<Item, { type: "group" }>) => {
     const first = g.rows[0]!;
     const isOpen = openGroups.has(g.key);
-    const tone = toneFor(first.title);
+    const tone = toneFor(first.title, first.colorKey);
     const roles = [...new Set(g.rows.map((r) => r.role))].join(", ");
     const rooms = [...new Set(g.rows.map((r) => r.room))].join(", ");
     const endsAt = g.rows.reduce((m, r) => (r.endsAt > m ? r.endsAt : m), first.endsAt);

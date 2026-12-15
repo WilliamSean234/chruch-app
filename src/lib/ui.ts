@@ -35,8 +35,52 @@ export function monthGrid(year: number, month0: number) {
 
 export type EventTone = { bg: string; fg: string; dot: string; short: string };
 
-/** Warna per jenis acara (dikenali dari judulnya, jadi acara dinamis tetap punya warna). */
-export function toneFor(title: string): EventTone {
+/**
+ * Warna yang bisa dipilih penjadwal untuk satu acara (mis. Natal). Sengaja tidak memakai warna yang sudah dipegang jenis lain
+ * (lihat RESERVED_COLORS) supaya tanggal dengan acara khusus tidak tertukar dengan ibadah, latihan, rapat, atau ulang tahun.
+ */
+export const EVENT_COLORS = {
+  merah: { label: "Merah", bg: "#FBE4E8", fg: "#8B1230", dot: "#C41E3A" },
+  hijau: { label: "Hijau daun", bg: "#E3F3E7", fg: "#14532D", dot: "#2E7D32" },
+  langit: { label: "Biru langit", bg: "#DDEEFA", fg: "#0C4A6E", dot: "#0284C7" },
+  lime: { label: "Lime", bg: "#EEF6D8", fg: "#3F5F0B", dot: "#65A30D" },
+  cokelat: { label: "Cokelat", bg: "#EFE5DA", fg: "#5B3A1E", dot: "#8A5A2B" },
+  arang: { label: "Arang", bg: "#E5E7EB", fg: "#111827", dot: "#1F2937" },
+} as const;
+export type EventColorKey = keyof typeof EVENT_COLORS;
+export const EVENT_COLOR_KEYS = Object.keys(EVENT_COLORS) as [EventColorKey, ...EventColorKey[]];
+export const isEventColor = (k: unknown): k is EventColorKey => typeof k === "string" && k in EVENT_COLORS;
+
+/** Warna yang sudah dipakai jenis kegiatan bawaan, ditampilkan di pemilih warna sebagai info. */
+export const RESERVED_COLORS: { label: string; dot: string }[] = [
+  { label: "Ibadah Minggu I", dot: "#3037A8" },
+  { label: "Ibadah Minggu II", dot: "#8E2E99" },
+  { label: "Mandarin", dot: "#B7791F" },
+  { label: "Fellowship", dot: "#0F766E" },
+  { label: "Latihan", dot: "#6B7090" },
+  { label: "Rapat", dot: "#C0562D" },
+  { label: "Ulang tahun", dot: "#D6336C" },
+];
+
+/** Penanda di tanggal untuk acara khusus (kalender). LINGKARAN = coretan tangan berwarna acara; sisanya stiker. */
+export const EVENT_MARKERS = {
+  LINGKARAN: "Lingkaran coretan tangan",
+  POHON: "Stiker pohon natal",
+  BINTANG: "Stiker bintang",
+  SALIB: "Stiker salib",
+  HATI: "Stiker hati",
+} as const;
+export type EventMarker = keyof typeof EVENT_MARKERS;
+export const EVENT_MARKER_KEYS = Object.keys(EVENT_MARKERS) as [EventMarker, ...EventMarker[]];
+export const isEventMarker = (k: unknown): k is EventMarker => typeof k === "string" && k in EVENT_MARKERS;
+
+/**
+ * Warna per jenis acara (dikenali dari judulnya, jadi acara dinamis tetap punya warna).
+ * `colorKey` = warna pilihan penjadwal untuk acara ini; bila ada, mengalahkan warna dari judul.
+ */
+export function toneFor(title: string, colorKey?: string | null): EventTone {
+  const short0 = title.replace(/^ibadah\s+/i, "");
+  if (isEventColor(colorKey)) { const c = EVENT_COLORS[colorKey]; return { bg: c.bg, fg: c.fg, dot: c.dot, short: short0 }; }
   const t = title.toLowerCase();
   const short = title.replace(/^ibadah\s+/i, "");
   if (t.includes("fellowship")) return { bg: "#DDF3EF", fg: "#0B5F57", dot: "#0F766E", short };

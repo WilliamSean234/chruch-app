@@ -1,5 +1,6 @@
 "use client";
 
+import { MarkerRing, MarkerSticker } from "@/components/ui/EventMarker";
 import OnlineInfo, { type OnlineDto } from "@/components/online/OnlineInfo";
 import { stickyPage } from "@/components/ui/sticky";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,13 +16,13 @@ import { rehearsalTitle } from "@/lib/scheduleRows";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
-  teams: string[]; seatsTotal: number; seatsFilled: number; mySeat: string | null; canAttend?: boolean;
+  colorKey?: string | null; marker?: string | null; teams: string[]; seatsTotal: number; seatsFilled: number; mySeat: string | null; canAttend?: boolean;
 };
 type CalRehearsal = { id: string; eventId: string; eventTitle: string; eventStartsAt: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; mine: boolean };
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
-  theme?: string | null; padus?: string | null; bandMode?: "BAND" | "NO_BAND"; isOnline?: boolean; online?: OnlineDto | null;
+  colorKey?: string | null; theme?: string | null; padus?: string | null; bandMode?: "BAND" | "NO_BAND"; isOnline?: boolean; online?: OnlineDto | null;
   attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null;
   teams: { teamTypeId: string; name: string }[];
   seats: { id: string; teamTypeId: string; label: string; ministryName: string; rehearsalRequired: boolean; person: { id: string; name: string; origin: string; originChurch: string | null } | null }[];
@@ -36,6 +37,12 @@ const bKey = (b: CalBirthday) => `${b.date}|${b.personId}`;
 type Team = { id: string; name: string };
 type AgendaRow = { key: string; kind: "E" | "R" | "M"; id: string; eventId?: string; title: string; sub: string; start: string; end: string; dot: string; cancelled?: boolean; draft?: boolean };
 const RAPAT_TONE = { bg: "#F8E6DD", fg: "#7A3A1E", dot: "#C0562D" };
+const MARK_RED = "#C41E3A";
+/** Penanda tanggal dari acara pertama di hari itu yang memilikinya (acara batal tidak ikut). Warna lingkaran = warna pilihan acara, atau merah. */
+const markerOf = (es: CalEvent[] | undefined) => {
+  const e = es?.find((x) => x.marker && x.status !== "CANCELLED");
+  return e ? { marker: e.marker, color: e.colorKey ? toneFor(e.title, e.colorKey).dot : MARK_RED } : null;
+};
 const BIRTHDAY_TONE = { bg: "#FCE7F0", fg: "#9D2352", dot: "#D6336C" };
 
 const nowParts = () => { const [y, m] = ymd(new Date()).split("-").map(Number); return { y, m0: m - 1 }; };
@@ -220,7 +227,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
     const d = byDay.get(selDay);
     if (!d) return [];
     const rows: AgendaRow[] = [];
-    d.e.forEach((e) => rows.push({ key: `e-${e.id}`, kind: "E", id: e.id, title: e.title, sub: `${e.room.name}${e.mySeat ? ` · Saya: ${e.mySeat}` : ""}`, start: e.startsAt, end: e.endsAt, dot: toneFor(e.title).dot, cancelled: e.status === "CANCELLED", draft: e.status === "DRAFT" }));
+    d.e.forEach((e) => rows.push({ key: `e-${e.id}`, kind: "E", id: e.id, title: e.title, sub: `${e.room.name}${e.mySeat ? ` · Saya: ${e.mySeat}` : ""}`, start: e.startsAt, end: e.endsAt, dot: toneFor(e.title, e.colorKey).dot, cancelled: e.status === "CANCELLED", draft: e.status === "DRAFT" }));
     d.r.forEach((r) => rows.push({ key: `r-${r.id}`, kind: "R", id: r.id, eventId: r.eventId, title: rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt), sub: `${r.room.name}${r.mine ? " · Saya wajib hadir" : ""}`, start: r.startsAt, end: r.endsAt, dot: REHEARSAL_TONE.dot }));
     d.m.forEach((x) => rows.push({ key: `m-${x.id}`, kind: "M", id: x.id, title: x.displayTitle, sub: x.room.name, start: x.startsAt, end: x.endsAt, dot: RAPAT_TONE.dot }));
     return rows.sort((a, b) => a.start.localeCompare(b.start));
@@ -249,7 +256,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
 
   const selEvent = events.find((e) => e.id === selected);
   const selRehearsal = detail && selectedRehearsal ? detail.rehearsals.find((r) => r.id === selectedRehearsal) : undefined;
-  const tone = detail ? toneFor(detail.title) : null;
+  const tone = detail ? toneFor(detail.title, detail.colorKey) : null;
   const st = detail ? (STATUS_LABEL[detail.status] ?? STATUS_LABEL.DRAFT) : null;
   const seg = (on: boolean) => `h-9 rounded-[9px] px-4 text-[13px] font-bold max-md:flex-1 ${on ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`;
   const viewSwitch = (
@@ -357,18 +364,20 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                 if (!c.inMonth) return <div key={c.iso} className="h-[60px] border-b border-[var(--line-2)]" aria-hidden="true" />;
                 const d = byDay.get(c.iso);
                 const dots: string[] = [];
-                d?.e.forEach((e) => { const col = toneFor(e.title).dot; if (!dots.includes(col)) dots.push(col); });
+                d?.e.forEach((e) => { const col = toneFor(e.title, e.colorKey).dot; if (!dots.includes(col)) dots.push(col); });
                 if (d?.r.length && !dots.includes(REHEARSAL_TONE.dot)) dots.push(REHEARSAL_TONE.dot);
                 if (d?.m.length && !dots.includes(RAPAT_TONE.dot)) dots.push(RAPAT_TONE.dot);
                 if (d?.b.length) dots.push(BIRTHDAY_TONE.dot);
                 const count = d ? d.e.length + d.r.length + d.m.length : 0;
                 const isToday = c.iso === today;
                 const on = c.iso === selDay;
+                const mk = markerOf(d?.e);
                 return (
                   <button key={c.iso} type="button" onClick={() => { setSelDayRaw(c.iso); setSheet(false); }} aria-pressed={on}
                     aria-label={`${dayLong(c.iso)}${count ? `, ${count} kegiatan` : ""}${d?.b.length ? `, ulang tahun ${d.b.map((x) => x.name).join(", ")}` : ""}`}
                     className="flex h-[60px] flex-col items-center gap-1 border-b border-[var(--line-2)] pt-1.5">
-                    <span className={`grid size-8 place-items-center rounded-full text-[15px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : on ? "bg-[var(--primary-soft)] text-[var(--primary-ink)] ring-2 ring-[var(--primary)]" : c.weekday === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink)]"}`}>{c.day}</span>
+                    <span className="relative"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} /><MarkerSticker marker={mk?.marker} className="-right-3 -top-2 size-[18px]" />
+                    <span className={`grid size-8 place-items-center rounded-full text-[15px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : on ? "bg-[var(--primary-soft)] text-[var(--primary-ink)] ring-2 ring-[var(--primary)]" : c.weekday === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink)]"}`}>{c.day}</span></span>
                     <span className="flex h-[6px] items-center gap-[3px]" aria-hidden="true">
                       {dots.slice(0, 4).map((col) => <span key={col} className="size-[6px] rounded-full" style={{ background: col }} />)}
                     </span>
@@ -388,9 +397,12 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                 {grid.map((c) => {
                   const d = byDay.get(c.iso);
                   const isToday = c.iso === today;
+                  const mk = markerOf(d?.e);
                   return (
-                    <div key={c.iso} className={`flex min-h-[136px] flex-col gap-[5px] border-b border-r border-[var(--line-2)] p-2 pt-2.5 ${c.inMonth ? (c.weekday === 0 ? "bg-[#FFFCF5]" : "bg-white") : "bg-[var(--surface-2)]"}`}>
-                      <span className={`grid h-[26px] min-w-[26px] place-items-center self-start rounded-full px-1 text-[13px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : c.inMonth ? "text-[var(--ink)]" : "text-[#A9ADC3]"}`}>{c.day}</span>
+                    <div key={c.iso} className={`relative flex min-h-[136px] flex-col gap-[5px] border-b border-r border-[var(--line-2)] p-2 pt-2.5 ${c.inMonth ? (c.weekday === 0 ? "bg-[#FFFCF5]" : "bg-white") : "bg-[var(--surface-2)]"}`}>
+                      <span className="relative self-start"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} />
+                        <span className={`grid h-[26px] min-w-[26px] place-items-center rounded-full px-1 text-[13px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : c.inMonth ? "text-[var(--ink)]" : "text-[#A9ADC3]"}`}>{c.day}</span></span>
+                      <MarkerSticker marker={mk?.marker} className="right-2 top-1.5 size-6" />
                       {d && d.b.length > 0 && (
                         <div className="flex flex-col gap-[3px]">
                           {d.b.map((x) => (
@@ -403,7 +415,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                         </div>
                       )}
                       {d?.e.map((e) => {
-                        const t = toneFor(e.title);
+                        const t = toneFor(e.title, e.colorKey);
                         const cancelled = e.status === "CANCELLED";
                         const droppable = !!dragPerson && !cancelled;
                         const over = droppable && dropOver === e.id;

@@ -15,6 +15,7 @@ import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAY
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
 import PublishPair, { type PublishChoice, type PublishPreview } from "./PublishPair";
+import EventLook from "./EventLook";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceFromIds, audienceProblem, emptyAudience, type AudienceValue } from "@/lib/audienceForm";
@@ -26,7 +27,7 @@ type Seat = {
 };
 type Detail = {
   createdBy: string | null; createdAt: string;
-  id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; bandMode: "BAND" | "NO_BAND"; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
+  id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
   room: { id: string; name: string }; teams: { teamTypeId: string; name: string }[]; seats: Seat[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
@@ -65,7 +66,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const topRef = useRef<HTMLDivElement>(null);
   const [cancelReason, setCancelReason] = useState("");
   // form info
-  const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; mode: string; theme: string; padus: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", mode: "COUNT", theme: "", padus: "", onl: emptyOnline, aud: emptyAudience });
+  const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; mode: string; theme: string; padus: string; colorKey: string; marker: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", mode: "COUNT", theme: "", padus: "", colorKey: "", marker: "", onl: emptyOnline, aud: emptyAudience });
   const [bandAsk, setBandAsk] = useState(false); // konfirmasi (tanpa popup bawaan browser) sebelum ke No Band bila ada orang di posisi band
   const [base, setBase] = useState(f); // isi form terakhir dari server, untuk mengetahui ada perubahan atau tidak
   // form latihan
@@ -77,7 +78,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const det = a.data as Detail;
     setD(det);
     if (b.ok) setReh(b.data);
-    const form = { title: det.title, date: ymd(det.startsAt), start: hmInput(det.startsAt), end: hmInput(det.endsAt), roomId: det.isOnline ? "" : det.room.id, mode: det.attendanceMode, theme: det.theme ?? "", padus: det.padus ?? "", onl: onlineFromDto(det.online), aud: audienceFromIds(det.audience) };
+    const form = { title: det.title, date: ymd(det.startsAt), start: hmInput(det.startsAt), end: hmInput(det.endsAt), roomId: det.isOnline ? "" : det.room.id, mode: det.attendanceMode, theme: det.theme ?? "", padus: det.padus ?? "", colorKey: det.colorKey ?? "", marker: det.marker ?? "", onl: onlineFromDto(det.online), aud: audienceFromIds(det.audience) };
     setF(form); setBase(form);
   }, [eventId]);
 
@@ -143,7 +144,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     // tema dan padus biasanya sama untuk kedua ibadah: tanyakan apakah ikut disimpan di ibadah satunya
     const sharedChanged = f.theme !== base.theme || f.padus !== base.padus;
     const alsoPair = !!d.pair && sharedChanged && (await askPair(`Tema atau catatan padus diubah. Simpan juga di ${d.pair.title}? Judul, jam, dan ruangan tidak ikut diubah.`));
-    return run(() => callApi("PATCH", `/api/v1/events/${eventId}`, { title: f.title, date: f.date, startTime: f.start, durationMin: dur, ...(f.onl.online ? {} : { roomId: f.roomId }), ...onlineBody(f.onl, "IBADAH"), audienceCommunityIds: audienceBody(f.aud), attendanceMode: f.mode, theme: f.theme, padus: f.padus, alsoPair }), () => setSaved(true));
+    return run(() => callApi("PATCH", `/api/v1/events/${eventId}`, { title: f.title, date: f.date, startTime: f.start, durationMin: dur, ...(f.onl.online ? {} : { roomId: f.roomId }), ...onlineBody(f.onl, "IBADAH"), audienceCommunityIds: audienceBody(f.aud), attendanceMode: f.mode, theme: f.theme, padus: f.padus, colorKey: f.colorKey || null, marker: f.marker || null, alsoPair }), () => setSaved(true));
   };
 
   /** Pilihan untuk Ibadah Minggu 1 dan 2: true = berlaku di kedua ibadah, false = hanya ibadah ini (juga bila ditutup dengan Esc). */
@@ -333,7 +334,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
   if (!d) return <p className="rounded-xl bg-white p-6 text-sm font-semibold text-[var(--ink-2)]">{banner ? banner.message : "Memuat…"}</p>;
 
-  const tone = toneFor(d.title);
+  const tone = toneFor(d.title, d.colorKey);
   const st = STATUS_LABEL[d.status] ?? STATUS_LABEL.DRAFT;
   const dt = new Date(`${ymd(d.startsAt)}T00:00:00Z`);
   const timeLabel = `${hm(d.startsAt)}–${hm(d.endsAt)}`;
@@ -500,6 +501,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
               <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2 lg:col-span-3">Tema ibadah <span className="font-medium text-[var(--ink-2)]">(opsional)</span>
                 <textarea rows={2} maxLength={600} className={`${inputCls} h-auto min-h-[44px] py-2.5`} value={f.theme} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, theme: e.target.value })} placeholder="mis. Hidup dalam terang kasih Kristus" />
               </label>
+              <div className="sm:col-span-2 lg:col-span-3"><EventLook title={f.title} value={{ colorKey: f.colorKey, marker: f.marker }} onChange={(v) => setF({ ...f, ...v })} disabled={!perms.editEvent || !editable} /></div>
               {!f.onl.online && (
               <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2 lg:col-span-3">Padus <span className="font-medium text-[var(--ink-2)]">(opsional, catatan saja)</span>
                 <input maxLength={200} className={inputCls} value={f.padus} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, padus: e.target.value })} placeholder="mis. Padus Rayon 3 membawakan 2 lagu" />

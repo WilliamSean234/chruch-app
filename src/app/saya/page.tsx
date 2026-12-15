@@ -22,7 +22,7 @@ export default async function SayaPage() {
   const rows: ScheduleRow[] = [];
   for (const it of r.items) {
     rows.push({
-      key: `e-${it.eventId}`, kind: "SERVICE", eventId: it.eventId, title: it.title, startsAt: it.startsAt, endsAt: it.endsAt, room: it.room,
+      key: `e-${it.eventId}`, kind: "SERVICE", eventId: it.eventId, title: it.title, colorKey: it.colorKey, startsAt: it.startsAt, endsAt: it.endsAt, room: it.room,
       role: it.role, status: it.status, rehearsalRequired: it.rehearsalRequired, canAttend: it.canAttend, attendanceMode: it.attendanceMode,
       assignmentId: it.assignmentId, canSwap: it.canSwap, swap: it.swap,
     });
@@ -44,7 +44,7 @@ export default async function SayaPage() {
   // acara yang dikhususkan untuk komunitas saya (mis. Fellowship Pemuda): tampil tanpa harus ditugaskan
   for (const c of r.communityEvents) {
     rows.push({
-      key: `c-${c.eventId}`, kind: "COMMUNITY", eventId: c.eventId, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, room: c.room,
+      key: `c-${c.eventId}`, kind: "COMMUNITY", eventId: c.eventId, title: c.title, colorKey: c.colorKey, startsAt: c.startsAt, endsAt: c.endsAt, room: c.room,
       role: "Komunitas", status: c.status, rehearsalRequired: false, canAttend: false, attendanceMode: "COUNT", note: c.communities.length ? `Khusus ${c.communities.join(", ")}` : undefined,
     });
   }

@@ -10,6 +10,7 @@ import RoomOptions from "@/components/ui/RoomOptions";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceProblem, emptyAudience, type AudienceValue } from "@/lib/audienceForm";
+import EventLook, { emptyLook, type EventLookValue } from "./EventLook";
 import { emptyOnline, onlineBody, onlineProblem, type OnlineValue } from "@/lib/onlineForm";
 
 type Tpl = { id: string; name: string; weekday: number; recurrence: string; ordinal: number | null; startTime: string; durationMin: number; room: { name: string }; pair: { id: string; name: string } | null };
@@ -42,6 +43,7 @@ export default function NewEvent() {
 
   const [k, setK] = useState({ title: "", date: today, start: "09:00", dur: 120, roomId: "", mode: "COUNT", theme: "", padus: "" });
   const [teamIds, setTeamIds] = useState<string[]>([]);
+  const [look, setLook] = useState<EventLookValue>(emptyLook);
 
   useEffect(() => {
     callApi("GET", "/api/v1/templates").then((r) => { if (r.ok) { setTpls(r.data.items); setTplId(r.data.items[0]?.id ?? ""); } });
@@ -73,7 +75,7 @@ export default function NewEvent() {
 
   async function createOneOff() {
     setBusy(true); setError("");
-    const r = await callApi("POST", "/api/v1/events", { title: k.title, date: k.date, startTime: k.start, durationMin: k.dur, ...(onl.online ? {} : { roomId: k.roomId }), ...onlineBody(onl, "IBADAH"), audienceCommunityIds: audienceBody(aud), attendanceMode: k.mode, theme: k.theme, padus: onl.online ? "" : k.padus, teamTypeIds: teamIds });
+    const r = await callApi("POST", "/api/v1/events", { title: k.title, date: k.date, startTime: k.start, durationMin: k.dur, ...(onl.online ? {} : { roomId: k.roomId }), ...onlineBody(onl, "IBADAH"), audienceCommunityIds: audienceBody(aud), attendanceMode: k.mode, theme: k.theme, padus: onl.online ? "" : k.padus, colorKey: look.colorKey || null, marker: look.marker || null, teamTypeIds: teamIds });
     setBusy(false);
     if (!r.ok) return setError(errMsg(r.data));
     router.push(`/jadwal/${r.data.id}`);
@@ -171,6 +173,7 @@ export default function NewEvent() {
             </label>
             )}
           </div>
+          <div className="mt-4"><EventLook title={k.title} value={look} onChange={setLook} /></div>
           <fieldset className="mt-4"><legend className="text-[13px] font-bold">Tim yang terlibat <span className="font-medium text-[var(--ink-2)]">(opsional)</span></legend>
             <p className="mt-1 text-xs font-medium text-[var(--ink-2)]">Tim yang bertugas di acara ini. Posisi tiap tim diisi setelah acara dibuat, dan Admin Tim hanya mengatur posisi timnya sendiri. Tim juga bisa ditambah nanti.</p>
             <div className="mt-2 flex flex-wrap gap-2">
