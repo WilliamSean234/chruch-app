@@ -1,3 +1,4 @@
+import { seatName } from "./seatRules";
 import { inScope } from "./rehearsalRules";
 import { prisma } from "./prisma";
 import { notifyUsers, userIdsForPersons } from "./notify";
@@ -46,7 +47,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
   const [events, rehearsals] = await Promise.all([
     prisma.event.findMany({
       where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range },
-      select: { title: true, startsAt: true, isOnline: true, onlineReminder: true, assignments: { where: { personId: { not: null } }, select: { personId: true, ministry: { select: { name: true } } } } },
+      select: { title: true, startsAt: true, isOnline: true, onlineReminder: true, assignments: { where: { personId: { not: null } }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, startsAt: range, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } },
@@ -57,7 +58,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
   for (const e of events) {
     if (e.isOnline && !e.onlineReminder) continue; // pengingat acara online dimatikan penjadwal
     const mine = new Map<string, string[]>();
-    for (const a of e.assignments) mine.set(a.personId!, [...(mine.get(a.personId!) ?? []), a.ministry.name]);
+    for (const a of e.assignments) mine.set(a.personId!, [...(mine.get(a.personId!) ?? []), seatName(a.ministry, a.ministry.teamType)]);
     for (const [pid, pos] of mine) push(by, pid, { at: e.startsAt, text: `${hm(e.startsAt)} ${e.title}${e.isOnline ? " · Online" : ""} (${[...new Set(pos)].join(", ")})` });
   }
   const seen = new Set<string>(); // latihan kembar (Ibadah Minggu 1 dan 2) di jam yang sama dihitung satu
@@ -280,7 +281,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
   const [seats, meetings] = await Promise.all([
     prisma.eventAssignment.findMany({
       where: { tenantId, personId: { not: null }, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range } },
-      select: { personId: true, teamTypeId: true, rehearsalRequired: true, ministry: { select: { name: true } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, teamTypeIds: true } } } } },
+      select: { personId: true, teamTypeId: true, rehearsalRequired: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, teamTypeIds: true } } } } },
     }),
     prisma.meetingParticipant.findMany({
       where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] }, event: { tenantId, deletedAt: null, kind: "RAPAT", status: "PUBLISHED", startsAt: range } },
@@ -296,7 +297,8 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
   for (const s of seats) {
     const k = `${s.personId}|${s.event.id}`;
     const cur = perEvent.get(k) ?? { personId: s.personId!, title: s.event.title, startsAt: s.event.startsAt, positions: [] };
-    if (!cur.positions.includes(s.ministry.name)) cur.positions.push(s.ministry.name);
+    const pos = seatName(s.ministry, s.ministry.teamType);
+    if (!cur.positions.includes(pos)) cur.positions.push(pos);
     perEvent.set(k, cur);
     if (s.rehearsalRequired) {
       for (const r of s.event.rehearsals.filter((x) => inScope(x.teamTypeIds, s.teamTypeId))) {

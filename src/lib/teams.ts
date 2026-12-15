@@ -18,13 +18,13 @@ const dup = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError &&
 
 export const listTeams = (tenantId: string) =>
   prisma.teamType.findMany({
-    where: { tenantId, deletedAt: null },
+    where: { tenantId, deletedAt: null, eventId: null }, // tim tambahan khusus acara tidak masuk master
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     include: { ministries: { where: { deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] } },
   });
 
 export async function createTeam(tenantId: string, b: z.infer<typeof teamBody>) {
-  const old = await prisma.teamType.findFirst({ where: { tenantId, name: b.name } });
+  const old = await prisma.teamType.findFirst({ where: { tenantId, name: b.name, eventId: null } });
   if (old && !old.deletedAt) throw conflict(`Tim "${b.name}" sudah ada.`);
   if (old) return prisma.teamType.update({ where: { id: old.id }, data: { deletedAt: null, sortOrder: b.sortOrder ?? old.sortOrder } });
   return prisma.teamType.create({ data: { tenantId, name: b.name, sortOrder: b.sortOrder ?? 100, isCore: false } });
@@ -59,7 +59,7 @@ export async function deleteTeam(tenantId: string, id: string) {
  * Admin Tim EBM hanya tim EBM miliknya. Admin Tim lain dan Penjadwal tidak.
  */
 export async function ministryCreateTeamIds(u: AuthUser): Promise<string[]> {
-  if (can(u, "master.write")) return (await prisma.teamType.findMany({ where: { tenantId: u.tenantId, deletedAt: null }, select: { id: true } })).map((t) => t.id);
+  if (can(u, "master.write")) return (await prisma.teamType.findMany({ where: { tenantId: u.tenantId, deletedAt: null, eventId: null }, select: { id: true } })).map((t) => t.id);
   const scope = teamScope(u);
   if (!can(u, "person.write") || scope === null || scope.length === 0) return [];
   const teams = await prisma.teamType.findMany({ where: { tenantId: u.tenantId, deletedAt: null, id: { in: scope } }, select: { id: true, name: true } });

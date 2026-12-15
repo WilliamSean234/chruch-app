@@ -372,8 +372,11 @@ export async function setSeatRequired(u: AuthUser, eventId: string, assignmentId
     foundAll = (await personConflicts(u.tenantId, [seat.personId], ranges, { excludeAssignmentId: assignmentId, currentEventId: eventId, ...(twinSources.length ? { excludeSource: twinSources } : {}) })).get(seat.personId) ?? [];
     // kursi lain milik orang yang sama yang boleh dirangkap (PIC dan Usher) bukan bentrok
     const mine = await prisma.eventAssignment.findMany({ where: { eventId, personId: seat.personId, id: { not: assignmentId } }, include: { ministry: { include: { teamType: true } } } });
-    const allowed = new Set(mine.filter((o) => judgePair({ teamName: seat.ministry.teamType.name, ministryName: seat.ministry.name }, { teamName: o.ministry.teamType.name, ministryName: o.ministry.name }, seat.person!.name).kind === "ALLOWED").map((o) => o.id));
-    found = foundAll.filter((c) => !(c.assignmentId && allowed.has(c.assignmentId)));
+    const verdicts = mine.map((o) => ({ id: o.id, v: judgePair({ teamName: seat.ministry.teamType.name, ministryName: seat.ministry.name, adhoc: !!seat.ministry.teamType.eventId }, { teamName: o.ministry.teamType.name, ministryName: o.ministry.name, adhoc: !!o.ministry.teamType.eventId }, seat.person!.name) }));
+    const allowed = new Set(verdicts.filter((x) => x.v.kind === "ALLOWED" && !(x.v as { eventOnly?: boolean }).eventOnly).map((x) => x.id));
+    const eventOnly = new Set(verdicts.filter((x) => x.v.kind === "ALLOWED" && (x.v as { eventOnly?: boolean }).eventOnly).map((x) => x.id));
+    // kursi tim tambahan: jam acara yang sama dimaafkan, tetapi dua latihan yang bertumpuk tetap bentrok
+    found = foundAll.filter((c) => !(c.assignmentId && (allowed.has(c.assignmentId) || (eventOnly.has(c.assignmentId) && c.kind === "EVENT"))));
     if (found.length) {
       if (!ov) {
         throw new ApiError(409, "REHEARSAL_CONFLICT", `${seat.person!.name} bentrok dengan latihan: ${found.map((c) => c.label).join(", ")}.`, {

@@ -37,17 +37,25 @@ export const seatKind = (teamName: string, ministryName: string): TeamKind => {
  */
 export const needsEbmGroupPrompt = (x: { addsEbm: boolean; hasEbmNow: boolean; activeMember: boolean }) => x.addsEbm && !x.hasEbmNow && !x.activeMember;
 
+/** Nama posisi untuk ditampilkan ke pelayan: posisi tim khusus acara diberi nama timnya ("Drama · PIC"), supaya tidak tertukar dengan PIC ibadah. */
+export const seatName = (ministry: { name: string }, team?: { name: string; eventId: string | null } | null) => (team?.eventId ? `${team.name} · ${ministry.name}` : ministry.name);
+
 export const isPic = (ministryName: string) => /^pic$/i.test(ministryName.trim());
 
-export type SeatRef = { teamName: string; ministryName: string };
+/** `adhoc` = kursi di tim tambahan khusus acara (Drama, Solo Performance, ...): nama timnya bebas, jadi tidak dikenali menurut jenis tim. */
+export type SeatRef = { teamName: string; ministryName: string; adhoc?: boolean };
 
 export type PairVerdict =
-  | { kind: "ALLOWED"; note: string }
+  | { kind: "ALLOWED"; note: string; eventOnly?: boolean } // eventOnly: hanya jam acaranya yang boleh sama (latihan tetap tidak boleh bertumpuk)
   | { kind: "BLOCKED"; message: string }
   | { kind: "CONFLICT" };
 
 /** Menilai dua kursi yang dipegang orang yang sama di acara yang sama. `mine` = kursi yang sedang diisi, `other` = kursi lain miliknya. */
 export function judgePair(mine: SeatRef, other: SeatRef, who: string): PairVerdict {
+  // Tim tambahan khusus acara: satu orang boleh memegang beberapa posisi di acara yang sama (hanya diberi catatan, tanpa larangan).
+  if (mine.adhoc || other.adhoc) {
+    return { kind: "ALLOWED", eventOnly: true, note: `${who} merangkap ${other.ministryName} (${other.teamName}) dan ${mine.ministryName} (${mine.teamName}) di acara ini.` };
+  }
   const km = seatKind(mine.teamName, mine.ministryName);
   const ko = seatKind(other.teamName, other.ministryName);
 

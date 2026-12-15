@@ -53,12 +53,12 @@ async function ebmPeople(tenantId: string, personIds: string[]) {
   return new Set(rows.filter((r) => teamKind(r.ministry.teamType.name) === "EBM").map((r) => r.personId));
 }
 
-type EventSeat = { id: string; personId: string | null; ministry: { name: string; teamType: { name: string } }; person: { name: string } | null };
+type EventSeat = { id: string; personId: string | null; ministry: { name: string; teamType: { name: string; eventId: string | null } }; person: { name: string } | null };
 /** Semua kursi berorang di acara ini, kecuali kursi yang sedang diisi. */
 const eventSeats = (eventId: string, exceptId: string) =>
   prisma.eventAssignment.findMany({
     where: { eventId, personId: { not: null }, id: { not: exceptId } },
-    select: { id: true, personId: true, ministry: { select: { name: true, teamType: { select: { name: true } } } }, person: { select: { name: true } } },
+    select: { id: true, personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } }, person: { select: { name: true } } },
   }) as Promise<EventSeat[]>;
 
 /**
@@ -67,24 +67,26 @@ const eventSeats = (eventId: string, exceptId: string) =>
  * - `allowedSeatIds`: kursi lain miliknya yang boleh dirangkap (PIC dan Usher), beserta catatannya,
  * - `ebmWarning`: peringatan bila sudah ada anggota EBM lain di luar EBM.
  */
-function judgeAgainstEvent(seat: { id: string; ministry: { name: string; teamType: { name: string } } }, person: { id: string; name: string }, others: EventSeat[], ebm: Set<string>) {
-  const mine = { teamName: seat.ministry.teamType.name, ministryName: seat.ministry.name };
+function judgeAgainstEvent(seat: { id: string; ministry: { name: string; teamType: { name: string; eventId: string | null } } }, person: { id: string; name: string }, others: EventSeat[], ebm: Set<string>) {
+  const mine = { teamName: seat.ministry.teamType.name, ministryName: seat.ministry.name, adhoc: !!seat.ministry.teamType.eventId };
   const allowedSeatIds = new Set<string>();
+  const eventOnlySeatIds = new Set<string>(); // kursi tim tambahan: hanya bentrok jam acara yang dimaafkan
   const notes: string[] = [];
   let blocked: string | null = null;
   for (const o of others.filter((x) => x.personId === person.id)) {
-    const v = judgePair(mine, { teamName: o.ministry.teamType.name, ministryName: o.ministry.name }, person.name);
+    const v = judgePair(mine, { teamName: o.ministry.teamType.name, ministryName: o.ministry.name, adhoc: !!o.ministry.teamType.eventId }, person.name);
     if (v.kind === "BLOCKED") blocked = blocked ?? v.message;
-    else if (v.kind === "ALLOWED") { allowedSeatIds.add(o.id); notes.push(v.note); }
+    else if (v.kind === "ALLOWED") { (v.eventOnly ? eventOnlySeatIds : allowedSeatIds).add(o.id); notes.push(v.note); }
   }
   const outside: OutsideSeat[] = others
-    .filter((o) => o.personId && ebm.has(o.personId))
+    .filter((o) => o.personId && ebm.has(o.personId) && !o.ministry.teamType.eventId)
     .map((o) => ({ personId: o.personId!, name: o.person!.name, ministryName: o.ministry.name, teamName: o.ministry.teamType.name }));
-  const ebmWarning = ebmOutsideWarning({ personId: person.id, personIsEbm: ebm.has(person.id), seatTeamName: mine.teamName, others: outside });
-  return { blocked, allowedSeatIds, notes, ebmWarning };
+  const ebmWarning = mine.adhoc ? null : ebmOutsideWarning({ personId: person.id, personIsEbm: ebm.has(person.id), seatTeamName: mine.teamName, others: outside });
+  return { blocked, allowedSeatIds, eventOnlySeatIds, notes, ebmWarning };
 }
 
-const withoutAllowed = (found: PersonConflict[], allowed: Set<string>) => found.filter((c) => !(c.assignmentId && allowed.has(c.assignmentId)));
+const withoutAllowed = (found: PersonConflict[], allowed: Set<string>, eventOnly: Set<string> = new Set()) =>
+  found.filter((c) => !(c.assignmentId && (allowed.has(c.assignmentId) || (eventOnly.has(c.assignmentId) && c.kind === "EVENT"))));
 
 /** `mirror`: ikut ubah kursi kembar di acara pasangan. `notify: false` mematikan notifikasi ke pelayan (untuk pekerjaan massal). */
 type AssignOpts = { mirror?: boolean; notify?: boolean };
@@ -154,7 +156,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
     const have = new Set(rows.map((r) => r.sourceId));
     for (const [mine, twin] of tw.twins) if (have.has(twin)) shadowed.add(mine);
   }
-  const found = withoutAllowed(foundAll, verdict.allowedSeatIds); // merangkap yang dibolehkan bukan bentrok
+  const found = withoutAllowed(foundAll, verdict.allowedSeatIds, verdict.eventOnlySeatIds); // merangkap yang dibolehkan bukan bentrok
 
   if (found.length) {
     if (!body.override) {
@@ -196,7 +198,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
   }
 
   const warnings: string[] = [...verdict.notes];
-  if (!capable) warnings.push(`${person.name} belum tercatat bisa ${seat.ministry.name}.`);
+  if (!capable && !seat.ministry.teamType.eventId) warnings.push(`${person.name} belum tercatat bisa ${seat.ministry.name}.`);
   if (verdict.ebmWarning) warnings.push(verdict.ebmWarning);
   if (opts.mirror !== false) warnings.push(...(await mirrorToPair(u, seat, person)));
   return { warnings };
@@ -263,7 +265,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
 
   // Kursi EBM hanya menampilkan anggota EBM (punya pelayanan di tim EBM); orang di luar EBM tidak ditampilkan sama sekali.
   let ebmOnly: object = {};
-  if (teamKind(seat.ministry.teamType.name) === "EBM") {
+  if (!seat.ministry.teamType.eventId && teamKind(seat.ministry.teamType.name) === "EBM") {
     const teams = await prisma.teamType.findMany({ where: { tenantId: u.tenantId, deletedAt: null }, select: { id: true, name: true } });
     const ids = teams.filter((t) => teamKind(t.name) === "EBM").map((t) => t.id);
     ebmOnly = { ministries: { some: { ministry: { deletedAt: null, teamTypeId: { in: ids } } } } };
@@ -274,7 +276,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
       tenantId: u.tenantId, deletedAt: null,
       ...ebmOnly,
       ...(q.search ? { nameKey: { contains: nameKey(q.search) } } : {}),
-      ...(q.includeOthers ? {} : { AND: [{ ministries: { some: { ministryId: seat.ministryId } } }] }),
+      ...(q.includeOthers || seat.ministry.teamType.eventId ? {} : { AND: [{ ministries: { some: { ministryId: seat.ministryId } } }] }), // posisi tim tambahan belum punya yang "bisa": tampilkan semua
     },
     include: { ministries: { select: { ministryId: true, ministry: { select: { id: true, name: true, sortOrder: true, deletedAt: true, teamType: { select: { name: true, sortOrder: true } } } } } } },
     orderBy: { nameKey: "asc" },
@@ -287,11 +289,11 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
 
   const rows = people.map((p) => {
     const v = judgeAgainstEvent(seat, p, others, ebm);
-    const list = withoutAllowed(conflicts.get(p.id) ?? [], v.allowedSeatIds).filter((c) => !(v.blocked && c.sameEvent));
+    const list = withoutAllowed(conflicts.get(p.id) ?? [], v.allowedSeatIds, v.eventOnlySeatIds).filter((c) => !(v.blocked && c.sameEvent));
     return {
       id: p.id, name: p.name, title: p.title,
       services: servicesOf(p.ministries.map((m) => m.ministry), seat.ministryId),
-      capable: p.ministries.some((m) => m.ministryId === seat.ministryId),
+      capable: !!seat.ministry.teamType.eventId || p.ministries.some((m) => m.ministryId === seat.ministryId),
       isCurrent: seat.personId === p.id,
       conflicts: [...(v.blocked ? [v.blocked] : []), ...list.map((c) => c.label)],
       notes: [...v.notes, ...(v.ebmWarning ? [v.ebmWarning] : [])], // catatan, bukan larangan

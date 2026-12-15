@@ -28,7 +28,7 @@ type Seat = {
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
-  room: { id: string; name: string }; teams: { teamTypeId: string; name: string }[]; seats: Seat[];
+  room: { id: string; name: string }; teams: { teamTypeId: string; name: string; extra?: boolean }[]; seats: Seat[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
   online?: { isOnline: boolean; url: string | null; canSeeLink: boolean; speaker: { personId: string | null; name: string } | null; communities: { id: string; name: string }[]; visibleTo: string } | null;
@@ -60,6 +60,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [hints, setHints] = useState<{ rule: { mediumDays: number }; byPerson: Record<string, LoadHint> } | null>(null); // info jeda tiap orang yang dijadwalkan
   const [hintOpen, setHintOpen] = useState<Set<string>>(new Set());
   const [addSeatTeam, setAddSeatTeam] = useState<string | null>(null);
+  const [extraOpen, setExtraOpen] = useState(false); // formulir "Tim khusus acara ini"
   const [cancelOpen, setCancelOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [saved, setSaved] = useState(false); // popup "berhasil disimpan"
@@ -295,9 +296,25 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const alsoPair = !!d?.pair && (await askPair(`Tambahkan tim ${name} juga di ${d.pair.title}?`));
     if (await run(() => callApi("POST", `/api/v1/events/${eventId}/teams`, { teamTypeId, alsoPair }))) { showToast(`Tim ${name} ditambahkan`); setTab(`team:${teamTypeId}`); }
   };
+  const addExtraTeam = async (name: string, positions: { name: string; count: number }[]) => {
+    let id = "";
+    const ok = await run(() => callApi("POST", `/api/v1/events/${eventId}/extra-teams`, { name, positions }), (r) => { id = r.teamTypeId; });
+    if (ok) { showToast(`Tim ${name} dibuat`); setExtraOpen(false); if (id) setTab(`team:${id}`); }
+    return ok;
+  };
+  const addExtraSeat = async (teamTypeId: string, name: string, required: boolean, count: number) =>
+    run(() => callApi("POST", `/api/v1/events/${eventId}/extra-teams/${teamTypeId}/positions`, { name: name.trim(), count, rehearsalRequired: required }), () => setAddSeatTeam(null));
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  const saveRename = async () => {
+    if (!renaming) return;
+    const next = renaming.value.trim();
+    if (!next) return;
+    if (await run(() => callApi("PATCH", `/api/v1/events/${eventId}/extra-teams/${renaming.id}`, { name: next }))) { showToast("Nama tim diganti"); setRenaming(null); }
+  };
   const removeTeam = async (teamTypeId: string, name: string) => {
-    if (!(await askConfirm(`Hapus tim ${name} beserta semua posisinya dari acara ini?`))) return;
-    const alsoPair = !!d?.pair && (await askPair(`Hapus tim ${name} juga di ${d.pair.title}? Ikut dihapus hanya bila posisi dan orangnya di sana sama dengan di sini.`));
+    const extra = !!d?.teams.find((x) => x.teamTypeId === teamTypeId)?.extra;
+    if (!(await askConfirm(extra ? `Hapus tim ${name}? Posisi, orang yang bertugas, dan latihan khusus tim ini ikut dihapus. Tim ini hanya ada di acara ini.` : `Hapus tim ${name} beserta semua posisinya dari acara ini?`))) return;
+    const alsoPair = !extra && !!d?.pair && (await askPair(`Hapus tim ${name} juga di ${d.pair.title}? Ikut dihapus hanya bila posisi dan orangnya di sana sama dengan di sini.`));
     void run(() => callApi("DELETE", `/api/v1/events/${eventId}/teams/${teamTypeId}${alsoPair ? "?alsoPair=1" : ""}`));
   };
 
@@ -589,13 +606,24 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
           {sections.map((t) => {
             const allReq = t.seats.length > 0 && t.seats.every((s) => s.rehearsalRequired);
-            const teamMin = teams.find((x) => x.id === t.teamTypeId)?.ministries ?? [];
+            const extra = !!t.extra;
+            // tim khusus acara tidak ada di master: posisinya diambil dari kursi yang sudah ada
+            const teamMin = extra ? [...new Map(t.seats.map((x) => [x.ministryId, { id: x.ministryId, name: x.ministryName }])).values()] : teams.find((x) => x.id === t.teamTypeId)?.ministries ?? [];
             const mayEditTeam = editable && perms.assign && (perms.scope === null || perms.scope.includes(t.teamTypeId));
             return (
               <section key={t.teamTypeId} className={`${card} ${hid(teamKey(t.teamTypeId))}`}>
                 <div className="flex flex-wrap items-center gap-3">
-                  <SectionTitle>{t.name}</SectionTitle>
+                  {renaming?.id === t.teamTypeId ? (
+                    <span className="flex items-center gap-2">
+                      <input className={`${inputCls} !h-10 w-48`} value={renaming.value} maxLength={40} autoFocus aria-label="Nama tim"
+                        onChange={(e) => setRenaming({ id: t.teamTypeId, value: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void saveRename(); if (e.key === "Escape") setRenaming(null); }} />
+                      <button className={btnPrimary} disabled={busy || !renaming.value.trim()} onClick={() => void saveRename()}>Simpan</button>
+                      <button className={btnGhost} onClick={() => setRenaming(null)}>Batal</button>
+                    </span>
+                  ) : <SectionTitle>{t.name}</SectionTitle>}
                   <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{t.seats.filter((s) => s.person).length}/{t.seats.length}</span>
+                  {extra && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[#6F4304]" title="Tim ini hanya ada di acara ini dan tidak masuk daftar tim tetap">Khusus acara ini</span>}
+                  {extra && perms.editEvent && editable && <button onClick={() => setRenaming({ id: t.teamTypeId, value: t.name })} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ganti nama</button>}
                   <span className="flex-1" />
                   {perms.rehearsal && !d?.isOnline && mayEditTeam && t.seats.length > 0 && (
                     <label className="flex items-center gap-2.5 text-[12.5px] font-bold text-[var(--ink-2)]">Wajib latihan
@@ -648,7 +676,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
                 {perms.editEvent && editable && (
                   addSeatTeam === t.teamTypeId ? (
-                    <AddSeatForm ministries={teamMin} canCreate={perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => addNewSeat(t.teamTypeId, name, req, n)} onClose={() => setAddSeatTeam(null)} busy={busy} />
+                    <AddSeatForm extra={extra} ministries={teamMin} canCreate={perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />
                   ) : (
                     <button onClick={() => setAddSeatTeam(t.teamTypeId)} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Tambah posisi</button>
                   )
@@ -656,6 +684,19 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
               </section>
             );
           })}
+
+          {perms.editEvent && editable && (
+            <div className={`rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
+              {extraOpen ? (
+                <ExtraTeamForm busy={busy} onSave={addExtraTeam} onClose={() => setExtraOpen(false)} />
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="min-w-0 flex-1 text-sm font-bold text-[var(--ink-2)]">Tim khusus acara ini · mis. Drama, Solo Performance, Handmime, Dekor untuk Natal</span>
+                  <button className={btnGhost} onClick={() => setExtraOpen(true)}>＋ Buat tim khusus</button>
+                </div>
+              )}
+            </div>
+          )}
 
           {perms.editEvent && editable && unusedTeams.length > 0 && (
             <div className={`flex flex-wrap items-center gap-3 rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
@@ -772,8 +813,8 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 const NEW_POSITION = "__new__";
-function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy }: {
-  ministries: { id: string; name: string }[]; canCreate: boolean; onAdd: (ministryId: string, count: number) => void;
+function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy, extra = false }: {
+  extra?: boolean; ministries: { id: string; name: string }[]; canCreate: boolean; onAdd: (ministryId: string, count: number) => void;
   onCreate: (name: string, rehearsalRequired: boolean, count: number) => void; onClose: () => void; busy: boolean;
 }) {
   const [m, setM] = useState("");
@@ -782,7 +823,7 @@ function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy }: 
   const n = Number(nText);
   const nOk = nText !== "" && n >= 1 && n <= 10;
   const [name, setName] = useState("");
-  const [req, setReq] = useState(false);
+  const [req, setReq] = useState(extra); // tim khusus acara: umumnya berlatih bersama
   const isNew = m === NEW_POSITION;
   return (
     <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] p-3.5">
@@ -804,9 +845,48 @@ function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy }: 
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </label>
           <label className="flex h-11 items-center gap-2 text-[13px] font-bold"><input type="checkbox" checked={req} onChange={(e) => setReq(e.target.checked)} /> Wajib latihan</label>
-          <p className="basis-full text-xs font-medium text-[var(--ink-2)]">Posisi ini disimpan ke tim, jadi bisa dipakai lagi di acara lain. Tandai orang yang bisa melayani di sini lewat menu Orang, atau saat memilih orang (centang &ldquo;tampilkan juga orang yang belum tercatat&rdquo;).</p>
+          <p className="basis-full text-xs font-medium text-[var(--ink-2)]">{extra ? "Posisi ini hanya untuk tim ini di acara ini; nama bebas, tidak disimpan ke daftar posisi tetap. Siapa pun boleh dipilih." : "Posisi ini disimpan ke tim, jadi bisa dipakai lagi di acara lain."}{!extra && <> Tandai orang yang bisa melayani di sini lewat menu Orang, atau saat memilih orang (centang &ldquo;tampilkan juga orang yang belum tercatat&rdquo;).</>}</p>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Buat tim khusus satu acara (Drama, Solo Performance, Handmime, Dekor, ...): nama dan posisinya diketik bebas.
+ * PIC otomatis ada; orangnya dipilih di tab tim. Orang yang sama boleh ada di beberapa tim.
+ */
+function ExtraTeamForm({ busy, onSave, onClose }: { busy: boolean; onSave: (name: string, positions: { name: string; count: number }[]) => Promise<boolean>; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [rows, setRows] = useState<{ name: string; count: string }[]>([{ name: "", count: "1" }]);
+  const setRow = (i: number, patch: Partial<{ name: string; count: string }>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const positions = rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), count: Math.max(1, Math.min(40, Number(r.count) || 1)) }));
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-extrabold">Tim khusus acara ini</p>
+        <span className="rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[#6F4304]">tidak disimpan ke daftar tim tetap</span>
+      </div>
+      <label className="flex max-w-sm flex-col gap-1.5 text-[13px] font-bold">Nama tim
+        <input className={inputCls} value={name} maxLength={40} placeholder="mis. Drama" autoFocus onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="flex flex-col gap-2">
+        <p className="text-[13px] font-bold">Posisi <span className="font-medium text-[var(--ink-2)]">· PIC otomatis ada</span></p>
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <input className={`${inputCls} min-w-0 flex-1`} value={r.name} maxLength={40} placeholder={i === 0 ? "mis. Penari" : "Nama posisi"} aria-label={`Nama posisi ${i + 1}`} onChange={(e) => setRow(i, { name: e.target.value })} />
+            <span className="text-xs font-bold text-[var(--ink-2)]">×</span>
+            <input inputMode="numeric" maxLength={2} className={`${inputCls} !w-16 text-center`} value={r.count} aria-label={`Jumlah ${r.name || `posisi ${i + 1}`}`} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setRow(i, { count: e.target.value.replace(/\D/g, "") })} />
+            {rows.length > 1 && <button type="button" aria-label={`Hapus baris ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} className="grid size-9 flex-none place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
+          </div>
+        ))}
+        {rows.length < 12 && <button type="button" onClick={() => setRows((x) => [...x, { name: "", count: "1" }])} className="self-start rounded-xl px-3 py-1.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Tambah posisi</button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className={btnPrimary} disabled={busy || name.trim().length < 2} onClick={() => void onSave(name.trim(), positions)}>Buat tim</button>
+        <button className={btnGhost} onClick={onClose}>Batal</button>
+        <span className="text-xs font-medium text-[var(--ink-2)]">Siapa pun boleh dipilih, dan satu orang boleh di beberapa tim. Latihan tim diatur di tab Latihan.</span>
+      </div>
     </div>
   );
 }

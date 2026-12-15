@@ -62,7 +62,7 @@ export const eventIdsOf = (value: string) => value.split(",").map((s) => s.trim(
  * Catatan yang dihitung sebagai "diubah sendiri" pada satu acara: bukan hasil menyalin ke ibadah pasangannya.
  * Yang bukan perubahan isi acara (terbit, pemberitahuan, kehadiran) dan yang tidak bisa dibedakan (sesi latihan) tidak dihitung.
  */
-const OWN_EDIT = new Set(["event.update", "event.seat.add", "event.seat.remove", "event.team.add", "event.team.remove", "event.cancel", "event.reopen", "assignment.set"]);
+const OWN_EDIT = new Set(["event.update", "event.seat.add", "event.seat.remove", "event.team.add", "event.team.remove", "event.extraTeam.add", "event.extraTeam.rename", "event.extraTeam.remove", "event.extraTeam.position", "event.cancel", "event.reopen", "assignment.set"]);
 export function isOwnEdit(action: string, payload: unknown): boolean {
   if (!OWN_EDIT.has(action)) return false;
   if (action !== "assignment.set") return true;

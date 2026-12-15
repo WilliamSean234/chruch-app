@@ -33,7 +33,7 @@ export async function buildBackup(u: AuthUser, now = new Date()) {
         user: { select: { id: true } },
       },
     }),
-    prisma.ministry.findMany({ where: { tenantId: t, deletedAt: null, teamType: { deletedAt: null } }, orderBy: [{ teamType: { sortOrder: "asc" } }, { sortOrder: "asc" }, { name: "asc" }], take: CAP, select: { name: true, rehearsalRequiredDefault: true, bandOnly: true, teamType: { select: { name: true } } } }),
+    prisma.ministry.findMany({ where: { tenantId: t, deletedAt: null, teamType: { deletedAt: null, eventId: null } }, orderBy: [{ teamType: { sortOrder: "asc" } }, { sortOrder: "asc" }, { name: "asc" }], take: CAP, select: { name: true, rehearsalRequiredDefault: true, bandOnly: true, teamType: { select: { name: true } } } }),
     prisma.room.findMany({ where: { tenantId: t, deletedAt: null }, orderBy: [{ floor: "asc" }, { name: "asc" }], take: CAP, select: { name: true, floor: true, isActive: true, isOnline: true } }),
     prisma.cgGroup.findMany({ where: { tenantId: t, deletedAt: null }, orderBy: { name: "asc" }, take: CAP, select: { id: true, name: true, leaders: { select: { person: { select: { name: true } } } } } }),
     prisma.meetingGroup.findMany({

@@ -18,7 +18,7 @@ import { notifySeatChange } from "./eventNotify";
 import { ensureOnlineRoom, NOT_ONLINE, onlineFields, onlineView, prepareOnline } from "./online";
 import { openOnlineUrl, openSpeaker } from "./meetingCrypto";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
-import { canReadResultNote } from "./rehearsals";
+import { canReadResultNote, deleteRehearsal } from "./rehearsals";
 import { audienceCommunityIds, audienceView, checkAudience } from "./audience";
 
 /** Teks opsional: kosong atau spasi saja = tidak ada (null). */
@@ -83,7 +83,7 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
   durationMin: Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000),
   room: { id: e.room.id, name: e.room.name },
   templateId: e.templateId,
-  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name })),
+  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId })), // extra = tim tambahan khusus acara ini
   seats: e.assignments.map((a) => ({
     id: a.id, teamTypeId: a.teamTypeId, ministryId: a.ministryId, ministryName: a.ministry.name, slotNo: a.slotNo,
     label: a.slotNo > 1 || e.assignments.filter((x) => x.ministryId === a.ministryId).length > 1 ? `${a.ministry.name} ${a.slotNo}` : a.ministry.name,
@@ -137,7 +137,7 @@ export async function attendanceBrief(eventId: string) {
   return count > 0 ? { mode: "NAMES" as const, total: count, note: null, recordedAt: null } : null;
 }
 
-async function loadEditable(tenantId: string, id: string) {
+export async function loadEditable(tenantId: string, id: string) {
   const e = await load(tenantId, id);
   if (!isEditable(e.status)) throw conflict("Acara yang sudah dibatalkan tidak bisa diubah.");
   assertNotLocked(e.startsAt);
@@ -381,7 +381,7 @@ async function onPair(pair: { title: string }, what: string, fn: () => Promise<u
 /** `alsoPair`: tim yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
 export async function addTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
   const ev = await loadEditable(u.tenantId, eventId);
-  if (!(await prisma.teamType.count({ where: { id: teamTypeId, tenantId: u.tenantId, deletedAt: null } }))) throw notFound("Tim");
+  if (!(await prisma.teamType.count({ where: { id: teamTypeId, tenantId: u.tenantId, deletedAt: null, eventId: null } }))) throw notFound("Tim"); // tim tambahan hanya lewat "Tim khusus acara"
   if (await prisma.eventTeam.count({ where: { eventId, teamTypeId } })) throw conflict("Tim ini sudah ada di acara.");
   await prisma.eventTeam.create({ data: { eventId, teamTypeId } });
   const warnings: string[] = [];
@@ -394,6 +394,24 @@ export async function addTeam(u: AuthUser, eventId: string, teamTypeId: string, 
   return { ...(await getEvent(u.tenantId, eventId)), warnings };
 }
 
+/**
+ * Setelah tim dilepas dari acara: sesi latihan yang khusus untuk tim itu ikut dihapus (bila tim lain masih ada di sesi, hanya tim itu yang dicabut),
+ * dan tim tambahan (khusus acara ini) dihapus tuntas beserta posisinya karena tidak dipakai di mana pun lagi.
+ */
+async function cleanupRemovedTeam(u: AuthUser, eventId: string, teamTypeId: string) {
+  const sessions = await prisma.rehearsalSession.findMany({ where: { eventId, deletedAt: null, teamTypeIds: { has: teamTypeId } }, select: { id: true, teamTypeIds: true } });
+  for (const s of sessions) {
+    const rest = s.teamTypeIds.filter((t) => t !== teamTypeId);
+    if (rest.length) await prisma.rehearsalSession.update({ where: { id: s.id }, data: { teamTypeIds: rest } });
+    else await deleteRehearsal(u, eventId, s.id); // sesi itu hanya untuk tim yang dihapus
+  }
+  const tt = await prisma.teamType.findFirst({ where: { id: teamTypeId, tenantId: u.tenantId }, select: { eventId: true } });
+  if (tt?.eventId === eventId) {
+    await prisma.ministry.deleteMany({ where: { teamTypeId } });
+    await prisma.teamType.delete({ where: { id: teamTypeId } });
+  }
+}
+
 /** Hapus tim dari acara beserta semua kursinya; pemakaian orang di kursi itu dilepas. */
 export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
   const ev = await loadEditable(u.tenantId, eventId);
@@ -404,6 +422,7 @@ export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: strin
     await tx.eventTeam.deleteMany({ where: { eventId, teamTypeId } });
     for (const pid of new Set(seats.map((s) => s.personId).filter((x): x is string => !!x))) await promoteOrphanOverrides(tx, u.tenantId, pid, eventId);
   });
+  await cleanupRemovedTeam(u, eventId, teamTypeId);
   const warnings: string[] = [];
   if (alsoPair) {
     const pair = await editablePair(u.tenantId, ev);
@@ -420,7 +439,7 @@ export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: strin
 }
 
 /** Buat kursi baru (nomor kursi lanjut dari yang terakhir) di satu acara. Tim induknya otomatis ikut ditambahkan. */
-async function createSeats(tenantId: string, ev: { id: string; isOnline: boolean; bandMode: string }, m: { id: string; name: string; teamTypeId: string; bandOnly: boolean; rehearsalRequiredDefault: boolean }, count: number, rehearsalRequired?: boolean) {
+export async function createSeats(tenantId: string, ev: { id: string; isOnline: boolean; bandMode: string }, m: { id: string; name: string; teamTypeId: string; bandOnly: boolean; rehearsalRequiredDefault: boolean }, count: number, rehearsalRequired?: boolean) {
   if (m.bandOnly && ev.bandMode === "NO_BAND") throw conflict(`Ibadah ini No Band, jadi posisi ${m.name} tidak dipakai. Ubah ke Band dulu bila perlu.`);
   await prisma.$transaction(async (tx) => {
     const last = await tx.eventAssignment.aggregate({ where: { eventId: ev.id, ministryId: m.id }, _max: { slotNo: true } });
@@ -439,7 +458,7 @@ async function createSeats(tenantId: string, ev: { id: string; isOnline: boolean
 /** Tambah kursi (mis. Gitar 2). Tim induknya otomatis ikut ditambahkan ke acara. `alsoPair`: posisi yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
 export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof seatBody>) {
   const ev = await loadEditable(u.tenantId, eventId);
-  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null } });
+  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null, teamType: { OR: [{ eventId: null }, { eventId }] } } });
   if (!m) throw notFound("Posisi pelayanan");
   await createSeats(u.tenantId, ev, m, b.count, b.rehearsalRequired);
   const warnings: string[] = [];

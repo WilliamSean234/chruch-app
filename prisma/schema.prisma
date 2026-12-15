@@ -304,11 +304,14 @@ model TeamType { // penatalayan ibadah (pemusik, WL, singer, PIC), EBM, usher, +
   isCore     Boolean     @default(false) // tim paten dari seed
   sortOrder  Int         @default(0)
   deletedAt  DateTime?
+  eventId    String? // tim tambahan khusus SATU acara (mis. Drama di Natal): nama dan posisinya bebas, tidak muncul di master tim. Kosong = tim tetap
   ministries Ministry[]
   eventTeams EventTeam[]
   adminRoles UserRole[]
 
-  @@unique([tenantId, name])
+  // Nama tim tetap unik per tenant (indeks sebagian di migrasi: eventId kosong); tim tambahan unik per acara.
+  @@unique([tenantId, name, eventId])
+  @@index([eventId])
 }
 
 model Ministry { // keyboard, drum, singer, LCD, PIC, liturgos, ...

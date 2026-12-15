@@ -81,7 +81,7 @@ export async function translateOverlap<T>(fn: () => Promise<T>, message = "Jadwa
 }
 
 export type Range = { startsAt: Date; endsAt: Date };
-export type PersonConflict = { label: string; startsAt: Date; endsAt: Date; sameEvent: boolean; assignmentId: string | null };
+export type PersonConflict = { label: string; startsAt: Date; endsAt: Date; sameEvent: boolean; assignmentId: string | null; kind?: "EVENT" | "REHEARSAL" | "MEETING" };
 
 const overlaps = (a: Range, b: Range) => a.startsAt < b.endsAt && a.endsAt > b.startsAt;
 export const rangesOverlap = overlaps;
@@ -118,7 +118,7 @@ export async function personConflicts(tenantId: string, personIds: string[], ran
     const ev = p.event;
     const name = ev.calendarAudience === "ALL" && ev.group ? `Rapat ${ev.group.name}` : "Rapat kelompok";
     const list = out.get(p.personId) ?? [];
-    list.push({ label: `${name} (${fmt(ev.startsAt)}–${fmt(ev.endsAt).slice(-5)})`, startsAt: ev.startsAt, endsAt: ev.endsAt, sameEvent: false, assignmentId: null });
+    list.push({ label: `${name} (${fmt(ev.startsAt)}–${fmt(ev.endsAt).slice(-5)})`, startsAt: ev.startsAt, endsAt: ev.endsAt, sameEvent: false, assignmentId: null, kind: "MEETING" });
     out.set(p.personId, list);
   }
   return out;
@@ -162,7 +162,7 @@ async function bookedPersonConflicts(tenantId: string, personIds: string[], rang
         : `${a?.event.title ?? "Acara lain"} sebagai ${a?.ministry.name ?? "petugas"} (${fmt(r.startsAt)}–${fmt(r.endsAt).slice(-5)})`;
     }
     const list = out.get(r.resourceId) ?? [];
-    list.push({ label, startsAt: r.startsAt, endsAt: r.endsAt, sameEvent, assignmentId: r.assignmentId });
+    list.push({ label, startsAt: r.startsAt, endsAt: r.endsAt, sameEvent, assignmentId: r.assignmentId, kind: r.sourceType === "REHEARSAL" ? "REHEARSAL" : "EVENT" });
     out.set(r.resourceId, list);
   }
   return out;

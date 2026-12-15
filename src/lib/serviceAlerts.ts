@@ -1,3 +1,4 @@
+import { seatName } from "./seatRules";
 import { inScope } from "./rehearsalRules";
 import { z } from "zod";
 import { prisma } from "./prisma";
@@ -54,7 +55,7 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
   if (kind === "SERVICE") {
     const mine = (id: string) => prisma.event.findFirst({
       where: { id, tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", assignments: { some: { personId } } },
-      select: { id: true, title: true, startsAt: true, templateId: true, room: { select: { name: true } }, assignments: { where: { personId }, select: { ministry: { select: { name: true } } } } },
+      select: { id: true, title: true, startsAt: true, templateId: true, room: { select: { name: true } }, assignments: { where: { personId }, select: { ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
     });
     const ev = await mine(targetId);
     if (!ev) return null;
@@ -65,7 +66,7 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
     return {
       kind, ids: members.map((m) => m.id), anchorId: evs[0]!.id, key: evs[0]!.id, startsAt: evs[0]!.startsAt,
       label: pairTitle(members.map((m) => m.title)), room: evs[0]!.room.name, members,
-      positions: [...new Set(evs.flatMap((e) => e.assignments.map((a) => a.ministry.name)))],
+      positions: [...new Set(evs.flatMap((e) => e.assignments.map((a) => seatName(a.ministry, a.ministry.teamType))))],
     };
   }
   if (kind === "REHEARSAL") {

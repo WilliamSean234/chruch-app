@@ -122,7 +122,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
       take: MAX_SEATS + 1,
     }),
     prisma.teamType.findMany({
-      where: { tenantId: u.tenantId, deletedAt: null, ...(scope ? { id: { in: scope } } : {}) },
+      where: { tenantId: u.tenantId, deletedAt: null, eventId: null, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true },
     }),

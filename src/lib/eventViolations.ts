@@ -25,7 +25,7 @@ export async function listViolations(u: AuthUser, q: z.infer<typeof violationQue
   const today = zonedToUtc(localParts(new Date()).date, "00:00");
   const events = await prisma.event.findMany({
     where: { tenantId: u.tenantId, deletedAt: null, kind: "IBADAH", status: canSeeDraftEvents(u) ? { not: "CANCELLED" } : "PUBLISHED", ...(q.past ? {} : { startsAt: { gte: today } }) },
-    include: { room: { select: { name: true } }, assignments: { include: { ministry: { include: { teamType: { select: { id: true, name: true } } } }, person: { select: { id: true, name: true } } } } },
+    include: { room: { select: { name: true } }, assignments: { include: { ministry: { include: { teamType: { select: { id: true, name: true, eventId: true } } } }, person: { select: { id: true, name: true } } } } },
     orderBy: { startsAt: q.past ? "desc" : "asc" },
     take: MAX_EVENTS,
   });
@@ -43,7 +43,7 @@ export async function listViolations(u: AuthUser, q: z.infer<typeof violationQue
 
   const byEvent = new Map<string, Violation[]>();
   for (const e of events) {
-    const seats = e.assignments.map((a) => ({
+    const seats = e.assignments.filter((a) => !a.ministry.teamType.eventId).map((a) => ({
       personId: a.personId, personName: a.person?.name ?? null,
       ministryId: a.ministryId, ministryName: a.ministry.name, teamTypeId: a.ministry.teamType.id, teamName: a.ministry.teamType.name, bandOnly: a.ministry.bandOnly,
     }));

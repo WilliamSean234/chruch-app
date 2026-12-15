@@ -13,7 +13,7 @@ import { openOnlineUrl } from "./meetingCrypto";
 import { mySwapStates } from "./swaps";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { swapBlock } from "./swapRules";
-import { isSundayPair } from "./seatRules";
+import { isSundayPair, seatName } from "./seatRules";
 import { sundayBaseTitle } from "./rehearsalRules";
 
 const safeOnlineUrl = (id: string, v: string | null) => { try { return openOnlineUrl(id, v); } catch { return null; } };
@@ -174,7 +174,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       tenantId: u.tenantId, personId: u.personId,
       event: { deletedAt: null, startsAt: { gte: from, lte: to }, status: canSeeDrafts(u) ? { not: "CANCELLED" } : "PUBLISHED" },
     },
-    include: { ministry: true, event: { include: { room: true, attendanceSummary: { select: { id: true } }, attendances: { select: { id: true }, take: 1 }, rehearsals: { where: { deletedAt: null }, include: { room: true }, orderBy: { seq: "asc" } } } } },
+    include: { ministry: { include: { teamType: { select: { name: true, eventId: true } } } }, event: { include: { room: true, attendanceSummary: { select: { id: true } }, attendances: { select: { id: true }, take: 1 }, rehearsals: { where: { deletedAt: null }, include: { room: true }, orderBy: { seq: "asc" } } } } },
     orderBy: { event: { startsAt: "asc" } },
   });
   const swaps = await mySwapStates(u.tenantId, u.personId, seats.map((s) => s.id));
@@ -194,7 +194,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       isOnline: s.event.isOnline,
       // petugas acara online selalu boleh melihat tautannya (ia ditugaskan di acara itu)
       onlineUrl: s.event.isOnline ? safeOnlineUrl(s.event.id, s.event.onlineUrl) : null,
-      role: s.ministry.name, rehearsalRequired: s.rehearsalRequired,
+      role: seatName(s.ministry, s.ministry.teamType), rehearsalRequired: s.rehearsalRequired,
       attendanceMode: s.event.attendanceMode, colorKey: s.event.colorKey, marker: s.event.marker,
       canAttend: canRecordAttendance(u, s.event),
       // hanya sesi latihan yang melibatkan tim kursi ini; catatan hasil dibaca peserta, ditulis Penjadwal atau PIC tim itu

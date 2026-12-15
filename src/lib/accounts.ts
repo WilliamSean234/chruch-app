@@ -37,7 +37,7 @@ export async function createAccountForPerson(
   if (!person) throw notFound("Orang");
   if (person.user) throw conflict(`${person.name} sudah punya akun (${person.user.email}).`);
 
-  if (b.teamTypeId && !(await prisma.teamType.count({ where: { id: b.teamTypeId, tenantId: actor.tenantId, deletedAt: null } }))) {
+  if (b.teamTypeId && !(await prisma.teamType.count({ where: { id: b.teamTypeId, tenantId: actor.tenantId, deletedAt: null, eventId: null } }))) {
     throw badRequest("Tim tidak valid.");
   }
   const roles = await prisma.role.findMany({ where: { tenantId: actor.tenantId, code: { in: b.roleCodes } } });
@@ -139,7 +139,7 @@ export async function updateAccount(actor: AuthUser, target: string | { userId: 
 
   let roleRows: { roleId: string; teamTypeId: string | null }[] | null = null;
   if (b.roleCodes !== undefined) {
-    if (b.teamTypeId && !(await prisma.teamType.count({ where: { id: b.teamTypeId, tenantId: actor.tenantId, deletedAt: null } }))) throw badRequest("Tim tidak valid.");
+    if (b.teamTypeId && !(await prisma.teamType.count({ where: { id: b.teamTypeId, tenantId: actor.tenantId, deletedAt: null, eventId: null } }))) throw badRequest("Tim tidak valid.");
     const roles = await prisma.role.findMany({ where: { tenantId: actor.tenantId, code: { in: b.roleCodes } } });
     if (roles.length !== new Set(b.roleCodes).size) throw badRequest("Role tidak ditemukan. Jalankan seed terlebih dahulu.");
     roleRows = roles.map((r) => ({ roleId: r.id, teamTypeId: r.code === "ADMIN_TIM" ? b.teamTypeId! : null }));

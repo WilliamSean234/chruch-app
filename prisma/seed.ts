@@ -217,11 +217,10 @@ async function main() {
   const ministryIds: Record<string, string> = {};
   let teamOrder = 0;
   for (const t of TEAMS) {
-    const team = await prisma.teamType.upsert({
-      where: { tenantId_name: { tenantId: TENANT_ID, name: t.name } },
-      update: { isCore: t.core !== false, sortOrder: teamOrder },
-      create: { tenantId: TENANT_ID, name: t.name, isCore: t.core !== false, sortOrder: teamOrder },
-    });
+    const found = await prisma.teamType.findFirst({ where: { tenantId: TENANT_ID, name: t.name, eventId: null } });
+    const team = found
+      ? await prisma.teamType.update({ where: { id: found.id }, data: { isCore: t.core !== false, sortOrder: teamOrder } })
+      : await prisma.teamType.create({ data: { tenantId: TENANT_ID, name: t.name, isCore: t.core !== false, sortOrder: teamOrder } });
     teamOrder += 1;
     let order = 0;
     for (const m of t.ministries) {

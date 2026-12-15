@@ -192,6 +192,10 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
       how = changesText(p.changes) ?? (legacy.length ? `Mengubah ${list(legacy)}` : null);
       break;
     }
+    case "event.extraTeam.add": how = `Tim ${String(p.name ?? "")}`.trim(); break;
+    case "event.extraTeam.rename": how = `Tim ${String(p.name ?? "")}`.trim(); break;
+    case "event.extraTeam.position": how = `${String(p.name ?? "")} ×${String(p.count ?? 1)}`; break;
+    case "event.extraTeam.remove": how = "Tim khusus acara"; break;
     case "event.team.add": case "event.team.remove": how = `Tim ${name(refs.names.teams, p.teamTypeId) ?? ""}`.trim(); break;
     case "event.seat.add": how = `Posisi ${name(refs.names.ministries, p.ministryId) ?? ""}`.trim(); break;
     case "event.band-mode": {

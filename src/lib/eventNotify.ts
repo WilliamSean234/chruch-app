@@ -1,3 +1,4 @@
+import { seatName } from "./seatRules";
 import { prisma } from "./prisma";
 import { conflict, notFound } from "./errors";
 import { notifyUsers, userIdsForPersons } from "./notify";
@@ -16,7 +17,7 @@ async function loadEvent(tenantId: string, eventId: string) {
     include: {
       room: { select: { name: true } },
       rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true, endsAt: true, room: { select: { name: true } } } },
-      assignments: { where: { personId: { not: null } }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true } } } } }, orderBy: { sortOrder: "asc" } },
+      assignments: { where: { personId: { not: null } }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } }, orderBy: { sortOrder: "asc" } },
     },
   });
   if (!e) throw notFound("Acara");
@@ -47,7 +48,8 @@ function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
       const cur = out.get(s.personId) ?? { parts: [], rehearsal: false };
       let part = cur.parts.find((x) => x.event.id === e.id);
       if (!part) { part = { event: e, positions: [] }; cur.parts.push(part); }
-      if (!part.positions.includes(s.ministry.name)) part.positions.push(s.ministry.name);
+      const pos = seatName(s.ministry, s.ministry.teamType);
+      if (!part.positions.includes(pos)) part.positions.push(pos);
       cur.rehearsal ||= s.rehearsalRequired;
       out.set(s.personId, cur);
     }
@@ -198,9 +200,9 @@ export async function notifySeatChange(tenantId: string, eventId: string, c: { r
   const refs = [c.removed, c.added].filter((x): x is SeatRef => !!x);
   const [accounts, ministries] = await Promise.all([
     userIdsForPersons(tenantId, refs.map((r) => r.personId)),
-    prisma.ministry.findMany({ where: { id: { in: refs.map((r) => r.ministryId) } }, select: { id: true, name: true } }),
+    prisma.ministry.findMany({ where: { id: { in: refs.map((r) => r.ministryId) } }, select: { id: true, name: true, teamType: { select: { name: true, eventId: true } } } }),
   ]);
-  const name = new Map(ministries.map((m) => [m.id, m.name]));
+  const name = new Map(ministries.map((m) => [m.id, seatName(m, m.teamType)]));
   const stamp = Date.now();
   const place = `${when(e)} · ${e.room.name}`;
   if (c.removed && accounts.get(c.removed.personId)) {

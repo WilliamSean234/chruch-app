@@ -74,7 +74,7 @@ const tplInclude = { slots: { include: { ministry: true } } } as const;
 type Team = { id: string; name: string };
 
 async function findTeam(tenantId: string, format: TeamFormat): Promise<Team> {
-  const teams = await prisma.teamType.findMany({ where: { tenantId, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  const teams = await prisma.teamType.findMany({ where: { tenantId, deletedAt: null, eventId: null }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const t = teams.find((x) => teamKind(x.name) === format.teamKind);
   if (!t) throw conflict(`Tim untuk jadwal ini (${format.teamName}) belum ada. Buat dulu di menu Tim.`);
   return t;

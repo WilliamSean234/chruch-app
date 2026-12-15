@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ebmOutsideWarning, isSundayPair, judgePair, needsEbmGroupPrompt, seatKind, teamKind } from "../src/lib/seatRules";
+import { ebmOutsideWarning, isSundayPair, judgePair, needsEbmGroupPrompt, seatKind, seatName, teamKind } from "../src/lib/seatRules";
 
 const seat = (teamName: string, ministryName: string) => ({ teamName, ministryName });
 const PIC = seat("Pimpinan ibadah", "PIC");
@@ -135,4 +135,23 @@ test("konfirmasi masuk kelompok EBM hanya untuk orang yang pertama kali melayani
   assert.equal(needsEbmGroupPrompt({ addsEbm: true, hasEbmNow: true, activeMember: false }), false); // sudah punya pelayanan EBM
   assert.equal(needsEbmGroupPrompt({ addsEbm: true, hasEbmNow: false, activeMember: true }), false); // sudah anggota kelompok
   assert.equal(needsEbmGroupPrompt({ addsEbm: false, hasEbmNow: false, activeMember: false }), false); // yang ditambah bukan pelayanan EBM
+});
+
+test("tim khusus acara: orang yang sama boleh merangkap, hanya jam acara yang dimaafkan, dengan catatan", () => {
+  const ad = { teamName: "Drama", ministryName: "PIC", adhoc: true };
+  // lawan: kursi EBM biasa, yang biasanya melarang rangkapan, tidak lagi melarang bila salah satunya tim khusus
+  const v = judgePair(ad, { teamName: "Tim EBM", ministryName: "Penghitung" }, "Anna");
+  assert.equal(v.kind, "ALLOWED");
+  assert.ok(v.kind === "ALLOWED" && v.eventOnly === true);
+  assert.match(v.kind === "ALLOWED" ? v.note : "", /Anna merangkap Penghitung \(Tim EBM\) dan PIC \(Drama\)/);
+  // dua tim khusus
+  assert.equal(judgePair(ad, { teamName: "Handmime", ministryName: "PIC", adhoc: true }, "Anna").kind, "ALLOWED");
+  // tanpa tim khusus, aturan lama tetap berlaku
+  assert.equal(judgePair({ teamName: "Tim EBM", ministryName: "Penghitung" }, { teamName: "Usher", ministryName: "Usher" }, "Anna").kind, "BLOCKED");
+});
+
+test("nama posisi tim khusus diberi nama timnya", () => {
+  assert.equal(seatName({ name: "PIC" }, { name: "Drama", eventId: "e1" }), "Drama · PIC");
+  assert.equal(seatName({ name: "PIC" }, { name: "Penatalayan ibadah", eventId: null }), "PIC");
+  assert.equal(seatName({ name: "Bass" }), "Bass");
 });
