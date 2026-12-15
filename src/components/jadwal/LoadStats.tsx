@@ -11,7 +11,7 @@ import { btnGhost } from "@/components/jadwal/api";
 import LoadRuleDialog from "@/components/jadwal/LoadRuleDialog";
 import { LEVEL_STYLE } from "@/components/jadwal/LoadHint";
 import { DEFAULT_LOAD_RULE, dayGap, loadRuleText, shiftDay, teamsText, type LoadLevel, type LoadRuleInfo, type LoadRow, type LoadSummary } from "@/lib/loadStats";
-import { dayShort, hm, monthRange, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { dayShort, hm, monthRange, REHEARSAL_TONE, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
 type Extra = { summary: LoadSummary; rule: LoadRuleInfo; canEditRule: boolean; scoped: boolean; truncated: boolean; options: Options };
@@ -46,8 +46,11 @@ function Stat({ label, value, level, active, onClick }: { label: string; value: 
 function Count({ r }: { r: LoadRow }) {
   const base = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold max-md:w-[150px] max-md:px-1.5 max-md:text-[11.5px]";
   const st = LEVEL_STYLE[r.level];
-  const text = r.level === "BELUM" ? "Belum bertugas" : r.level === "WAJAR" ? `${r.events} ibadah` : `${r.events} ibadah · ${st.label}`;
-  return <span className={base} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
+  // latihan ikut dihitung: "2 ibadah, 3 latihan"; teksnya lebih panjang, jadi boleh turun baris
+  const count = r.rehearsals > 0 ? `${r.events} ibadah, ${r.rehearsals} latihan` : `${r.events} ibadah`;
+  const text = r.level === "BELUM" ? "Belum bertugas" : r.level === "WAJAR" ? count : `${count} · ${st.label}`;
+  const wrap = r.rehearsals > 0 ? " !whitespace-normal leading-tight" : "";
+  return <span className={base + wrap} style={{ background: st.bg, color: st.fg }} title={st.label}>{text}</span>;
 }
 
 type Service = LoadRow["services"][number];
@@ -57,8 +60,8 @@ function groupServices(list: Service[]): ServiceRow[] {
   const out: ServiceRow[] = [];
   for (const s of list) {
     const hit = out.find((g) => g.s.at === s.at && g.s.title === s.title);
-    if (!hit) { out.push({ s, seats: [s.seat], teams: [s.team] }); continue; }
-    if (!hit.seats.includes(s.seat)) hit.seats.push(s.seat);
+    if (!hit) { out.push({ s, seats: s.seat ? [s.seat] : [], teams: [s.team] }); continue; }
+    if (s.seat && !hit.seats.includes(s.seat)) hit.seats.push(s.seat);
     if (!hit.teams.includes(s.team)) hit.teams.push(s.team);
   }
   return out;
@@ -87,7 +90,8 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
       {r.services.length > 0 && (
         <ul className="flex flex-col gap-1">
           {groupServices(r.services).map(({ s, seats, teams }, i) => {
-            const t = toneFor(s.title);
+            const latihan = s.kind === "LATIHAN";
+            const t = latihan ? REHEARSAL_TONE : toneFor(s.title);
             const d = dateBits(s.at);
             return (
               <li key={`${s.eventId}-${i}`} className="flex items-center gap-2.5" style={{ opacity: d.iso < today ? 0.62 : 1 }}>
@@ -96,9 +100,9 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
                   <span className={`text-[13px] font-extrabold ${d.iso === today ? "text-[var(--primary)]" : "text-[var(--ink)]"}`}>{d.day}</span>
                 </span>
                 <span className="flex min-h-[28px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-bold leading-tight"
-                  style={{ background: t.bg, color: t.fg }} title={`${s.title} · ${seats.join(", ")} · ${teams.join(", ")}`}>
-                  <span className="size-[7px] flex-none rounded-full" style={{ background: t.dot }} aria-hidden="true" />
-                  <span className="min-w-0 truncate">{hm(s.at)} {t.short}</span>
+                  style={{ background: t.bg, color: t.fg }} title={latihan ? s.title : `${s.title} · ${seats.join(", ")} · ${teams.join(", ")}`}>
+                  <span className="size-[7px] flex-none rounded-full" style={latihan ? { border: `1.5px solid ${t.dot}` } : { background: t.dot }} aria-hidden="true" />
+                  <span className="min-w-0 truncate">{hm(s.at)} {latihan ? s.title : t.short}</span>
                   <span className="ml-auto flex-none font-semibold opacity-80">{seats.join(", ")}</span>
                 </span>
                 <span className="w-[74px] flex-none whitespace-nowrap rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-extrabold"
@@ -118,17 +122,17 @@ function PersonDetail({ r, id, today }: { r: LoadRow; id: string; today: string 
 /** Kolom lebar tetap supaya sumbu tanggal sejajar dengan garis tiap orang (di HP nama di atas, garis di bawahnya). */
 const TL_GRID = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 md:grid-cols-[130px_minmax(0,1fr)_170px]";
 
-type Pt = { iso: string; level: LoadRow["level"]; gap: number | null; label: string };
+type Pt = { iso: string; level: LoadRow["level"]; gap: number | null; label: string; /** true bila hari itu hanya ada latihan (titik kosong). */ onlyRehearsal: boolean };
 /** Tanggal bertugas menjadi titik: dua ibadah di hari yang sama satu titik; tingkat diambil dari yang pertama (jarak sebenarnya). */
 function points(r: LoadRow): Pt[] {
   const out: Pt[] = [];
   for (const g of groupServices([...r.services].sort((a, b) => a.at.localeCompare(b.at)))) {
     const s = g.s;
     const d = dateBits(s.at);
-    const text = `${hm(s.at)} ${s.title} (${g.seats.join(", ")})`;
+    const text = `${hm(s.at)} ${s.title}${g.seats.length ? ` (${g.seats.join(", ")})` : ""}`;
     const last = out[out.length - 1];
-    if (last && last.iso === d.iso) last.label += `; ${text}`;
-    else out.push({ iso: d.iso, level: s.level, gap: s.gap, label: `${d.weekday} ${d.day} · ${text}` });
+    if (last && last.iso === d.iso) { last.label += `; ${text}`; if (s.kind !== "LATIHAN") last.onlyRehearsal = false; }
+    else out.push({ iso: d.iso, level: s.level, gap: s.gap, label: `${d.weekday} ${d.day} · ${text}`, onlyRehearsal: s.kind === "LATIHAN" });
   }
   return out;
 }
@@ -166,7 +170,7 @@ function Track({ r, from, to, today, suns }: { r: LoadRow; from: string; to: str
         })}
         {pts.map((p) => {
           const st = LEVEL_STYLE[p.level];
-          return <span key={`d${p.iso}`} className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${pos(p.iso)}%`, background: st.dot }}
+          return <span key={`d${p.iso}`} className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={{ left: `${pos(p.iso)}%`, ...(p.onlyRehearsal ? { background: "#fff", borderColor: st.dot } : { background: st.dot, borderColor: "#fff" }) }}
             title={`${p.label}${p.gap === null ? "" : ` · ${p.gap} hari setelah tugas sebelumnya`}`} aria-hidden="true" />;
         })}
       </span>
@@ -199,6 +203,7 @@ export default function LoadStats() {
   const [team, setTeam] = useState("");
   const [sort, setSort] = useState("");
   const [level, setLevel] = useState<LoadLevel | "">("");
+  const [rehearsal, setRehearsal] = useState(""); // "1" = latihan ikut dihitung
   const [q, setQ] = useState("");
   const search = useDebounced(q.trim());
   const [busy, setBusy] = useState(false);
@@ -217,13 +222,13 @@ export default function LoadStats() {
     return () => ro.disconnect();
   }, []);
 
-  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level });
+  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level, rehearsal });
   const suns = sundays(from, to);
   const sum = list.data?.summary;
   const opts = list.data?.options;
   const rule = list.data?.rule ?? { ...DEFAULT_LOAD_RULE, isDefault: true };
-  const dirty = !!(q || team || sort || level || from !== def.from || to !== def.to);
-  const reset = () => { setQ(""); setTeam(""); setSort(""); setLevel(""); setFrom(def.from); setTo(def.to); };
+  const dirty = !!(q || team || sort || level || rehearsal || from !== def.from || to !== def.to);
+  const reset = () => { setQ(""); setTeam(""); setSort(""); setLevel(""); setRehearsal(""); setFrom(def.from); setTo(def.to); };
 
   async function download() {
     setBusy(true);
@@ -231,6 +236,7 @@ export default function LoadStats() {
       const p = new URLSearchParams({ from, to, format: "xlsx" });
       if (team) p.set("team", team);
       if (sort) p.set("sort", sort);
+      if (rehearsal) p.set("rehearsal", rehearsal);
       const r = await fetch(`/api/v1/reports/load?${p}`, { cache: "no-store" });
       if (!r.ok) {
         let msg = "Berkas belum bisa dibuat. Coba lagi sebentar lagi.";
@@ -259,15 +265,17 @@ export default function LoadStats() {
         <FMonth from={from} years={opts?.years} onRange={(f, t) => { setFrom(f); setTo(t); }} />
         <FSelect label="Tim" value={team} onChange={setTeam} allLabel={list.data?.scoped ? "Semua tim saya" : "Semua tim"}
           options={(opts?.teams ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+        <FSelect label="Hitung" value={rehearsal} onChange={setRehearsal} allLabel="Ibadah saja" options={[{ value: "1", label: "Ibadah dan latihan" }]} />
         <FSelect label="Urutan" value={sort} onChange={setSort} allLabel="Paling sering bertugas"
           options={[{ value: "tingkat", label: "Paling rapat dulu" }, { value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
       </FilterBar>
       {list.error && <Alert>{list.error}</Alert>}
 
       {sum && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className={`grid grid-cols-2 gap-3 ${rehearsal ? "md:grid-cols-6" : "md:grid-cols-5"}`}>
           <Stat label="Pelayan bertugas" value={sum.serving} />
           <Stat label="Ibadah di periode" value={sum.events} />
+          {rehearsal && <Stat label="Latihan di periode" value={sum.rehearsals} />}
           <Stat label="Perlu jeda" value={sum.high} level="TINGGI" active={level === "TINGGI"} onClick={() => setLevel(level === "TINGGI" ? "" : "TINGGI")} />
           <Stat label="Jeda singkat" value={sum.medium} level="SEDANG" active={level === "SEDANG"} onClick={() => setLevel(level === "SEDANG" ? "" : "SEDANG")} />
           <Stat label="Belum bertugas" value={sum.idle} level="BELUM" active={level === "BELUM"} onClick={() => setLevel(level === "BELUM" ? "" : "BELUM")} />
@@ -286,7 +294,7 @@ export default function LoadStats() {
         <div className="flex flex-col gap-2 px-4 py-3">
           <div className="flex flex-col gap-2 max-md:sticky max-md:z-10 max-md:-mx-4 max-md:-mt-3 max-md:border-b max-md:border-[var(--line-2)] max-md:bg-white max-md:px-4 max-md:pt-3" style={{ top: barH }}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-[var(--ink-2)]">
-            <span>Titik = tanggal bertugas, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian.</span>
+            <span>Titik = tanggal bertugas{rehearsal ? " (titik kosong = hanya latihan)" : ""}, garis = jarak ke tugas sebelumnya. Klik nama untuk rincian.</span>
             {(["TINGGI", "SEDANG", "WAJAR", "BELUM"] as const).map((k) => (
               <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: LEVEL_STYLE[k].dot }} aria-hidden="true" />{LEVEL_STYLE[k].label}</span>
             ))}
@@ -334,7 +342,11 @@ export default function LoadStats() {
       </div>
 
       <div className="flex flex-col gap-1.5 text-xs font-semibold leading-relaxed text-[var(--ink-2)]">
-        <p className="m-0">Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.</p>
+        <p className="m-0">
+          {rehearsal
+            ? "Yang dihitung ibadah yang sudah terbit dan tidak dibatalkan, ditambah latihannya (tiap orang yang wajib latihan dianggap hadir); rapat tidak ikut. Latihan menambah hari bertugas sehingga ikut menentukan jarak dan tingkat jeda, tetapi tidak menambah angka ibadah dan kursi."
+            : "Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan; rapat dan latihan tidak ikut. Pilih Hitung → Ibadah dan latihan untuk menyertakan latihan."} Ini angka jadwal, bukan kehadiran sebenarnya.
+        </p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah; Ibadah Minggu 1 dan 2 di hari yang sama juga dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
         <p className="m-0">Tingkat jeda dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama tidak dianggap rapat. Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
         {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}

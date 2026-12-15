@@ -34,6 +34,8 @@ export type LoadSeat = {
   /** Judul ibadah dan nama kursi (mis. "Gitar 2" untuk slot kedua), untuk rincian tanggal. */
   title: string;
   seat: string;
+  /** LATIHAN = hadir di latihan; ikut menentukan jarak antar hari bertugas, tetapi tidak dihitung sebagai ibadah, kursi, atau posisi. Kosong = ibadah. */
+  kind?: "IBADAH" | "LATIHAN";
 };
 /** Orang yang tercatat bisa melayani di tim yang sedang dilihat (urut menurut posisi). Yang belum bertugas di periode ini ikut ditampilkan; yang sudah bertugas hanya dipakai untuk daftar "Bisa". */
 export type IdlePerson = { id: string; name: string; ministries: string[] };
@@ -129,12 +131,14 @@ export function hintText(h: LoadHint): string {
 
 // ───────── Daftar beban ─────────
 
-export type LoadService = { eventId: string; at: string; title: string; seat: string; team: string; /** Tingkat hari tugas ini menurut jarak dari tugas sebelumnya. */ level: GapLevel; /** Jarak hari dari tugas sebelumnya (null = tidak ada yang dekat). */ gap: number | null };
+export type LoadService = { kind: "IBADAH" | "LATIHAN"; eventId: string; at: string; title: string; seat: string; team: string; /** Tingkat hari tugas ini menurut jarak dari tugas sebelumnya. */ level: GapLevel; /** Jarak hari dari tugas sebelumnya (null = tidak ada yang dekat). */ gap: number | null };
 export type TeamLoad = { teamTypeId: string; team: string; events: number; seats: number };
 export type Closest = { gap: number; from: string; to: string };
 export type LoadRow = {
   personId: string; name: string;
   events: number; seats: number;
+  /** Jumlah latihan yang ia hadiri di periode ini (selalu 0 bila latihan tidak ikut dihitung). */
+  rehearsals: number;
   /** Posisi yang paling sering dipegang di periode ini (bagi yang belum bertugas: posisi pertama yang ia bisa). */
   main: string;
   teams: TeamLoad[];
@@ -153,6 +157,8 @@ export type LoadSummary = {
   serving: number;
   /** Jumlah ibadah berbeda di periode ini (dari kursi yang dihitung). */
   events: number;
+  /** Jumlah latihan berbeda di periode ini (0 bila latihan tidak ikut dihitung). */
+  rehearsals: number;
   /** Orang yang mampu melayani tetapi belum bertugas. */
   idle: number;
   /** Orang dengan beban tinggi dan sedang. */
@@ -166,17 +172,17 @@ export type LoadSort = "beban" | "sedikit" | "nama" | "tingkat";
 const byName = (a: string, b: string) => a.localeCompare(b, "id");
 
 type Acc = {
-  name: string; events: Set<string>; seats: number; last: string;
+  name: string; events: Set<string>; rehearsals: Set<string>; seats: number; last: string;
   teams: Map<string, { team: string; events: Set<string>; seats: number }>;
   ministries: Map<string, number>;
-  services: { eventId: string; unit: string; at: string; day: string; title: string; seat: string; team: string }[];
+  services: { kind: "IBADAH" | "LATIHAN"; eventId: string; unit: string; at: string; day: string; title: string; seat: string; team: string }[];
 };
 
 /** Kursi yang sama di ibadah satu satuan hitung (Ibadah Minggu 1 dan 2 di hari yang sama) menjadi satu baris rincian: "Ibadah Minggu I & II · Drum". */
 function mergeUnits(list: Acc["services"]): Acc["services"] {
   const out: Acc["services"] = [];
   for (const x of [...list].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
-    const dup = out.find((o) => o.unit === x.unit && o.seat === x.seat && o.team === x.team && o.eventId !== x.eventId);
+    const dup = out.find((o) => o.kind === x.kind && o.unit === x.unit && o.seat === x.seat && o.team === x.team && o.eventId !== x.eventId);
     if (dup) dup.title = pairTitle([dup.title, x.title]);
     else out.push({ ...x });
   }
@@ -193,9 +199,10 @@ function mostOften(counts: Map<string, number>): string {
 export function sortLoad(rows: LoadRow[], sort: LoadSort): LoadRow[] {
   const out = [...rows];
   if (sort === "nama") return out.sort((a, b) => byName(a.name, b.name));
-  if (sort === "sedikit") return out.sort((a, b) => a.events - b.events || a.seats - b.seats || byName(a.name, b.name));
-  if (sort === "tingkat") return out.sort((a, b) => levelRank(b.level) - levelRank(a.level) || (a.closest?.gap ?? 999) - (b.closest?.gap ?? 999) || b.events - a.events || byName(a.name, b.name));
-  return out.sort((a, b) => b.events - a.events || b.seats - a.seats || byName(a.name, b.name));
+  const total = (r: LoadRow) => r.events + r.rehearsals;
+  if (sort === "sedikit") return out.sort((a, b) => total(a) - total(b) || a.seats - b.seats || byName(a.name, b.name));
+  if (sort === "tingkat") return out.sort((a, b) => levelRank(b.level) - levelRank(a.level) || (a.closest?.gap ?? 999) - (b.closest?.gap ?? 999) || total(b) - total(a) || byName(a.name, b.name));
+  return out.sort((a, b) => total(b) - total(a) || b.seats - a.seats || byName(a.name, b.name));
 }
 
 /**
@@ -210,16 +217,19 @@ export function buildLoad(
   const by = new Map<string, Acc>();
   for (const s of seats) {
     let a = by.get(s.personId);
-    if (!a) { a = { name: s.personName, events: new Set(), seats: 0, last: "", teams: new Map(), ministries: new Map(), services: [] }; by.set(s.personId, a); }
+    if (!a) { a = { name: s.personName, events: new Set(), rehearsals: new Set(), seats: 0, last: "", teams: new Map(), ministries: new Map(), services: [] }; by.set(s.personId, a); }
+    const kind = s.kind ?? "IBADAH";
+    if (s.at > a.last) a.last = s.at;
+    a.services.push({ kind, eventId: s.eventId, unit: s.unit ?? s.eventId, at: s.at, day: s.day, title: s.title, seat: s.seat, team: s.teamName });
+    // latihan hanya ikut menentukan jarak antar hari bertugas; angka ibadah, kursi, tim, dan posisi tetap milik ibadah
+    if (kind === "LATIHAN") { a.rehearsals.add(s.unit ?? s.eventId); continue; }
     a.events.add(s.unit ?? s.eventId);
     a.seats += 1;
-    if (s.at > a.last) a.last = s.at;
     let t = a.teams.get(s.teamTypeId);
     if (!t) { t = { team: s.teamName, events: new Set(), seats: 0 }; a.teams.set(s.teamTypeId, t); }
     t.events.add(s.unit ?? s.eventId);
     t.seats += 1;
     a.ministries.set(s.ministryName, (a.ministries.get(s.ministryName) ?? 0) + 1);
-    a.services.push({ eventId: s.eventId, unit: s.unit ?? s.eventId, at: s.at, day: s.day, title: s.title, seat: s.seat, team: s.teamName });
   }
   const canOf = new Map(idle.map((p) => [p.id, p.ministries]));
 
@@ -239,12 +249,12 @@ export function buildLoad(
       if (g.gap !== null && g.previous !== null && (closest === null || g.gap < closest.gap)) closest = { gap: g.gap, from: g.previous, to: d };
     }
     rows.push({
-      personId: id, name: a.name, events, seats: a.seats, main: mostOften(a.ministries),
+      personId: id, name: a.name, events, rehearsals: a.rehearsals.size, seats: a.seats, main: mostOften(a.ministries),
       teams: [...a.teams].map(([teamTypeId, t]) => ({ teamTypeId, team: t.team, events: t.events.size, seats: t.seats })).sort((x, y) => y.events - x.events || byName(x.team, y.team)),
       can: canOf.get(id) ?? [],
       services: mergeUnits(a.services)
         .sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : byName(x.seat, y.seat)))
-        .map((x) => ({ eventId: x.eventId, at: x.at, title: x.title, seat: x.seat, team: x.team, level: perDay.get(x.day)!.level, gap: perDay.get(x.day)!.gap })),
+        .map((x) => ({ kind: x.kind, eventId: x.eventId, at: x.at, title: x.title, seat: x.seat, team: x.team, level: perDay.get(x.day)!.level, gap: perDay.get(x.day)!.gap })),
       last: a.last || null,
       closest,
       level: worst,
@@ -252,14 +262,15 @@ export function buildLoad(
   }
   const idleRows: LoadRow[] = idle
     .filter((p) => !by.has(p.id))
-    .map((p) => ({ personId: p.id, name: p.name, events: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, closest: null, level: "BELUM" as const }));
+    .map((p) => ({ personId: p.id, name: p.name, events: 0, rehearsals: 0, seats: 0, main: p.ministries[0] ?? "", teams: [], can: p.ministries, services: [], last: lastBefore.get(p.id) ?? null, closest: null, level: "BELUM" as const }));
 
   const all = sortLoad([...rows, ...idleRows], sort);
   return {
     rows: all,
     summary: {
       serving: by.size,
-      events: new Set(seats.map((s) => s.unit ?? s.eventId)).size,
+      events: new Set(seats.filter((s) => s.kind !== "LATIHAN").map((s) => s.unit ?? s.eventId)).size,
+      rehearsals: new Set(seats.filter((s) => s.kind === "LATIHAN").map((s) => s.unit ?? s.eventId)).size,
       idle: idleRows.length,
       high: rows.filter((r) => r.level === "TINGGI").length,
       medium: rows.filter((r) => r.level === "SEDANG").length,

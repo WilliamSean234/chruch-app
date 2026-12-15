@@ -5,6 +5,8 @@ import { can, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { localParts, zonedToUtc } from "./time";
 import { sundayPair } from "./seatRules";
+import { pairTitle } from "./announcement";
+import { rehearsalNumbers } from "./rehearsalNumbers";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
@@ -20,6 +22,7 @@ export const loadQuery = z
     level: z.enum(["TINGGI", "SEDANG", "WAJAR", "BELUM"]).optional(), // saring menurut tingkat beban; hanya untuk daftar di layar
     search: z.string().trim().max(80).optional(), // cari nama; hanya untuk daftar di layar
 
+    rehearsal: z.enum(["1"]).optional(), // "1" = latihan ikut dihitung (menentukan jarak antar hari bertugas dan jumlah latihan)
     format: z.enum(["xlsx"]).optional(),
     ...pagingQuery,
   })
@@ -37,6 +40,56 @@ const MAX_LAST_LOOKUP = 3_000;
 /** Yang boleh melihat: yang boleh mengatur petugas (Superadmin, Penjadwal, Admin Tim). */
 function requireAccess(u: AuthUser) {
   if (!can(u, "assignment.write")) throw forbidden();
+}
+
+
+type RehearsalHit = { personId: string; personName: string; sessionId: string; eventId: string; at: Date; endsAt: Date; titles: string[]; teamTypeId: string; teamName: string };
+
+/**
+ * Latihan (yang belum dihapus) milik ibadah terbit di rentang waktu itu, satu baris per orang per waktu latihan.
+ * Pesertanya sama dengan di jadwal latihan: semua orang yang terjadwal dan wajib latihan. Latihan Ibadah Minggu 1 dan 2 di waktu yang sama
+ * (latihan kembar) menjadi satu. Admin Tim hanya melihat orang yang bertugas di timnya (`teamFilter`).
+ */
+async function rehearsalsOf(tenantId: string, teamFilter: string[] | null, range: { gte: Date; lt?: Date; lte?: Date }, only?: string[]): Promise<RehearsalHit[]> {
+  const sessions = await prisma.rehearsalSession.findMany({
+    where: {
+      tenantId, deletedAt: null,
+      startsAt: range,
+      event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" },
+    },
+    select: {
+      id: true, eventId: true, startsAt: true, endsAt: true,
+      event: {
+        select: {
+          title: true,
+          assignments: {
+            where: {
+              personId: only ? { in: only } : { not: null }, rehearsalRequired: true,
+              ...(teamFilter ? { teamTypeId: { in: teamFilter } } : {}),
+            },
+            select: { personId: true, teamTypeId: true, person: { select: { name: true, title: true } }, ministry: { select: { teamType: { select: { name: true } } } } },
+            orderBy: [{ teamTypeId: "asc" }, { slotNo: "asc" }],
+          },
+        },
+      },
+    },
+    orderBy: { startsAt: "asc" },
+    take: MAX_SEATS,
+  });
+  const out = new Map<string, RehearsalHit>();
+  for (const x of sessions) {
+    for (const a of x.event.assignments) {
+      if (!a.personId) continue;
+      const key = `${a.personId}|${x.startsAt.getTime()}`;
+      const hit = out.get(key);
+      if (hit) { if (!hit.titles.includes(x.event.title)) hit.titles.push(x.event.title); continue; }
+      out.set(key, {
+        personId: a.personId, personName: a.person ? displayName(a.person) : "Pelayan", sessionId: x.id, eventId: x.eventId, at: x.startsAt, endsAt: x.endsAt,
+        titles: [x.event.title], teamTypeId: a.teamTypeId, teamName: a.ministry.teamType.name,
+      });
+    }
+  }
+  return [...out.values()];
 }
 
 /**
@@ -93,6 +146,22 @@ async function compute(u: AuthUser, q: LoadQuery) {
     title: s.event.title, seat: seatLabel(s.ministry.name, s.slotNo),
   }));
 
+  // latihan (bila dipilih): ikut menentukan jarak antar hari bertugas, tapi tidak dihitung sebagai ibadah, kursi, atau posisi
+  if (q.rehearsal) {
+    const hits = await rehearsalsOf(u.tenantId, teamFilter, { gte, lte });
+    const nums = await rehearsalNumbers(u.tenantId, [...new Set(hits.map((h) => h.eventId))]);
+    for (const h of hits) {
+      const n = nums.get(h.sessionId);
+      const names = pairTitle([...h.titles].sort()).replace(/^ibadah\s+/i, "");
+      seats.push({
+        personId: h.personId, personName: h.personName, eventId: h.eventId, unit: `latihan:${h.at.getTime()}`,
+        at: h.at.toISOString(), day: localParts(h.at).date,
+        teamTypeId: h.teamTypeId, teamName: h.teamName, ministryName: "Latihan",
+        title: `Latihan${n ? ` ${n}` : ""} · ${names}`, seat: "", kind: "LATIHAN",
+      });
+    }
+  }
+
   // calon yang bisa melayani di tim yang dilihat (untuk menampilkan yang belum bertugas)
   const byPerson = new Map<string, { name: string; ms: { name: string; order: number }[] }>();
   for (const c of capable) {
@@ -137,6 +206,13 @@ async function compute(u: AuthUser, q: LoadQuery) {
       list.push(localParts(r.event.startsAt).date);
       prior.set(r.personId!, list);
     }
+    if (q.rehearsal) {
+      for (const h of await rehearsalsOf(u.tenantId, teamFilter, { gte: zonedToUtc(shiftDay(q.from, -rule.mediumDays), "00:00"), lt: gte }, [...served])) {
+        const list = prior.get(h.personId) ?? [];
+        list.push(localParts(h.at).date);
+        prior.set(h.personId, list);
+      }
+    }
   }
 
   const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior);
@@ -164,19 +240,21 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
 export async function loadWorkbook(u: AuthUser, q: LoadQuery) {
   const d = await compute(u, q);
   const LEVEL = { BELUM: "Belum bertugas", TINGGI: "Perlu jeda", SEDANG: "Jeda singkat", WAJAR: "" } as const;
+  const withR = !!q.rehearsal;
   const table = tableSheet(
     "Ritme pelayanan",
     [
-      { head: "Nama", width: 30 }, { head: "Posisi utama", width: 22 }, { head: "Ibadah", width: 10 }, { head: "Kursi", width: 10 },
-      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat (hari)", width: 14 }, { head: "Keterangan", width: 16 }, { head: "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
+      { head: "Nama", width: 30 }, { head: "Posisi utama", width: 22 }, { head: "Ibadah", width: 10 }, ...(withR ? [{ head: "Latihan", width: 10 }] : []), { head: "Kursi", width: 10 },
+      { head: "Rincian per tim (ibadah)", width: 40 }, { head: "Terakhir bertugas", width: 18 }, { head: "Jarak terdekat (hari)", width: 14 }, { head: "Keterangan", width: 16 }, { head: withR ? "Jadwal (tanggal, jam, ibadah atau latihan, posisi)" : "Jadwal (tanggal, jam, ibadah, posisi)", width: 90 },
     ],
-    d.rows.map((r) => [r.name, r.main, r.events, r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", r.closest ? r.closest.gap : "", LEVEL[r.level],
-      r.services.map((x) => `${dateText(new Date(x.at))} ${timeText(new Date(x.at))} ${x.title} (${x.seat})`).join("; ")]),
+    d.rows.map((r) => [r.name, r.main, r.events, ...(withR ? [r.rehearsals] : []), r.seats, teamsText(r.teams), r.last ? dateText(new Date(r.last)) : "", r.closest ? r.closest.gap : "", LEVEL[r.level],
+      r.services.map((x) => `${dateText(new Date(x.at))} ${timeText(new Date(x.at))} ${x.title}${x.seat ? ` (${x.seat})` : ""}`).join("; ")]),
   );
   const note = noteSheet("Petunjuk", [
     "# Cara membaca statistik ritme pelayanan",
     `- Periode: ${q.from} sampai ${q.to}${d.teamLabel ? ` · Tim: ${d.teamLabel}` : d.scoped ? " · Hanya tim yang menjadi tanggung jawab Anda" : " · Semua tim"}.`,
     "- Yang dihitung hanya ibadah yang sudah terbit dan tidak dibatalkan. Rapat tidak ikut. Ini angka jadwal, bukan kehadiran sebenarnya.",
+    ...(withR ? ["- Latihan ikut dihitung: tiap orang yang wajib latihan dihitung hadir di latihan itu. Latihan menambah hari bertugas sehingga ikut menentukan jarak dan tingkat jeda, tetapi tidak menambah kolom Ibadah, Kursi, atau rincian per tim. Kolom Latihan berisi jumlah latihan berbeda; latihan Ibadah Minggu 1 dan 2 di waktu yang sama dihitung satu."] : []),
     "- Ibadah: berapa ibadah berbeda tempat orang itu bertugas. Dua posisi di ibadah yang sama dihitung satu ibadah. Ibadah Minggu 1 dan Ibadah Minggu 2 di hari yang sama juga dihitung satu ibadah.",
     "- Kursi: berapa posisi yang ia pegang. Bisa lebih besar dari Ibadah.",
     "- Rincian per tim: jumlah ibadah di tiap tim. Jumlahnya bisa lebih besar dari kolom Ibadah bila satu ibadah melibatkan orang itu di dua tim.",

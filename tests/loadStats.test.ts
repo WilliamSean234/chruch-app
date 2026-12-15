@@ -76,7 +76,7 @@ test("urutan: beban, paling sedikit, nama", () => {
   const base = [
     { personId: "1", name: "Citra", events: 2, seats: 2 }, { personId: "2", name: "Andi", events: 5, seats: 5 },
     { personId: "3", name: "Budi", events: 2, seats: 3 }, { personId: "4", name: "Dedi", events: 0, seats: 0 },
-  ].map((r) => ({ ...r, main: "", teams: [], can: [], services: [], last: null, closest: null, level: "WAJAR" as const }));
+  ].map((r) => ({ ...r, rehearsals: 0, main: "", teams: [], can: [], services: [], last: null, closest: null, level: "WAJAR" as const }));
   assert.deepEqual(sortLoad(base, "beban").map((r) => r.name), ["Andi", "Budi", "Citra", "Dedi"]); // seri 2: kursi lebih banyak dulu
   assert.deepEqual(sortLoad(base, "sedikit").map((r) => r.name), ["Dedi", "Citra", "Budi", "Andi"]);
   assert.deepEqual(sortLoad(base, "nama").map((r) => r.name), ["Andi", "Budi", "Citra", "Dedi"]);
@@ -307,4 +307,37 @@ test("petunjuk: kursi yang sama di Minggu 1 dan 2 pada hari yang sama menjadi sa
   const h = loadHint("2026-12-13", [sv("Ibadah Minggu II"), sv("Ibadah Minggu I"), { day: "2026-12-06", title: "Ibadah Minggu I", seat: "Bass" }]);
   assert.deepEqual(h.recent.map((x) => `${x.title} | ${x.seat}`).sort(), ["Ibadah Minggu I & II | Drum", "Ibadah Minggu I | Bass"]);
   assert.equal(h.gap, 7);
+});
+
+test("latihan menambah hari bertugas (jarak dan tingkat) tetapi tidak dihitung sebagai ibadah, kursi, atau posisi", () => {
+  // ibadah 20 Des; latihan 17 Des = 3 hari sebelumnya → perlu jeda, padahal ibadah-ibadahnya sendiri berjarak jauh
+  const ibadah = seat("a", "e1", "2026-12-20T02:00:00.000Z", "Musik", "Bass", "Ani");
+  const latihan = { ...seat("a", "r1", "2026-12-17T11:00:00.000Z", "Musik", "Latihan", "Ani"), kind: "LATIHAN" as const, unit: "latihan:1", seat: "", title: "Latihan 1 · Minggu I & II" };
+  const without = buildLoad([ibadah], []).rows[0]!;
+  assert.equal(without.level, "WAJAR");
+  const { rows, summary } = buildLoad([ibadah, latihan], []);
+  const r = rows[0]!;
+  assert.equal(r.events, 1);
+  assert.equal(r.rehearsals, 1);
+  assert.equal(r.seats, 1);
+  assert.equal(r.main, "Bass");
+  assert.deepEqual(r.teams.map((t) => [t.team, t.events, t.seats]), [["Musik", 1, 1]]);
+  assert.equal(r.level, "TINGGI");
+  assert.equal(r.closest?.gap, 3);
+  assert.deepEqual(r.services.map((x) => x.kind), ["LATIHAN", "IBADAH"]);
+  assert.equal(summary.events, 1);
+  assert.equal(summary.rehearsals, 1);
+});
+
+test("orang yang hanya punya latihan di periode ikut tampil dan terurut menurut ibadah plus latihan", () => {
+  const l = (id: string, unit: string, at: string) => ({ ...seat(id, unit, at, "Musik", "Latihan"), kind: "LATIHAN" as const, unit, seat: "" });
+  const { rows } = buildLoad([
+    seat("b", "e1", "2026-12-06T02:00:00.000Z", "Musik", "Bass", "Budi"),
+    l("a", "latihan:1", "2026-12-02T11:00:00.000Z"), l("a", "latihan:2", "2026-12-09T11:00:00.000Z"),
+  ], []);
+  const a = rows.find((r) => r.personId === "a")!;
+  assert.equal(a.events, 0);
+  assert.equal(a.rehearsals, 2);
+  assert.equal(a.teams.length, 0);
+  assert.equal(rows[0]!.personId, "a"); // 0 ibadah + 2 latihan lebih padat daripada 1 ibadah
 });
