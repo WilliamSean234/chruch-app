@@ -30,17 +30,17 @@ export function MarkerRing({ marker, color }: { marker: string | null | undefine
   return <span className="pointer-events-none absolute -inset-[5px]" aria-hidden="true"><Ring color={color} /></span>;
 }
 
-/** Stiker kecil di sudut tanggal (sedikit miring). Dipasang di elemen `relative`. */
+/** Stiker kecil menempel di dekat angka tanggal (sedikit miring). Dipasang di elemen `relative`. */
 export function MarkerSticker({ marker, className = "" }: { marker: string | null | undefined; className?: string }) {
   if (!isEventMarker(marker) || marker === "LINGKARAN") return null;
-  return <span className={`pointer-events-none absolute -rotate-[10deg] ${className}`} aria-hidden="true"><Glyph kind={marker} /></span>;
+  return <span className={`pointer-events-none absolute rotate-[14deg] drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] ${className}`} aria-hidden="true"><Glyph kind={marker} /></span>;
 }
 
 /** Pratinjau penanda untuk pemilih di formulir acara. */
 export function MarkerPreview({ marker, color }: { marker: EventMarker; color: string }) {
   return marker === "LINGKARAN"
     ? <span className="relative grid size-9 place-items-center text-[13px] font-bold text-[var(--ink)]">25<span className="pointer-events-none absolute -inset-[2px]"><Ring color={color} /></span></span>
-    : <span className="size-8 -rotate-[10deg]"><Glyph kind={marker} /></span>;
+    : <span className="size-8 rotate-[14deg]"><Glyph kind={marker} /></span>;
 }
 
 export const markerLabel = (m: string | null | undefined) => (isEventMarker(m) ? EVENT_MARKERS[m] : "");

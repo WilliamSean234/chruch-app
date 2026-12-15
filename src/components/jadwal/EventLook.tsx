@@ -1,49 +1,70 @@
 "use client";
 
 import { EVENT_COLORS, EVENT_COLOR_KEYS, EVENT_MARKERS, EVENT_MARKER_KEYS, RESERVED_COLORS, toneFor } from "@/lib/ui";
-import { MarkerPreview } from "@/components/ui/EventMarker";
+import { MarkerPreview, MarkerRing, MarkerSticker } from "@/components/ui/EventMarker";
 
 export type EventLookValue = { colorKey: string; marker: string };
 export const emptyLook: EventLookValue = { colorKey: "", marker: "" };
 
+const MARK_RED = "#C41E3A";
+
 /**
  * Pilihan warna titik dan penanda tanggal di kalender untuk satu acara (terutama acara khusus seperti Natal).
  * "Otomatis" = warna menurut jenis acara (Ibadah Minggu, Fellowship, dll.), seperti biasa.
+ * Di kiri ada pratinjau tanggal yang langsung berubah mengikuti pilihan.
  */
 export default function EventLook({ title, value, onChange, disabled }: { title: string; value: EventLookValue; onChange: (v: EventLookValue) => void; disabled?: boolean }) {
-  const auto = toneFor(title).dot;
-  const shown = value.colorKey ? EVENT_COLORS[value.colorKey as keyof typeof EVENT_COLORS]?.dot ?? auto : auto;
-  const chip = (on: boolean) => `inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-[13px] font-bold disabled:opacity-60 ${on ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`;
+  const tone = toneFor(title, value.colorKey || undefined);
+  const colorName = value.colorKey ? EVENT_COLORS[value.colorKey as keyof typeof EVENT_COLORS]?.label ?? "Otomatis" : "Otomatis";
+  const swatch = (on: boolean) => `relative grid size-9 place-items-center rounded-full transition-transform disabled:opacity-60 ${on ? "scale-110 ring-2 ring-offset-2 ring-[var(--ink)]" : "hover:scale-105"}`;
+  const tile = (on: boolean) => `flex h-[68px] flex-col items-center justify-center gap-1 rounded-xl border text-[11.5px] font-bold disabled:opacity-60 ${on ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)] shadow-[0_0_0_1px_var(--primary)]" : "border-[var(--line)] bg-white text-[var(--ink-2)] hover:bg-[var(--surface-2)]"}`;
   return (
-    <fieldset className="flex flex-col gap-4 rounded-xl border border-[var(--line)] bg-[#FAFAFF] p-4" disabled={disabled}>
+    <fieldset className="flex flex-col gap-4 rounded-2xl border border-[var(--line)] bg-[#FAFAFF] p-4" disabled={disabled}>
       <legend className="px-1 text-[13px] font-bold">Tampilan di kalender <span className="font-medium text-[var(--ink-2)]">(opsional)</span></legend>
-      <div>
-        <p className="text-[13px] font-bold">Warna titik</p>
-        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Warna titik">
-          <button type="button" role="radio" aria-checked={!value.colorKey} className={chip(!value.colorKey)} onClick={() => onChange({ ...value, colorKey: "" })}>
-            <span className="size-3.5 rounded-full" style={{ background: auto }} />Otomatis
-          </button>
-          {EVENT_COLOR_KEYS.map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={value.colorKey === k} className={chip(value.colorKey === k)} onClick={() => onChange({ ...value, colorKey: k })}>
-              <span className="size-3.5 rounded-full" style={{ background: EVENT_COLORS[k].dot }} />{EVENT_COLORS[k].label}
-            </button>
-          ))}
+
+      <div className="flex items-stretch gap-4">
+        {/* Pratinjau tanggal */}
+        <div className="flex w-[104px] flex-none flex-col self-start items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-2 pb-2.5 pt-3" aria-hidden="true">
+          <span className="relative mt-1">
+            <MarkerRing marker={value.marker} color={value.colorKey ? tone.dot : MARK_RED} />
+            <MarkerSticker marker={value.marker} className="-right-[11px] -top-[9px] size-[22px]" />
+            <span className="grid h-[26px] min-w-[26px] place-items-center rounded-full px-1 text-[13px] font-bold text-[var(--ink)]">25</span>
+          </span>
+          <span className="mt-0.5 w-full truncate rounded-md px-1.5 py-[3px] text-center text-[10.5px] font-bold" style={{ background: tone.bg, color: tone.fg }}>{title.trim() || "Acara"}</span>
+          <span className="flex gap-[3px]"><span className="size-[6px] rounded-full" style={{ background: tone.dot }} /></span>
         </div>
-        <p className="mt-2 text-xs font-medium text-[var(--ink-2)]">Sudah dipakai:{" "}
-          {RESERVED_COLORS.map((c, i) => (
-            <span key={c.label} className="whitespace-nowrap"><span className="mr-1 inline-block size-2 rounded-full align-middle" style={{ background: c.dot }} />{c.label}{i < RESERVED_COLORS.length - 1 ? ", " : "."} </span>
-          ))}
-          Warna pilihan di atas sengaja berbeda dari itu.
-        </p>
+
+        {/* Warna */}
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-bold">Warna <span className="font-semibold text-[var(--ink-2)]">· {colorName}</span></p>
+          <div className="mt-2.5 flex flex-wrap gap-2.5 pl-1" role="radiogroup" aria-label="Warna acara">
+            <button type="button" role="radio" aria-checked={!value.colorKey} aria-label="Otomatis" title="Otomatis" className={swatch(!value.colorKey)} onClick={() => onChange({ ...value, colorKey: "" })}
+              style={{ background: `conic-gradient(${RESERVED_COLORS.map((c, i) => `${c.dot} ${(i * 100) / RESERVED_COLORS.length}% ${((i + 1) * 100) / RESERVED_COLORS.length}%`).join(",")})` }}>
+              <span className="size-3.5 rounded-full bg-white" />
+            </button>
+            {EVENT_COLOR_KEYS.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={value.colorKey === k} aria-label={EVENT_COLORS[k].label} title={EVENT_COLORS[k].label} className={swatch(value.colorKey === k)} onClick={() => onChange({ ...value, colorKey: k })} style={{ background: EVENT_COLORS[k].dot }}>
+                {value.colorKey === k && <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m3.5 8.5 3 3 6-7" /></svg>}
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-semibold text-[var(--ink-2)]">
+            <span className="text-[10.5px] uppercase tracking-[0.06em] opacity-70">Sudah terpakai</span>
+            {RESERVED_COLORS.map((c) => <span key={c.label} className="inline-flex items-center gap-1"><span className="size-[7px] rounded-full" style={{ background: c.dot }} />{c.label}</span>)}
+          </p>
+        </div>
       </div>
+
+      {/* Penanda */}
       <div>
-        <p className="text-[13px] font-bold">Penanda di tanggal</p>
-        <p className="mt-0.5 text-xs font-medium text-[var(--ink-2)]">Untuk acara khusus yang ingin tampak menonjol, mis. Natal atau Paskah.</p>
-        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Penanda di tanggal">
-          <button type="button" role="radio" aria-checked={!value.marker} className={chip(!value.marker)} onClick={() => onChange({ ...value, marker: "" })}>Tanpa penanda</button>
+        <p className="text-[13px] font-bold">Penanda tanggal <span className="font-semibold text-[var(--ink-2)]">· untuk acara khusus</span></p>
+        <div className="mt-2 grid grid-cols-3 gap-2 min-[420px]:grid-cols-6" role="radiogroup" aria-label="Penanda tanggal">
+          <button type="button" role="radio" aria-checked={!value.marker} className={tile(!value.marker)} onClick={() => onChange({ ...value, marker: "" })}>
+            <span className="grid size-8 place-items-center rounded-full border-2 border-dashed border-[var(--line)] text-[13px] font-bold text-[var(--ink-2)]">25</span>Polos
+          </button>
           {EVENT_MARKER_KEYS.map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={value.marker === k} className={`${chip(value.marker === k)} !h-12`} onClick={() => onChange({ ...value, marker: k })}>
-              <MarkerPreview marker={k} color={value.colorKey ? shown : "#C41E3A"} />{EVENT_MARKERS[k]}
+            <button key={k} type="button" role="radio" aria-checked={value.marker === k} className={tile(value.marker === k)} onClick={() => onChange({ ...value, marker: k })}>
+              <MarkerPreview marker={k} color={value.colorKey ? tone.dot : MARK_RED} />{EVENT_MARKERS[k]}
             </button>
           ))}
         </div>

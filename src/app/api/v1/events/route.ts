@@ -16,6 +16,7 @@ const query = z.object({
   personId: z.string().uuid().optional(), // penjadwal: filter orang tertentu
   teamTypeId: z.string().uuid().optional(), // penjadwal: filter tim tertentu
   cancelled: z.enum(["true", "false"]).optional(), // tampilkan acara batal (hanya yang berhak)
+  eventId: z.string().uuid().optional(), // filter "Acara": acara itu (+ pasangannya) dan latihannya saja
 });
 
 /** Kalender: semua orang melihat seluruh acara (yang sudah terbit); filter orang/tim hanya sesuai hak akses. */

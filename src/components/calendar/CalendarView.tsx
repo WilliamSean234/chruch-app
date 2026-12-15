@@ -38,6 +38,8 @@ type Team = { id: string; name: string };
 type AgendaRow = { key: string; kind: "E" | "R" | "M"; id: string; eventId?: string; title: string; sub: string; start: string; end: string; dot: string; cancelled?: boolean; draft?: boolean };
 const RAPAT_TONE = { bg: "#F8E6DD", fg: "#7A3A1E", dot: "#C0562D" };
 const MARK_RED = "#C41E3A";
+type EvItem = { id: string; startsAt: string; title: string; first: string; last: string };
+type EvGroup = { key: string; label: string; items: EvItem[] };
 /** Penanda tanggal dari acara pertama di hari itu yang memilikinya (acara batal tidak ikut). Warna lingkaran = warna pilihan acara, atau merah. */
 const markerOf = (es: CalEvent[] | undefined) => {
   const e = es?.find((x) => x.marker && x.status !== "CANCELLED");
@@ -80,6 +82,10 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   const [birthdays, setBirthdays] = useState<CalBirthday[]>([]);
   const [meetingGroups, setMeetingGroups] = useState<{ id: string; name: string }[]>([]);
   const [groupId, setGroupId] = useState("");
+  // Filter "Acara": pilih kelompok acara (Ibadah Minggu, Natal, ...), lalu tanggalnya bila ada lebih dari satu. Kalender hanya menampilkan acara itu + latihannya.
+  const [evGroups, setEvGroups] = useState<EvGroup[]>([]);
+  const [evGroup, setEvGroup] = useState("");
+  const [evId, setEvId] = useState("");
   const [selMeeting, setSelMeeting] = useState<string | null>(null);
   const [selBirthday, setSelBirthday] = useState<string | null>(null); // kunci ulang tahun yang dibuka di panel samping
   // Tampilkan/sembunyikan rapat di kalender (hanya untuk yang boleh melihat rapat); klik tombol hanya berlaku selama halaman terbuka.
@@ -157,6 +163,10 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
     fetch("/api/v1/teams", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setTeams((d.items as Team[]).map((t) => ({ id: t.id, name: t.name }))));
   }, [canFilter]);
 
+  useEffect(() => {
+    fetch("/api/v1/calendar-options", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { groups: [] })).then((d) => setEvGroups(d.groups ?? []));
+  }, [refreshKey]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -164,6 +174,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
     if (mine) p.set("mine", "true");
     if (teamId) p.set("teamTypeId", teamId);
     if (person) p.set("personId", person.id);
+    if (evId) p.set("eventId", evId);
     if (canSeeCancelled && showCancelled) p.set("cancelled", "true");
     const r = await fetch(`/api/v1/events?${p}`, { cache: "no-store" });
     if (!r.ok) {
@@ -174,7 +185,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
       setEvents(d.items); setRehearsals(d.rehearsals ?? []); setMeetings(d.meetings ?? []); setBirthdays(d.birthdays ?? []); setMeetingGroups(d.meetingGroups ?? []); setNote(d.note ?? "");
     }
     setLoading(false);
-  }, [grid, mine, teamId, person, canSeeCancelled, showCancelled]);
+  }, [grid, mine, teamId, person, evId, canSeeCancelled, showCancelled]);
   useEffect(() => { void load(); }, [load]);
 
   // pilih otomatis acara terdekat bila pilihan lama tidak ada di bulan ini
@@ -207,6 +218,20 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
     return m;
   }, [events, rehearsals, birthdays, shownMeetings, showMeetings, canSeeMeetings]);
 
+  const goMonth = (iso: string) => { const [y, m] = iso.split("-").map(Number); setYear(y); setMonth0(m - 1); setSheet(false); };
+  // Acara dipilih → buka bulan yang relevan: bulan ini bila masih di antara awal latihan dan hari acara, kalau tidak bulan terdekat.
+  const chooseEvent = (g: EvGroup | undefined, it: EvItem | undefined) => {
+    if (!g || !it) { setEvGroup(""); setEvId(""); return; }
+    setEvGroup(g.key); setEvId(it.id); setSelected(null); setSelectedRehearsal(null);
+    goMonth(today < it.first ? it.first : today > it.last ? it.last : today);
+  };
+  const pickGroup = (key: string) => {
+    const g = evGroups.find((x) => x.key === key);
+    if (!g) return chooseEvent(undefined, undefined);
+    chooseEvent(g, g.items.find((i) => i.last >= today) ?? g.items[g.items.length - 1]);
+  };
+  const curGroup = evGroups.find((g) => g.key === evGroup);
+  const curItem = curGroup?.items.find((i) => i.id === evId);
   const move = (delta: number) => {
     const d = new Date(Date.UTC(year, month0 + delta, 1));
     setYear(d.getUTCFullYear()); setMonth0(d.getUTCMonth());
@@ -246,7 +271,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   };
   const selBirthdayInfo = selBirthday ? birthdays.find((b) => bKey(b) === selBirthday) : undefined;
   const rowOn = (r: AgendaRow) => sheet && (r.kind === "E" ? selected === r.id && !selectedRehearsal && !selMeeting : r.kind === "R" ? selectedRehearsal === r.id && !selMeeting : selMeeting === r.id);
-  const activeFilters = [mine, teamId, person, groupId, canSeeMeetings && !showMeetings, canSeeCancelled && showCancelled].filter(Boolean).length;
+  const activeFilters = [mine, teamId, person, evId, groupId, canSeeMeetings && !showMeetings, canSeeCancelled && showCancelled].filter(Boolean).length;
 
   const sections = useMemo(() => {
     if (!detail) return [];
@@ -265,7 +290,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
       <button onClick={() => setMine(true)} className={seg(mine)} disabled={!hasPerson} title={hasPerson ? "" : "Akun belum dihubungkan ke data orang"}>Jadwal saya</button>
     </div>
   );
-  const resetFilters = () => { setMine(false); setTeamId(""); setPerson(null); setGroupId(""); setShowMeetings(true); setShowCancelled(false); };
+  const resetFilters = () => { setEvGroup(""); setEvId(""); setMine(false); setTeamId(""); setPerson(null); setGroupId(""); setShowMeetings(true); setShowCancelled(false); };
 
   return (
     <>
@@ -289,6 +314,15 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
         {/* Baris 2: filter berlabel, gaya sama dengan halaman daftar lain (HP: terbuka lewat tombol Filter) */}
         <div className={`${filtersOpen ? "flex" : "hidden"} flex-wrap items-end gap-3 md:flex`} role="search">
           <div className="w-full md:hidden">{viewSwitch}</div>
+          {evGroups.length > 0 && (
+            <>
+              <FSelect label="Acara" value={evGroup} onChange={pickGroup} allLabel="Semua acara" options={evGroups.map((g) => ({ value: g.key, label: g.label }))} />
+              {curGroup && curGroup.items.length > 1 && (
+                <FSelect label="Tanggal" value={evId} onChange={(id) => { if (id) chooseEvent(curGroup, curGroup.items.find((i) => i.id === id)); }}
+                  options={curGroup.items.map((i) => ({ value: i.id, label: dayLong(i.last) }))} />
+              )}
+            </>
+          )}
           {canFilter && (
             <>
               <FSelect label="Tim" value={teamId} onChange={setTeamId} allLabel="Semua tim" options={teams.map((t) => ({ value: t.id, label: t.name }))} />
@@ -314,6 +348,20 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
         </div>
       </div>
 
+      {curItem && curGroup && (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-[var(--primary-soft)] px-4 py-3 text-sm font-semibold text-[var(--primary-ink)]">
+          <span className="min-w-0 flex-1">
+            Hanya menampilkan <b>{curGroup.label}</b>{curGroup.items.length > 1 ? ` · ${dayLong(curItem.last)}` : ""} dan jadwal latihannya.
+            {curItem.first < curItem.last && <> Latihan mulai {dayLong(curItem.first)}.</>}
+          </span>
+          {curItem.first < curItem.last && (
+            <span className="flex gap-1.5">
+              <button type="button" onClick={() => goMonth(curItem.first)} className="h-8 rounded-lg bg-white px-3 text-xs font-bold hover:brightness-95">Awal latihan</button>
+              <button type="button" onClick={() => goMonth(curItem.last)} className="h-8 rounded-lg bg-white px-3 text-xs font-bold hover:brightness-95">Hari acara</button>
+            </span>
+          )}
+        </p>
+      )}
       {error && <p role="alert" className="rounded-xl bg-[#FBE4E4] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{error}</p>}
       {note && mine && <p className="rounded-xl bg-[var(--gold-soft)] px-4 py-3 text-sm font-semibold text-[#6F4304]">{note}</p>}
       {flash && (
@@ -376,7 +424,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                   <button key={c.iso} type="button" onClick={() => { setSelDayRaw(c.iso); setSheet(false); }} aria-pressed={on}
                     aria-label={`${dayLong(c.iso)}${count ? `, ${count} kegiatan` : ""}${d?.b.length ? `, ulang tahun ${d.b.map((x) => x.name).join(", ")}` : ""}`}
                     className="flex h-[60px] flex-col items-center gap-1 border-b border-[var(--line-2)] pt-1.5">
-                    <span className="relative"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} /><MarkerSticker marker={mk?.marker} className="-right-3 -top-2 size-[18px]" />
+                    <span className="relative"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} /><MarkerSticker marker={mk?.marker} className="-right-[4px] -top-[6px] size-[17px]" />
                     <span className={`grid size-8 place-items-center rounded-full text-[15px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : on ? "bg-[var(--primary-soft)] text-[var(--primary-ink)] ring-2 ring-[var(--primary)]" : c.weekday === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink)]"}`}>{c.day}</span></span>
                     <span className="flex h-[6px] items-center gap-[3px]" aria-hidden="true">
                       {dots.slice(0, 4).map((col) => <span key={col} className="size-[6px] rounded-full" style={{ background: col }} />)}
@@ -400,9 +448,8 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                   const mk = markerOf(d?.e);
                   return (
                     <div key={c.iso} className={`relative flex min-h-[136px] flex-col gap-[5px] border-b border-r border-[var(--line-2)] p-2 pt-2.5 ${c.inMonth ? (c.weekday === 0 ? "bg-[#FFFCF5]" : "bg-white") : "bg-[var(--surface-2)]"}`}>
-                      <span className="relative self-start"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} />
+                      <span className="relative self-start"><MarkerRing marker={mk?.marker} color={mk?.color ?? MARK_RED} /><MarkerSticker marker={mk?.marker} className="-right-[11px] -top-[9px] size-[22px]" />
                         <span className={`grid h-[26px] min-w-[26px] place-items-center rounded-full px-1 text-[13px] font-bold ${isToday ? "bg-[var(--primary)] text-white" : c.inMonth ? "text-[var(--ink)]" : "text-[#A9ADC3]"}`}>{c.day}</span></span>
-                      <MarkerSticker marker={mk?.marker} className="right-2 top-1.5 size-6" />
                       {d && d.b.length > 0 && (
                         <div className="flex flex-col gap-[3px]">
                           {d.b.map((x) => (
@@ -466,7 +513,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-[18px] border-t border-[var(--line)] px-[18px] py-3.5 text-[12.5px] font-semibold text-[var(--ink-2)]">
-            {[["Minggu I", "#3037A8"], ["Minggu II", "#8E2E99"], ["Mandarin", "#B7791F"], ["Fellowship", "#0F766E"], ["Latihan", "#6B7090"], ...(canSeeMeetings && showMeetings ? [["Rapat", "#C0562D"]] : []), ["Ulang tahun", BIRTHDAY_TONE.dot]].map(([l, c]) => (
+            {[["Ibadah Minggu", "#3037A8"], ["Mandarin", "#B7791F"], ["Fellowship", "#0F766E"], ["Latihan", "#6B7090"], ...(canSeeMeetings && showMeetings ? [["Rapat", "#C0562D"]] : []), ["Ulang tahun", BIRTHDAY_TONE.dot]].map(([l, c]) => (
               <span key={l} className="flex items-center gap-[7px]"><span className="size-[9px] rounded-full" style={{ background: c }} />{l}</span>
             ))}
             <span className="flex-1" />

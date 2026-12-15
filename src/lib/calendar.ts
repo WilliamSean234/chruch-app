@@ -3,7 +3,7 @@ import { canWriteResultNote } from "./rehearsals";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { creatorNames } from "./creators";
-import { addMinutes, zonedToUtc } from "./time";
+import { addMinutes, localParts, zonedToUtc } from "./time";
 import { can, type AuthUser } from "./rbac";
 import { listMeetings, myMeetings } from "./meetings";
 import { attendanceWriteBlock } from "./eventStatusFlow";
@@ -13,6 +13,8 @@ import { openOnlineUrl } from "./meetingCrypto";
 import { mySwapStates } from "./swaps";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { swapBlock } from "./swapRules";
+import { isSundayPair } from "./seatRules";
+import { sundayBaseTitle } from "./rehearsalRules";
 
 const safeOnlineUrl = (id: string, v: string | null) => { try { return openOnlineUrl(id, v); } catch { return null; } };
 
@@ -22,7 +24,7 @@ export const canSeeDrafts = (u: AuthUser) => can(u, "event.write");
 /** Acara batal hanya untuk yang boleh membatalkan/mengaktifkan kembali (izin event.publish), dan hanya bila diminta lewat filter. */
 export const canSeeCancelled = (u: AuthUser) => can(u, "event.publish");
 
-export type CalendarQuery = { from: string; to: string; mine?: boolean; personId?: string; teamTypeId?: string; status?: string; cancelled?: boolean };
+export type CalendarQuery = { from: string; to: string; mine?: boolean; personId?: string; teamTypeId?: string; status?: string; cancelled?: boolean; eventId?: string };
 
 export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   // Kalender terbuka untuk semua orang yang masuk: siapa pun boleh mencari jadwal seseorang atau sebuah tim.
@@ -34,6 +36,9 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   if (q.status === "CANCELLED" && !canSeeCancelled(u)) return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[] };
   if (q.status && !drafts && q.status !== "PUBLISHED") return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[] };
 
+  // Filter "Acara": hanya acara itu (beserta pasangannya, mis. Ibadah Minggu 1 dan 2 di hari yang sama) dan sesi latihannya, tanpa rapat dan ulang tahun.
+  const eventIds = q.eventId ? await eventWithPair(u.tenantId, q.eventId) : null;
+
   const assignmentFilter: Prisma.EventAssignmentWhereInput = {
     ...(personId ? { personId } : {}),
     ...(q.teamTypeId ? { teamTypeId: q.teamTypeId } : {}),
@@ -41,6 +46,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   const rows = await prisma.event.findMany({
     where: {
       tenantId: u.tenantId, deletedAt: null, kind: "IBADAH",
+      ...(eventIds ? { id: { in: eventIds } } : {}),
       startsAt: { gte: zonedToUtc(q.from, "00:00"), lte: zonedToUtc(q.to, "23:59") },
       status: q.status ?? (drafts ? (q.cancelled && canSeeCancelled(u) ? undefined : { not: "CANCELLED" }) : "PUBLISHED"),
       ...(Object.keys(assignmentFilter).length ? { assignments: { some: assignmentFilter } } : {}),
@@ -56,6 +62,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
     where: {
       tenantId: u.tenantId, deletedAt: null,
       startsAt: { gte: zonedToUtc(q.from, "00:00"), lte: zonedToUtc(q.to, "23:59") },
+      ...(eventIds ? { eventId: { in: eventIds } } : {}),
       event: {
         deletedAt: null, kind: "IBADAH", status: q.status ?? (drafts ? { not: "CANCELLED" } : "PUBLISHED"),
         ...(Object.keys(assignmentFilter).length ? { assignments: { some: { ...assignmentFilter, ...(personId ? { rehearsalRequired: true } : {}) } } } : {}),
@@ -70,7 +77,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   // judul disamarkan bagi yang bukan anggota). Rapat khusus anggota tidak dikirim ke yang lain sama sekali (dicek di listMeetings). Tidak ikut bila kalender difilter per orang/tim,
   // karena itu akan membuka siapa saja anggota sebuah kelompok. "Jadwal saya" hanya memuat rapat kelompok sendiri.
   let meetings: Awaited<ReturnType<typeof listMeetings>> = [];
-  const wantsMeetings = !q.teamTypeId && !(q.personId && !q.mine) && (!q.status || q.status === "PUBLISHED");
+  const wantsMeetings = !eventIds && !q.teamTypeId && !(q.personId && !q.mine) && (!q.status || q.status === "PUBLISHED");
   if (wantsMeetings) {
     meetings = await listMeetings(u, { from: q.from, to: q.to });
     if (q.mine) meetings = meetings.filter((m) => m.isMember);
@@ -81,7 +88,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
 
   // Ulang tahun jemaat (hanya tanggal dan nama). Tidak ikut bila kalender difilter per tim, orang, atau status; "Jadwal saya" hanya ulang tahun sendiri.
   let birthdays: { date: string; personId: string; name: string; fullName: string; communities: string[] }[] = [];
-  if (!q.teamTypeId && !q.personId && !q.status) {
+  if (!eventIds && !q.teamTypeId && !q.personId && !q.status) {
     const people = await prisma.person.findMany({
       where: { tenantId: u.tenantId, deletedAt: null, birthDate: { not: null }, ...(q.mine ? { id: u.personId ?? "none" } : {}) },
       select: { id: true, name: true, nickname: true, birthDate: true, communities: { where: { community: { deletedAt: null } }, select: { community: { select: { name: true } } } } },
@@ -194,4 +201,53 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       rehearsals: s.rehearsalRequired ? s.event.rehearsals.filter((r) => inScope(r.teamTypeIds, s.teamTypeId)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, teamLabel: labels.get(r.id) ?? "", teamTypeIds: r.teamTypeIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
     })),
   };
+}
+
+
+/** Id acara + id pasangannya (Ibadah Minggu 1 dan 2 di hari yang sama memakai template berpasangan). Id yang tidak ada → daftar kosong. */
+async function eventWithPair(tenantId: string, id: string): Promise<string[]> {
+  const e = await prisma.event.findFirst({ where: { id, tenantId, deletedAt: null }, select: { id: true, startsAt: true, template: { select: { name: true } } } });
+  if (!e) return ["none"];
+  if (!e.template) return [e.id];
+  const near = await prisma.event.findMany({
+    where: { tenantId, deletedAt: null, kind: "IBADAH", id: { not: e.id }, templateId: { not: null }, startsAt: { gte: new Date(e.startsAt.getTime() - 86400000), lte: new Date(e.startsAt.getTime() + 86400000) } },
+    select: { id: true, startsAt: true, template: { select: { name: true } } },
+  });
+  const same = near.filter((x) => x.template && isSundayPair(e.template!.name, x.template.name) && localDay(x.startsAt) === localDay(e.startsAt));
+  return [e.id, ...same.map((x) => x.id)];
+}
+const localDay = (d: Date) => localParts(d).date;
+
+export type CalendarEventOption = { id: string; startsAt: string; title: string; first: string; last: string };
+export type CalendarEventGroup = { key: string; label: string; items: CalendarEventOption[] };
+
+/**
+ * Pilihan untuk filter "Acara" di kalender: acara dikelompokkan menurut judul dasarnya (Ibadah Minggu 1 dan 2 jadi satu "Ibadah Minggu"),
+ * tiap kelompok berisi tanggal-tanggalnya. `first` = tanggal paling awal (acara atau latihannya), `last` = tanggal acara.
+ */
+export async function calendarEventOptions(u: AuthUser): Promise<CalendarEventGroup[]> {
+  const drafts = canSeeDrafts(u);
+  const now = Date.now();
+  const rows = await prisma.event.findMany({
+    where: {
+      tenantId: u.tenantId, deletedAt: null, kind: "IBADAH",
+      status: drafts ? { not: "CANCELLED" } : "PUBLISHED",
+      startsAt: { gte: new Date(now - 60 * 86400000), lte: new Date(now + 400 * 86400000) },
+    },
+    select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true } } },
+    orderBy: { startsAt: "asc" },
+    take: 800,
+  });
+  const groups = new Map<string, CalendarEventGroup>();
+  for (const e of rows) {
+    const base = sundayBaseTitle(e.title);
+    const g = groups.get(base.toLowerCase()) ?? { key: base.toLowerCase(), label: base, items: [] };
+    groups.set(g.key, g);
+    const day = localDay(e.startsAt);
+    const first = [e.startsAt, ...e.rehearsals.map((r) => r.startsAt)].reduce((a, b) => (b < a ? b : a));
+    const same = g.items.find((x) => localDay(new Date(x.startsAt)) === day);
+    if (same) { if (localDay(first) < same.first) same.first = localDay(first); continue; } // Minggu 1 dan 2 di hari yang sama: satu pilihan
+    g.items.push({ id: e.id, startsAt: e.startsAt.toISOString(), title: e.title, first: localDay(first), last: day });
+  }
+  return [...groups.values()].sort((a, b) => (a.items[0]?.startsAt ?? "").localeCompare(b.items[0]?.startsAt ?? ""));
 }

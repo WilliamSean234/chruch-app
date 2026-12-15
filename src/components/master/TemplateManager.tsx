@@ -1,5 +1,6 @@
 "use client";
 
+import { toneFor } from "@/lib/ui";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceFromIds, audienceProblem, type AudienceValue } from "@/lib/audienceForm";
@@ -26,12 +27,9 @@ const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const WD3 = ["MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB"];
 const MON3 = ["JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES"];
 // Warna tiap template (dipakai bergilir): latar, teks, dan garis saat dipilih.
-const PAL = [
-  { bg: "#E8E9FA", fg: "#2A2F8F", border: "#3037A8" },
-  { bg: "#F4E6F5", fg: "#76237F", border: "#8E2E99" },
-  { bg: "#FBEFD6", fg: "#6F4304", border: "#B7791F" },
-  { bg: "#E4F3EC", fg: "#14603E", border: "#1E8A5A" },
-];
+// Warna template sama dengan warna acaranya di kalender (Ibadah Minggu I dan II selalu sama).
+const palFor = (name: string) => { const t = toneFor(name); return { bg: t.bg, fg: t.fg, border: t.dot }; };
+type Pal = ReturnType<typeof palFor>;
 
 const dot = (hhmm: string) => hhmm.replace(":", ".");
 const ordText = (n: number | null) => (n === 5 ? "terakhir" : `ke-${n}`);
@@ -102,7 +100,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
           {/* Daftar template */}
           <section className="flex min-w-[280px] max-md:min-w-0 max-w-[340px] flex-[1_1_300px] flex-col gap-3 lg:sticky lg:top-[calc(var(--header-h)+16px)]">
             {items.map((t, i) => {
-              const p = PAL[i % PAL.length]; const on = sel === t.id;
+              const p = palFor(t.name); const on = sel === t.id;
               return (
                 <button key={t.id} type="button" onClick={() => pick(t.id)} aria-current={on} className="flex items-center gap-3.5 rounded-[18px] bg-white p-3.5 text-left"
                   style={{ border: `1.5px solid ${on ? p.border : "#E2E4EE"}`, boxShadow: on ? "0 4px 14px rgba(48,55,168,0.12)" : "none" }}>
@@ -127,7 +125,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
 
           {/* Editor */}
           {sel && (
-            <Editor key={`${sel}:${ver}`} tpl={current} seed={sel === "NEW" ? seed : null} canLock={canLock} onCopy={(t) => pick("NEW", t)} onLockChanged={load} pal={PAL[Math.max(0, items.findIndex((t) => t.id === sel)) % PAL.length]} teams={teams} rooms={rooms} comms={comms}
+            <Editor key={`${sel}:${ver}`} tpl={current} seed={sel === "NEW" ? seed : null} canLock={canLock} onCopy={(t) => pick("NEW", t)} onLockChanged={load} pal={palFor(items.find((t) => t.id === sel)?.name ?? "")} teams={teams} rooms={rooms} comms={comms}
               onDirty={(d) => { dirty.current = d; }}
               onSaved={async (id) => { dirty.current = false; await load(); setSel(id); setVer((v) => v + 1); }}
               onDeleted={async () => { dirty.current = false; await load(); setSel(null); setVer((v) => v + 1); }}
@@ -140,7 +138,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
 }
 
 function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, comms, onDirty, onSaved, onDeleted, onReset }: {
-  tpl: Tpl | null; seed: Tpl | null; canLock: boolean; onCopy: (t: Tpl) => void; onLockChanged: () => Promise<void>; pal: (typeof PAL)[number]; teams: Team[]; rooms: Room[]; comms: Opt[];
+  tpl: Tpl | null; seed: Tpl | null; canLock: boolean; onCopy: (t: Tpl) => void; onLockChanged: () => Promise<void>; pal: Pal; teams: Team[]; rooms: Room[]; comms: Opt[];
   onDirty: (d: boolean) => void; onSaved: (id: string) => Promise<void>; onDeleted: () => Promise<void>; onReset: () => void;
 }) {
   const isNew = !tpl;
@@ -358,7 +356,7 @@ function AddPosition({ team, slots, onAdd }: { team: Team; slots: SlotState; onA
 
 const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function GenerateBox({ tpl, pal, dirty }: { tpl: Tpl | null; pal: (typeof PAL)[number]; dirty: boolean }) {
+function GenerateBox({ tpl, pal, dirty }: { tpl: Tpl | null; pal: Pal; dirty: boolean }) {
   const now = new Date();
   const [from, setFrom] = useState(isoLocal(new Date(now.getFullYear(), now.getMonth() + 1, 1)));
   const [to, setTo] = useState(isoLocal(new Date(now.getFullYear(), now.getMonth() + 2, 0)));

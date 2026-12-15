@@ -53,8 +53,7 @@ export const isEventColor = (k: unknown): k is EventColorKey => typeof k === "st
 
 /** Warna yang sudah dipakai jenis kegiatan bawaan, ditampilkan di pemilih warna sebagai info. */
 export const RESERVED_COLORS: { label: string; dot: string }[] = [
-  { label: "Ibadah Minggu I", dot: "#3037A8" },
-  { label: "Ibadah Minggu II", dot: "#8E2E99" },
+  { label: "Minggu", dot: "#3037A8" },
   { label: "Mandarin", dot: "#B7791F" },
   { label: "Fellowship", dot: "#0F766E" },
   { label: "Latihan", dot: "#6B7090" },
@@ -64,11 +63,11 @@ export const RESERVED_COLORS: { label: string; dot: string }[] = [
 
 /** Penanda di tanggal untuk acara khusus (kalender). LINGKARAN = coretan tangan berwarna acara; sisanya stiker. */
 export const EVENT_MARKERS = {
-  LINGKARAN: "Lingkaran coretan tangan",
-  POHON: "Stiker pohon natal",
-  BINTANG: "Stiker bintang",
-  SALIB: "Stiker salib",
-  HATI: "Stiker hati",
+  LINGKARAN: "Coret",
+  POHON: "Pohon",
+  BINTANG: "Bintang",
+  SALIB: "Salib",
+  HATI: "Hati",
 } as const;
 export type EventMarker = keyof typeof EVENT_MARKERS;
 export const EVENT_MARKER_KEYS = Object.keys(EVENT_MARKERS) as [EventMarker, ...EventMarker[]];
@@ -85,7 +84,7 @@ export function toneFor(title: string, colorKey?: string | null): EventTone {
   const short = title.replace(/^ibadah\s+/i, "");
   if (t.includes("fellowship")) return { bg: "#DDF3EF", fg: "#0B5F57", dot: "#0F766E", short };
   if (t.includes("mandarin")) return { bg: "#FBEFD6", fg: "#6F4304", dot: "#B7791F", short };
-  if (t.includes("minggu ii")) return { bg: "#F4E6F5", fg: "#76237F", dot: "#8E2E99", short };
+  // Ibadah Minggu I dan II selalu sama warnanya ("minggu i" juga mengenai "minggu ii")
   if (t.includes("minggu i")) return { bg: "#E8E9FA", fg: "#2A2F8F", dot: "#3037A8", short };
   return { bg: "#E9ECF3", fg: "#2F3550", dot: "#5B6285", short };
 }
