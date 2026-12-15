@@ -506,7 +506,7 @@ model SwapRequest {
   @@index([assignmentId])
 }
 
-model RehearsalSession { // peserta = semua orang yang terjadwal di acara
+model RehearsalSession { // peserta = orang di kursi "wajib latihan" pada tim yang ikut sesi ini (teamTypeIds kosong = semua tim)
   id        String    @id @default(uuid())
   tenantId  String
   eventId   String
@@ -515,6 +515,10 @@ model RehearsalSession { // peserta = semua orang yang terjadwal di acara
   endsAt    DateTime  @db.Timestamptz(3)
   roomId    String
   note      String?
+  teamTypeIds String[] @default([]) // tim yang berlatih di sesi ini; kosong = semua tim di acara
+  resultNote String? // catatan hasil latihan (ditulis Penjadwal atau PIC tim, dibaca peserta sesi ini)
+  resultNoteById String? // User yang terakhir menulis catatan hasil
+  resultNoteAt DateTime? @db.Timestamptz(3)
   deletedAt DateTime?
   event     Event     @relation(fields: [eventId], references: [id])
   room      Room      @relation(fields: [roomId], references: [id])

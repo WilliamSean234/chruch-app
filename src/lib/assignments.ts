@@ -6,6 +6,7 @@ import { ebmOutsideWarning, judgePair, teamKind, type OutsideSeat } from "./seat
 import { assertNotLocked, isEditable, isLockedByAge } from "./eventStatusFlow";
 import { audit } from "./audit";
 import { addSeats, findPairEvent, getEvent } from "./events";
+import { inScope } from "./rehearsalRules";
 import { mirrorSessionsFrom, setSeatRequired, twinInfo } from "./rehearsals";
 import { can, canSeeDraftEvents, requirePermission, requireTeamAccess, type AuthUser } from "./rbac";
 import { nameKey } from "./names";
@@ -31,13 +32,13 @@ async function loadSeat(u: AuthUser, eventId: string, assignmentId: string) {
 }
 
 /** Waktu yang dipakai seorang pelayan di kursi ini: acara, plus sesi latihan bila kursinya wajib latihan. */
-async function seatRanges(seat: { eventId: string; rehearsalRequired: boolean; event: { startsAt: Date; endsAt: Date } }) {
+async function seatRanges(seat: { eventId: string; teamTypeId: string; rehearsalRequired: boolean; event: { startsAt: Date; endsAt: Date } }) {
   const ranges: (Range & { sourceType: "EVENT" | "REHEARSAL"; sourceId: string })[] = [
     { startsAt: seat.event.startsAt, endsAt: seat.event.endsAt, sourceType: "EVENT", sourceId: seat.eventId },
   ];
   if (seat.rehearsalRequired) {
     const rs = await prisma.rehearsalSession.findMany({ where: { eventId: seat.eventId, deletedAt: null }, orderBy: { seq: "asc" } });
-    for (const r of rs) ranges.push({ startsAt: r.startsAt, endsAt: r.endsAt, sourceType: "REHEARSAL", sourceId: r.id });
+    for (const r of rs.filter((x) => inScope(x.teamTypeIds, seat.teamTypeId))) ranges.push({ startsAt: r.startsAt, endsAt: r.endsAt, sourceType: "REHEARSAL", sourceId: r.id });
   }
   return ranges;
 }
@@ -114,7 +115,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
   if (body.personId !== null && seat.event.bandMode === "NO_BAND" && seat.ministry.bandOnly) throw conflict(`Ibadah ini No Band, jadi posisi ${seat.ministry.name} tidak dipakai. Ubah ke Band dulu bila perlu.`);
 
   // latihan Ibadah Minggu 1 dan 2 di hari yang sama adalah satu latihan ("kembar"): bukan bentrok satu sama lain
-  const tw = seat.rehearsalRequired ? await twinInfo(u.tenantId, seat.event) : { pairId: null, twins: new Map<string, string>() };
+  const tw = seat.rehearsalRequired ? await twinInfo(u.tenantId, seat.event, seat.teamTypeId) : { pairId: null, twins: new Map<string, string>() };
   const promoteIn = tw.pairId ? [eventId, tw.pairId] : eventId;
 
   if (body.personId === null) {

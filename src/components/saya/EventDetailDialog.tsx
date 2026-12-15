@@ -14,7 +14,7 @@ type Detail = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
   theme?: string | null; padus?: string | null; bandMode?: "BAND" | "NO_BAND"; online?: OnlineDto | null;
   teams: TeamLite[]; seats: SeatLite[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string }[];
   pair?: { id: string; title: string } | null;
 };
 
@@ -24,6 +24,8 @@ export type DialogTarget = {
   events: RehearsalEvent[];
   /** Hanya baris ibadah milik sendiri: kursinya, boleh tidaknya minta pengganti, dan status permintaan terakhir. */
   assignmentId?: string; role?: string; canSwap?: boolean; swap?: SwapState;
+  /** Hanya latihan: tim yang berlatih (kosong = semua tim), serta catatan hasil latihan dan boleh tidaknya saya menulisnya (Penjadwal atau PIC tim). */
+  session?: { id: string; teamLabel: string; teamTypeIds: string[]; resultNote: string | null; canWriteResult: boolean };
   /** Jadwal yang bisa diberi alert: jenisnya dan id sasarannya (acara, atau sesi latihan). */
   alert?: { kind: AlertKind; id: string };
 };
@@ -89,7 +91,8 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
     const by = new Map<string, { title: string; seats: (SeatLite & { k: string })[] }>();
     const seen = new Set<string>();
     for (const d of details) {
-      for (const s of seatSections(d.teams, d.seats, isRehearsal)) {
+      const seatsHere = isRehearsal && target.session?.teamTypeIds.length ? d.seats.filter((x) => target.session!.teamTypeIds.includes(x.teamTypeId)) : d.seats; // latihan khusus tim: hanya timnya
+      for (const s of seatSections(d.teams, seatsHere, isRehearsal)) {
         const g = by.get(s.title) ?? { title: s.title, seats: [] };
         for (const seat of s.seats) {
           const k = `${s.title}|${seat.label}|${seat.person?.id}`;
@@ -101,7 +104,7 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
       }
     }
     return [...by.values()];
-  }, [details, isRehearsal]);
+  }, [details, isRehearsal, target.session]);
 
   const forEvents = useMemo(() => {
     const rows = [
@@ -114,6 +117,7 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
   const st = STATUS_LABEL[target.status] ?? STATUS_LABEL.DRAFT;
   const first = details[0];
   const single = details.length === 1;
+  const myTeams = first ? first.seats.filter((x) => myPersonId && x.person?.id === myPersonId).map((x) => x.teamTypeId) : []; // latihan khusus tim lain tidak ditampilkan di jadwal ibadah saya
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -164,7 +168,7 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
               </div>
             )}
 
-            {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">Yang wajib hadir di latihan ini:</p>}
+            {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
             {sections.length === 0 && <p className="m-0 text-[13px] text-[var(--ink-2)]">{isRehearsal ? "Belum ada petugas yang wajib latihan." : "Belum ada petugas yang dijadwalkan."}</p>}
             {sections.map((s) => (
               <div key={s.title} className="flex flex-col gap-2">
@@ -185,12 +189,14 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
             ))}
             {isRehearsal && hidden.length > 0 && <p className="m-0 text-xs font-medium text-[var(--ink-2)]">Petugas {hidden.map((e) => e.title).join(", ")} baru terlihat setelah acaranya diterbitkan.</p>}
 
+            {isRehearsal && target.session && <ResultNote key={target.session.id} session={target.session} />}
+
             {!isRehearsal && first.rehearsals.length > 0 && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2.5"><span className={sectionTitle}>Latihan</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-                {first.rehearsals.map((r) => (
+                {first.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))).map((r) => (
                   <div key={r.id} className="flex items-start justify-between gap-3 text-sm">
-                    <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}</span>
+                    <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
                     <span className="text-right font-bold">{dayLong(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
                   </div>
                 ))}
@@ -207,6 +213,46 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
 
         {target.canAttend && <Link href={`/hadir/${target.eventId}`} className="flex h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">Isi kehadiran</Link>}
       </div>
+    </div>
+  );
+}
+
+/** Catatan hasil latihan (mis. "tempo drum masih kabur"): semua peserta sesi membacanya; Penjadwal dan PIC tim yang berlatih bisa menulisnya. */
+function ResultNote({ session }: { session: NonNullable<DialogTarget["session"]> }) {
+  const [saved, setSaved] = useState<string | null>(session.resultNote);
+  const [text, setText] = useState<string | null>(null); // null = tidak sedang menulis
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    if (text === null) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch(`/api/v1/rehearsals/${session.id}/result`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ note: text }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(j?.error?.message ?? "Gagal menyimpan catatan."); return; }
+      setSaved(j.resultNote ?? null); setText(null);
+    } catch { setErr("Gagal menyimpan catatan."); } finally { setBusy(false); }
+  };
+  if (!saved && !session.canWriteResult) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2.5"><span className={sectionTitle}>Catatan hasil latihan</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
+      {text === null ? (
+        <>
+          {saved ? <p className="m-0 whitespace-pre-line break-words rounded-xl bg-[var(--bg)] p-3 text-sm font-semibold">{saved}</p> : <p className="m-0 text-[13px] text-[var(--ink-2)]">Belum ada catatan.</p>}
+          {session.canWriteResult && <button type="button" onClick={() => setText(saved ?? "")} className="self-start text-[13px] font-bold text-[var(--primary-ink)] hover:underline">{saved ? "Ubah catatan" : "＋ Tulis catatan"}</button>}
+        </>
+      ) : (
+        <>
+          <textarea rows={4} maxLength={1000} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="mis. Tempo drum masih kabur, ulangi lagu 2 sebelum ibadah"
+            className="w-full rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-[var(--primary)]" />
+          {err && <p role="alert" className="m-0 text-xs font-semibold text-[#9B1C1C]">{err}</p>}
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void save()} className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan catatan"}</button>
+            <button type="button" disabled={busy} onClick={() => { setText(null); setErr(""); }} className="h-10 rounded-xl border border-[var(--line)] px-4 text-sm font-bold">Batal</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

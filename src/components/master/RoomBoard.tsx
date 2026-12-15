@@ -13,7 +13,7 @@ import { stickyPage } from "@/components/ui/sticky";
 import { floorText, LOAN_TONE, MONTHS, REHEARSAL_TONE, toneFor, ymd } from "@/lib/ui";
 
 type LoanInfo = { id: string; roomId: string; groupName: string; purpose: string; borrowerName?: string; borrowerPersonId?: string | null };
-type Item = { kind: "EVENT" | "REHEARSAL" | "LOAN"; eventId: string; title: string; colorKey?: string | null; number: string; status: string; seq: number | null; startsAt: string; endsAt: string; meeting?: boolean; restricted?: boolean; loan?: LoanInfo };
+type Item = { kind: "EVENT" | "REHEARSAL" | "LOAN"; eventId: string; title: string; colorKey?: string | null; teamLabel?: string; number: string; status: string; seq: number | null; startsAt: string; endsAt: string; meeting?: boolean; restricted?: boolean; loan?: LoanInfo };
 type Room = { id: string; name: string; floor: number | null; isActive: boolean; items: Item[] };
 type Avail = { available: boolean; roomName: string; conflicts: string[]; inactive: boolean };
 
@@ -40,7 +40,7 @@ const dayMin = (iso: string, date: string) => {
 
 /** Nilai dasar tampilan satu pemakaian di papan: warna, judul, baris kedua, dan apakah itu peminjaman. */
 const toneOf = (it: Item) => (it.kind === "LOAN" ? LOAN_TONE : it.kind === "REHEARSAL" ? REHEARSAL_TONE : toneFor(it.title, it.colorKey));
-const labelOf = (it: Item) => (it.kind === "LOAN" ? it.title : it.kind === "REHEARSAL" ? `Latihan ${it.seq} · ${it.title.replace(/^ibadah\s+/i, "")}` : toneFor(it.title, it.colorKey).short);
+const labelOf = (it: Item) => (it.kind === "LOAN" ? it.title : it.kind === "REHEARSAL" ? `Latihan ${it.seq}${it.teamLabel ? ` · ${it.teamLabel}` : ""} · ${it.title.replace(/^ibadah\s+/i, "")}` : toneFor(it.title, it.colorKey).short);
 const hoverOf = (it: Item) => (it.kind === "LOAN" ? `Peminjaman: ${it.title} (${it.loan?.groupName ?? ""})${it.loan?.borrowerName ? ` · ${it.loan.borrowerName}` : ""}` : `${it.title} (${it.number})${it.status === "DRAFT" ? " · Draf" : ""}`);
 
 export default function RoomBoard({ canManage, canOpenEvents = true, canOpenMeetings = true, canLoan = false }: { canManage: boolean; canOpenEvents?: boolean; canOpenMeetings?: boolean; /** Admin Ruangan dan Superadmin: boleh mencatat, mengubah, dan membatalkan peminjaman */ canLoan?: boolean }) {

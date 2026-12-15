@@ -1,4 +1,4 @@
-import { rehearsalNumbers } from "./rehearsalNumbers";
+import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
 import { openTitleSafe } from "./meetingCrypto";
 import { badRequest, notFound } from "./errors";
@@ -9,7 +9,7 @@ import { meetingPublicTitle } from "./meetingLabel";
 /** Peminjaman ruangan (dicatat Admin Ruangan). `borrowerName` dan `borrowerPersonId` hanya terisi untuk yang berhak mengelola peminjaman. */
 export type UsageLoan = { id: string; roomId: string; groupName: string; purpose: string; borrowerName?: string; borrowerPersonId?: string | null };
 export type UsageItem = {
-  kind: "EVENT" | "REHEARSAL" | "LOAN"; eventId: string; title: string; colorKey?: string | null; number: string; status: string; seq: number | null; startsAt: string; endsAt: string;
+  kind: "EVENT" | "REHEARSAL" | "LOAN"; eventId: string; title: string; colorKey?: string | null; teamLabel?: string; number: string; status: string; seq: number | null; startsAt: string; endsAt: string;
   /** true = rapat kelompok: judul sudah disamarkan, dan tautannya ke /rapat bukan /jadwal. */
   meeting?: boolean;
   /** true = rapat khusus anggota kelompok yang tidak boleh dilihat penanya: hanya "Ruangan terpakai", tidak bisa dibuka. */
@@ -47,7 +47,7 @@ export async function roomUsage(tenantId: string, date: string, seeDrafts = true
   const loanById = new Map(loans.map((l) => [l.id, l]));
   const evById = new Map(events.map((e) => [e.id, e]));
   const rhById = new Map(rehearsals.map((r) => [r.id, r]));
-  const nums = await rehearsalNumbers(tenantId, rehearsals.map((r) => r.eventId));
+  const [nums, labels] = await Promise.all([rehearsalNumbers(tenantId, rehearsals.map((r) => r.eventId)), rehearsalTeamLabels(tenantId, rehearsals)]);
 
   const hide = (it: UsageItem): UsageItem => (!seeDrafts && it.status === "DRAFT" && !it.meeting ? { ...it, title: "Acara (belum terbit)", number: "" } : it);
   const itemsFor = (roomId: string): UsageItem[] =>
@@ -68,7 +68,7 @@ export async function roomUsage(tenantId: string, date: string, seeDrafts = true
         return [{ kind: "EVENT", eventId: e.id, colorKey: meeting ? null : e.colorKey, title: meeting ? (seeMeetings ? meetingPublicTitle(e.group?.name ?? "", openTitleSafe(e.id, e.title), e.showTopic) : "Ruangan terpakai") : e.title, number: meeting && !seeMeetings ? "" : e.number, ...(meeting && !seeMeetings ? { restricted: true } : {}), status: e.status, seq: null, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString(), meeting }];
       }
       const r = rhById.get(b.sourceId);
-      return r ? [{ kind: "REHEARSAL", eventId: r.eventId, title: r.event.title, number: r.event.number, status: r.event.status, seq: nums.get(r.id) ?? r.seq, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString() }] : [];
+      return r ? [{ kind: "REHEARSAL", eventId: r.eventId, teamLabel: labels.get(r.id) ?? "", title: r.event.title, number: r.event.number, status: r.event.status, seq: nums.get(r.id) ?? r.seq, startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString() }] : [];
     });
 
   return { date, rooms: rooms.filter((r) => r.isActive || bookings.some((b) => b.resourceId === r.id)).map((r) => ({ id: r.id, name: r.name, floor: r.floor, isActive: r.isActive, items: itemsFor(r.id).map(hide) })) };

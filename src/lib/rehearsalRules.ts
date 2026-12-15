@@ -48,18 +48,30 @@ export function dedupeTwinRehearsals<T extends CalRow>(rows: T[]): T[] {
   return out;
 }
 
-type NumSession = { id: string; eventId: string; startsAt: Date | string; endsAt: Date | string };
+/** Sesi latihan untuk tim ini? `scope` kosong atau tidak ada = semua tim. */
+export const inScope = (scope: readonly string[] | null | undefined, teamTypeId: string) => !scope || scope.length === 0 || scope.includes(teamTypeId);
+/** Kunci kelompok tim sebuah sesi (urutan tidak berpengaruh); kosong = semua tim. */
+export const scopeKey = (scope: readonly string[] | null | undefined) => [...(scope ?? [])].sort().join(",");
+/** Nama tim untuk judul latihan: "Tim Drama" → "Drama"; beberapa tim digabung dengan " & ". Kosong untuk sesi semua tim. */
+export const scopeLabel = (names: string[]) => names.map((n) => n.replace(/^tim\s+/i, "").trim() || n).join(" & ");
+/** "Latihan 2" atau "Latihan 2 · Drama". */
+export const rehearsalName = (n: number | string, label: string) => `Latihan ${n}${label ? ` · ${label}` : ""}`;
+
+type NumSession = { id: string; eventId: string; startsAt: Date | string; endsAt: Date | string; teamTypeIds?: readonly string[] | null };
 const ms = (d: Date | string) => new Date(d).getTime();
 
 /**
  * Nomor latihan menurut urutan waktu, bukan urutan dibuat: sesi yang paling awal = Latihan 1, dan seterusnya.
  * Satu kelompok (acara itu sendiri, atau Ibadah Minggu 1 dan 2 di hari yang sama) memakai satu daftar nomor,
  * jadi latihan kembar (jam sama) selalu bernomor sama di kedua ibadah. `groupOf` memberi kunci kelompok per acara.
+ * Sesi untuk tim tertentu dihitung terpisah per kelompok tim: "Latihan 1 · Drama" dan "Latihan 1 · Penatalayan" masing-masing mulai dari 1,
+ * dan sesi semua tim punya urutannya sendiri.
  */
 export function numberRehearsals(sessions: NumSession[], groupOf: (eventId: string) => string): Map<string, number> {
+  const keyOf = (s: NumSession) => `${groupOf(s.eventId)}#${scopeKey(s.teamTypeIds)}`;
   const slots = new Map<string, Map<string, [number, number]>>();
   for (const s of sessions) {
-    const g = groupOf(s.eventId);
+    const g = keyOf(s);
     const m = slots.get(g) ?? new Map<string, [number, number]>();
     m.set(`${ms(s.startsAt)}|${ms(s.endsAt)}`, [ms(s.startsAt), ms(s.endsAt)]);
     slots.set(g, m);
@@ -69,5 +81,5 @@ export function numberRehearsals(sessions: NumSession[], groupOf: (eventId: stri
     const order = [...m.entries()].sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1]).map(([k]) => k);
     rank.set(g, new Map(order.map((k, i) => [k, i + 1])));
   }
-  return new Map(sessions.map((s) => [s.id, rank.get(groupOf(s.eventId))!.get(`${ms(s.startsAt)}|${ms(s.endsAt)}`)!]));
+  return new Map(sessions.map((s) => [s.id, rank.get(keyOf(s))!.get(`${ms(s.startsAt)}|${ms(s.endsAt)}`)!]));
 }

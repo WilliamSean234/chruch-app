@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dedupeTwinRehearsals, isTwinSlot, rehearsalLimit, rehearsalTimingError, sundayBaseTitle } from "@/lib/rehearsalRules";
+import { dedupeTwinRehearsals, isTwinSlot, rehearsalLimit, rehearsalTimingError, sundayBaseTitle, numberRehearsals } from "@/lib/rehearsalRules";
 
 const d = (s: string) => new Date(s);
 
@@ -58,4 +58,31 @@ test("kalender: dua acara berbeda di jam dan ruangan sama tidak diubah judulnya"
   ]);
   assert.equal(out.length, 1);
   assert.equal(out[0]!.eventTitle, "Natal");
+});
+
+import { inScope, rehearsalName, scopeKey, scopeLabel } from "../src/lib/rehearsalRules";
+
+test("latihan per tim: kosong = semua tim; tim lain tidak ikut", () => {
+  assert.equal(inScope([], "a"), true);
+  assert.equal(inScope(undefined, "a"), true);
+  assert.equal(inScope(["a", "b"], "b"), true);
+  assert.equal(inScope(["a"], "b"), false);
+  assert.equal(scopeKey(["b", "a"]), scopeKey(["a", "b"]));
+  assert.equal(scopeLabel(["Tim Drama", "Handmime"]), "Drama & Handmime");
+  assert.equal(rehearsalName(2, "Drama"), "Latihan 2 · Drama");
+  assert.equal(rehearsalName(1, ""), "Latihan 1");
+});
+
+test("nomor latihan dihitung per kelompok tim: Latihan 1 · Drama dan Latihan 1 · Penatalayan", () => {
+  const d = (h: number) => new Date(Date.UTC(2026, 11, 10, h));
+  const nums = numberRehearsals([
+    { id: "all1", eventId: "e", startsAt: d(10), endsAt: d(11) },
+    { id: "dr1", eventId: "e", startsAt: d(12), endsAt: d(13), teamTypeIds: ["drama"] },
+    { id: "pn1", eventId: "e", startsAt: d(12), endsAt: d(13), teamTypeIds: ["pena"] }, // jam sama, tim lain: tetap nomor 1 untuk timnya
+    { id: "dr2", eventId: "e", startsAt: d(14), endsAt: d(15), teamTypeIds: ["drama"] },
+    { id: "all2", eventId: "e", startsAt: d(16), endsAt: d(17), teamTypeIds: [] },
+  ], () => "e");
+  assert.deepEqual([nums.get("all1"), nums.get("all2")], [1, 2]);
+  assert.deepEqual([nums.get("dr1"), nums.get("dr2")], [1, 2]);
+  assert.equal(nums.get("pn1"), 1);
 });

@@ -9,7 +9,7 @@ import RoomOptions from "@/components/ui/RoomOptions";
 import { useDebounced, usePagedList } from "@/components/ui/usePagedList";
 import { dayShort, floorText, hm, monthRange, REHEARSAL_TONE, STATUS_LABEL, toneFor, ymd } from "@/lib/ui";
 
-type Rehearsal = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; floor: number | null }; note: string | null };
+type Rehearsal = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; floor: number | null }; note: string | null; teamLabel?: string };
 type Row = {
   id: string; number: string; title: string; status: string; colorKey: string | null; startsAt: string; endsAt: string; templateId: string | null; templateName: string | null;
   room: { id: string; name: string; floor: number | null }; seatsTotal: number; seatsFilled: number; createdBy: string | null; teamTypeIds: string[]; rehearsals: Rehearsal[];
@@ -102,7 +102,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
                   {e.createdBy && <Detail label="Dibuat oleh">{e.createdBy}</Detail>}
                   {e.rehearsals.map((r) => (
                     <div key={r.id} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg }}>
-                      <span className="font-extrabold">Latihan {r.seq}</span> · {dayShort(r.startsAt)} · {dot(hm(r.startsAt))}–{dot(hm(r.endsAt))} · {r.room.name}
+                      <span className="font-extrabold">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span> · {dayShort(r.startsAt)} · {dot(hm(r.startsAt))}–{dot(hm(r.endsAt))} · {r.room.name}
                       {r.note && <span className="block font-medium">{r.note}</span>}
                     </div>
                   ))}
@@ -149,7 +149,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
                       <td className="py-2 pl-9 pr-4 font-semibold text-[var(--ink-2)]">{dayShort(r.startsAt)}<span className="block text-xs">{hm(r.startsAt)}–{hm(r.endsAt)}</span></td>
                       <td className="px-4 py-2">
                         <span className="inline-flex items-center gap-2 font-bold" style={{ color: REHEARSAL_TONE.fg }}>
-                          <span className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-[0.05em]" style={{ background: REHEARSAL_TONE.bg }}>Latihan {r.seq}</span>
+                          <span className="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-[0.05em]" style={{ background: REHEARSAL_TONE.bg }}>Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
                           <span className="font-semibold text-[var(--ink-2)]">{e.title}</span>
                         </span>
                         {r.note && <span className="block text-xs text-[var(--ink-2)]">{r.note}</span>}

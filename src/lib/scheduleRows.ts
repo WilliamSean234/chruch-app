@@ -4,7 +4,8 @@ import { sundayBaseTitle } from "./rehearsalRules";
 const dateLong = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long" }).format(new Date(iso));
 
 /** Nama latihan: nomor (menurut urutan waktu), ibadah mana, dan tanggal ibadahnya tanpa tahun, mis. "Latihan 1, Ibadah Minggu, 20 Desember". */
-export const rehearsalTitle = (n: number | null | undefined, eventTitle: string, eventStartsAt: string) => `Latihan${n ? ` ${n}` : ""}, ${eventTitle}, ${dateLong(eventStartsAt)}`;
+/** `team` (opsional): latihan khusus tim tertentu, mis. "Latihan 1 · Drama, Ibadah Natal, 25 Desember". */
+export const rehearsalTitle = (n: number | null | undefined, eventTitle: string, eventStartsAt: string, team?: string | null) => `Latihan${n ? ` ${n}` : ""}${team ? ` · ${team}` : ""}, ${eventTitle}, ${dateLong(eventStartsAt)}`;
 
 /** Acara yang memakai satu sesi latihan (Ibadah Minggu 1 dan 2 berbagi latihan yang sama). */
 export type RehearsalEvent = { id: string; title: string; startsAt: string; endsAt: string; status: string };
@@ -16,6 +17,8 @@ type Row = {
   sessionId?: string;
   /** Hanya baris latihan: nomor latihan menurut urutan waktu. */
   number?: number;
+  /** Hanya baris latihan: tim yang berlatih ("Drama"); kosong = semua tim. */
+  teamLabel?: string;
 };
 
 /**
@@ -41,7 +44,7 @@ export function mergeTwinRehearsalRows<T extends Row>(rows: T[]): T[] {
     const events = [...new Map(group.flatMap((g) => g.events ?? [{ id: g.eventId, title: g.title, startsAt: g.startsAt, endsAt: g.endsAt, status: g.status }]).map((e) => [e.id, e])).values()]
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     const bases = new Set(events.map((e) => sundayBaseTitle(e.title)));
-    const title = rehearsalTitle(group[0]!.number, bases.size === 1 ? [...bases][0]! : events.map((e) => e.title).join(" & "), events[0]!.startsAt);
+    const title = rehearsalTitle(group[0]!.number, bases.size === 1 ? [...bases][0]! : events.map((e) => e.title).join(" & "), events[0]!.startsAt, group[0]!.teamLabel);
     const status = group.every((g) => g.status === "DRAFT") ? "DRAFT" : group.find((g) => g.status !== "DRAFT")!.status;
     out.push({ ...group[0]!, title, status, events, note: group.find((g) => g.note)?.note });
   }

@@ -1,3 +1,4 @@
+import { inScope } from "./rehearsalRules";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { badRequest, conflict, forbidden } from "./errors";
@@ -71,10 +72,10 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
     const s = await prisma.rehearsalSession.findFirst({ where: { id: targetId, tenantId, deletedAt: null }, select: { id: true, roomId: true, startsAt: true, room: { select: { name: true } } } });
     if (!s) return null;
     // sesi kembar: jam dan ruangan sama, dari acara terbit yang mewajibkan saya hadir (Ibadah Minggu 1 dan 2 berbagi satu latihan)
-    const twins = await prisma.rehearsalSession.findMany({
+    const twins = (await prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, roomId: s.roomId, startsAt: s.startsAt, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId, rehearsalRequired: true } } } },
-      select: { id: true, event: { select: { title: true, startsAt: true } } },
-    });
+      select: { id: true, teamTypeIds: true, event: { select: { title: true, startsAt: true, assignments: { where: { personId, rehearsalRequired: true }, select: { teamTypeId: true } } } } },
+    })).filter((t) => t.event.assignments.some((a) => inScope(t.teamTypeIds, a.teamTypeId))); // hanya sesi yang melibatkan tim saya
     if (!twins.length) return null;
     const evs = twins.map((t) => ({ id: t.id, title: t.event.title, startsAt: t.event.startsAt })).sort(byStart);
     const anchor = [...twins].sort((a, b) => a.id.localeCompare(b.id))[0]!; // penjangkar tetap, tidak bergantung urutan jam
@@ -157,8 +158,8 @@ async function upcomingTargets(tenantId: string, personId: string, kind: AlertKi
     return r.map((x) => x.id);
   }
   if (kind === "REHEARSAL") {
-    const r = await prisma.rehearsalSession.findMany({ where: { tenantId, deletedAt: null, startsAt: { gt: now }, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId, rehearsalRequired: true } } } }, select: { id: true }, orderBy: { startsAt: "asc" }, take });
-    return r.map((x) => x.id);
+    const r = await prisma.rehearsalSession.findMany({ where: { tenantId, deletedAt: null, startsAt: { gt: now }, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId, rehearsalRequired: true } } } }, select: { id: true, teamTypeIds: true, event: { select: { assignments: { where: { personId, rehearsalRequired: true }, select: { teamTypeId: true } } } } }, orderBy: { startsAt: "asc" }, take });
+    return r.filter((x) => x.event.assignments.some((a) => inScope(x.teamTypeIds, a.teamTypeId))).map((x) => x.id);
   }
   if (kind === "MEETING") {
     const r = await prisma.event.findMany({ where: { tenantId, deletedAt: null, kind: "RAPAT", status: { not: "CANCELLED" }, startsAt: { gt: now }, participants: { some: { personId } } }, select: { id: true }, orderBy: { startsAt: "asc" }, take });

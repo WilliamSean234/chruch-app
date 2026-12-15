@@ -1,3 +1,4 @@
+import { inScope } from "./rehearsalRules";
 import { prisma } from "./prisma";
 import { notifyUsers, userIdsForPersons } from "./notify";
 import { localParts, zonedToUtc } from "./time";
@@ -49,7 +50,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, startsAt: range, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } },
-      select: { startsAt: true, event: { select: { title: true, assignments: { where: { personId: { not: null }, rehearsalRequired: true }, select: { personId: true } } } } },
+      select: { startsAt: true, teamTypeIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null }, rehearsalRequired: true }, select: { personId: true, teamTypeId: true } } } } },
     }),
   ]);
   const by = new Map<string, Lines[]>();
@@ -61,7 +62,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
   }
   const seen = new Set<string>(); // latihan kembar (Ibadah Minggu 1 dan 2) di jam yang sama dihitung satu
   for (const r of rehearsals) {
-    for (const a of r.event.assignments) {
+    for (const a of r.event.assignments.filter((x) => inScope(r.teamTypeIds, x.teamTypeId))) { // hanya tim yang ikut latihan ini
       const k = `${a.personId}|${r.startsAt.getTime()}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -279,7 +280,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
   const [seats, meetings] = await Promise.all([
     prisma.eventAssignment.findMany({
       where: { tenantId, personId: { not: null }, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range } },
-      select: { personId: true, rehearsalRequired: true, ministry: { select: { name: true } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true } } } } },
+      select: { personId: true, teamTypeId: true, rehearsalRequired: true, ministry: { select: { name: true } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, teamTypeIds: true } } } } },
     }),
     prisma.meetingParticipant.findMany({
       where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] }, event: { tenantId, deletedAt: null, kind: "RAPAT", status: "PUBLISHED", startsAt: range } },
@@ -298,7 +299,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
     if (!cur.positions.includes(s.ministry.name)) cur.positions.push(s.ministry.name);
     perEvent.set(k, cur);
     if (s.rehearsalRequired) {
-      for (const r of s.event.rehearsals) {
+      for (const r of s.event.rehearsals.filter((x) => inScope(x.teamTypeIds, s.teamTypeId))) {
         const rk = `${s.personId}|${r.startsAt.getTime()}`;
         if (rehSeen.has(rk)) continue; // latihan kembar dihitung satu
         rehSeen.add(rk);

@@ -40,7 +40,8 @@ const daysBefore = (ymdText: string, n: number) => {
   const [y, m, dd] = ymdText.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, dd! - n)).toISOString().slice(0, 10);
 };
-type Reh = { sessions: { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string }; note: string | null; shared?: boolean }[]; participants: { assignmentId: string; rehearsalRequired: boolean }[] };
+type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string }; note: string | null; shared?: boolean; teamTypeIds: string[]; teamLabel: string; resultNote: string | null; canWriteResult: boolean };
+type Reh = { sessions: RehSession[]; participants: { assignmentId: string; teamTypeId: string; rehearsalRequired: boolean }[] };
 type TeamFull = { id: string; name: string; ministries: { id: string; name: string }[] };
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
 type Banner = { kind: "error" | "info"; title: string; message: string; override?: (reason: string) => Promise<void> };
@@ -70,7 +71,8 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [bandAsk, setBandAsk] = useState(false); // konfirmasi (tanpa popup bawaan browser) sebelum ke No Band bila ada orang di posisi band
   const [base, setBase] = useState(f); // isi form terakhir dari server, untuk mengetahui ada perubahan atau tidak
   // form latihan
-  const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; note: string }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", note: "" });
+  const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; note: string; teamIds: string[] }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", note: "", teamIds: [] }); // teamIds kosong = semua tim
+  const [resNote, setResNote] = useState<{ id: string; text: string } | null>(null); // catatan hasil latihan yang sedang ditulis
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([callApi("GET", `/api/v1/events/${eventId}`), callApi("GET", `/api/v1/events/${eventId}/rehearsals`)]);
@@ -300,16 +302,22 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   };
 
   // ───────── latihan
-  const openRehearsal = (s?: Reh["sessions"][number]) =>
-    setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.id, note: s.note ?? "" }
-      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: d?.room.id ?? rooms[0]?.id ?? "", note: "" }); // bawaan: 3 hari sebelum ibadah (Kamis); latihan tidak boleh sesudah ibadah
+  const openRehearsal = (s?: RehSession) =>
+    setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.id, note: s.note ?? "", teamIds: s.teamTypeIds }
+      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: d?.room.id ?? rooms[0]?.id ?? "", note: "", teamIds: [] }); // bawaan: 3 hari sebelum ibadah (Kamis); latihan tidak boleh sesudah ibadah
   const saveRehearsal = (ov?: { reason: string }): Promise<boolean> => {
-    const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, roomId: rf.roomId, note: rf.note || null, override: ov };
+    const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, roomId: rf.roomId, note: rf.note || null, teamTypeIds: rf.teamIds, override: ov };
     return run(
       () => (rf.editId ? callApi("PATCH", `/api/v1/events/${eventId}/rehearsals/${rf.editId}`, body) : callApi("POST", `/api/v1/events/${eventId}/rehearsals`, body)),
       () => setRf((x) => ({ ...x, open: false })),
       (reason) => saveRehearsal({ reason }).then(() => undefined),
     );
+  };
+  const saveResultNote = async () => {
+    if (!resNote) return;
+    const r = await callApi("PUT", `/api/v1/rehearsals/${resNote.id}/result`, { note: resNote.text });
+    if (!r.ok) return setBanner({ kind: "error", title: "Gagal menyimpan catatan", message: errMsg(r.data) });
+    setResNote(null); showToast(resNote.text.trim() ? "Catatan hasil latihan tersimpan" : "Catatan hasil latihan dihapus"); void load();
   };
   const delRehearsal = async (id: string) => { if (await askConfirm("Hapus sesi latihan ini?")) void run(() => callApi("DELETE", `/api/v1/events/${eventId}/rehearsals/${id}`)); };
 
@@ -683,10 +691,20 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     <span>{WEEKDAYS[new Date(`${ymd(s.startsAt)}T00:00:00Z`).getUTCDay()]}<br /><span className="text-[17px] font-extrabold text-[var(--ink)]">{ymd(s.startsAt).slice(8)}</span></span>
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col leading-tight">
-                    <span className="text-sm font-bold">Latihan ke-{s.seq}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
+                    <span className="text-sm font-bold">Latihan ke-{s.seq}{s.teamLabel ? ` · ${s.teamLabel}` : ""}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
                     <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.name}</span>
+                    <span className="text-xs font-semibold text-[var(--ink-2)]">{s.teamTypeIds.length ? `Khusus ${s.teamLabel}` : "Semua tim"} · {reh!.participants.filter((p) => p.rehearsalRequired && (s.teamTypeIds.length === 0 || s.teamTypeIds.includes(p.teamTypeId))).length} peserta wajib</span>
                     {s.shared && d?.pair && <span className="text-xs font-semibold text-[#1B6B34]">Juga berlaku untuk {d.pair.title}</span>}
                     {s.note && <span className="truncate text-xs text-[var(--ink-2)]">{s.note}</span>}
+                    {resNote?.id === s.id ? (
+                      <div className="mt-1.5 flex flex-col gap-1.5">
+                        <textarea rows={3} maxLength={1000} autoFocus className={`${inputCls} h-auto py-2 text-[13px]`} value={resNote.text} onChange={(e) => setResNote({ id: s.id, text: e.target.value })} placeholder="mis. Tempo drum masih kabur, ulangi lagu 2 sebelum ibadah" />
+                        <div className="flex gap-2"><button className={`${btnPrimary} !h-9 !px-3 text-[13px]`} onClick={() => void saveResultNote()}>Simpan catatan</button><button className={`${btnGhost} !h-9 !px-3 text-[13px]`} onClick={() => setResNote(null)}>Batal</button></div>
+                      </div>
+                    ) : s.resultNote ? (
+                      <span className="mt-1 whitespace-pre-line rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)]"><span className="font-extrabold text-[var(--ink-2)]">Hasil latihan: </span>{s.resultNote}</span>
+                    ) : null}
+                    {s.canWriteResult && resNote?.id !== s.id && <button onClick={() => setResNote({ id: s.id, text: s.resultNote ?? "" })} className="mt-1 self-start text-xs font-bold text-[var(--primary-ink)] hover:underline">{s.resultNote ? "Ubah catatan hasil" : "＋ Catatan hasil latihan"}</button>}
                   </div>
                   {perms.rehearsal && editable && (
                     <div className="flex flex-col">
@@ -708,6 +726,19 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
                     <select className={inputCls} value={rf.roomId} onChange={(e) => setRf({ ...rf, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === rf.roomId)} /></select>
                   </label>
+                  {(d?.teams.length ?? 0) > 1 && (
+                    <fieldset className="col-span-2 flex flex-col gap-2">
+                      <legend className="text-[13px] font-bold">Siapa yang berlatih</legend>
+                      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Siapa yang berlatih">
+                        <button type="button" role="radio" aria-checked={rf.teamIds.length === 0} onClick={() => setRf({ ...rf, teamIds: [] })} className={`h-9 rounded-full border px-3.5 text-[13px] font-bold ${rf.teamIds.length === 0 ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>Semua tim</button>
+                        {d!.teams.map((t) => {
+                          const on = rf.teamIds.includes(t.teamTypeId);
+                          return <button key={t.teamTypeId} type="button" aria-pressed={on} onClick={() => setRf({ ...rf, teamIds: on ? rf.teamIds.filter((x) => x !== t.teamTypeId) : [...rf.teamIds, t.teamTypeId] })} className={`h-9 rounded-full border px-3.5 text-[13px] font-bold ${on ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>{t.name}</button>;
+                        })}
+                      </div>
+                      <p className="text-xs font-medium text-[var(--ink-2)]">{rf.teamIds.length === 0 ? "Semua orang yang wajib latihan ikut sesi ini." : "Hanya orang yang wajib latihan di tim yang dipilih. Tim lain bebas pada jam ini, dan ruangannya bisa berbeda."}</p>
+                    </fieldset>
+                  )}
                   <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Catatan<input className={inputCls} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} placeholder="opsional" /></label>
                 </div>
                 <p className="text-xs font-medium text-[var(--ink-2)]">Latihan harus sebelum ibadah dimulai.{d?.pair && !rf.editId ? ` Cukup dibuat sekali: otomatis berlaku juga untuk ${d.pair.title}.` : ""}{d?.pair && rf.editId ? ` Perubahan ikut ke ${d.pair.title} bila latihannya sama.` : ""}</p>

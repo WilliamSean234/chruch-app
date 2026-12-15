@@ -25,6 +25,8 @@ export type ScheduleRow = {
   sessionId?: string;
   /** Hanya baris latihan: nomor latihan menurut urutan waktu. */
   number?: number;
+  /** Hanya baris latihan: tim yang berlatih; kosong = semua tim. Catatan hasil latihan dan siapa yang boleh menulisnya. */
+  teamLabel?: string; teamTypeIds?: string[]; resultNote?: string | null; canWriteResult?: boolean;
 };
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, ...o }).format(new Date(iso));
@@ -94,7 +96,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const [alertFor, setAlertFor] = useState<{ kind: AlertKind; id: string; title: string; when: string } | null>(null);
   const toggleGroup = (k: string) => setOpenGroups((o) => { const n = new Set(o); if (!n.delete(k)) n.add(k); return n; });
   const [open, setOpen] = useState<DialogTarget | null>(null); // jadwal yang rinciannya sedang dibuka
-  const show = (r: ScheduleRow) => setOpen({ eventId: r.eventId, title: r.title, kind: r.kind === "REHEARSAL" ? "REHEARSAL" : "SERVICE", alert: alertTarget(r) ?? undefined, startsAt: r.startsAt, endsAt: r.endsAt, room: r.room, status: r.status, canAttend: r.canAttend, assignmentId: r.assignmentId, role: r.role, canSwap: r.canSwap, swap: r.swap, events: r.events ?? [{ id: r.eventId, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, status: r.status }] });
+  const show = (r: ScheduleRow) => setOpen({ eventId: r.eventId, title: r.title, kind: r.kind === "REHEARSAL" ? "REHEARSAL" : "SERVICE", alert: alertTarget(r) ?? undefined, startsAt: r.startsAt, endsAt: r.endsAt, room: r.room, status: r.status, canAttend: r.canAttend, assignmentId: r.assignmentId, role: r.role, canSwap: r.canSwap, swap: r.swap, events: r.events ?? [{ id: r.eventId, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, status: r.status }], session: r.kind === "REHEARSAL" && r.sessionId ? { id: r.sessionId, teamLabel: r.teamLabel ?? "", teamTypeIds: r.teamTypeIds ?? [], resultNote: r.resultNote ?? null, canWriteResult: !!r.canWriteResult } : undefined });
 
   const months = useMemo(() => MONTHS.map((n, i) => ({ value: String(i + 1).padStart(2, "0"), label: n })), []);
   // Hanya tahun yang punya jadwal untuk orang ini.

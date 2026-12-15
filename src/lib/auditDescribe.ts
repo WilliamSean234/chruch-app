@@ -233,7 +233,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "event.publish-bulk": how = [num(p.count) !== null ? `${p.count} acara diterbitkan` : null, num(p.failed) ? `${p.failed} gagal` : null].filter(Boolean).join(" · ") || null; break;
     case "rehearsal.required": how = `Latihan wajib: ${yn(p.required)}`; break;
     case "rehearsal.required.bulk": how = [`Latihan wajib: ${yn(p.required)}`, num(p.updated) !== null ? `${p.updated} posisi diubah` : null, num(p.blocked) ? `${p.blocked} ditolak` : null].filter(Boolean).join(" · "); break;
-    case "rehearsal.create": case "rehearsal.update": case "rehearsal.delete": how = null; break;
+    case "rehearsal.create": case "rehearsal.update": case "rehearsal.delete": case "rehearsal.result": how = null; break;
     case "booking.override": {
       const who = str(p.personName);
       const conf = arr(p.conflicts);

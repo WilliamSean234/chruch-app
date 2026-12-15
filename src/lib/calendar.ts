@@ -1,3 +1,5 @@
+import { inScope } from "./rehearsalRules";
+import { canWriteResultNote } from "./rehearsals";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { creatorNames } from "./creators";
@@ -9,7 +11,7 @@ import { dedupeTwinRehearsals } from "./rehearsalRules";
 import { birthdaysInRange } from "./birthdays";
 import { openOnlineUrl } from "./meetingCrypto";
 import { mySwapStates } from "./swaps";
-import { rehearsalNumbers } from "./rehearsalNumbers";
+import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { swapBlock } from "./swapRules";
 
 const safeOnlineUrl = (id: string, v: string | null) => { try { return openOnlineUrl(id, v); } catch { return null; } };
@@ -59,7 +61,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
         ...(Object.keys(assignmentFilter).length ? { assignments: { some: { ...assignmentFilter, ...(personId ? { rehearsalRequired: true } : {}) } } } : {}),
       },
     },
-    include: { room: true, event: { include: { assignments: { select: { personId: true, rehearsalRequired: true } } } } },
+    include: { room: true, event: { include: { assignments: { select: { personId: true, teamTypeId: true, rehearsalRequired: true } } } } },
     orderBy: { startsAt: "asc" },
     take: 500,
   });
@@ -89,16 +91,22 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
       .map((b) => ({ ...b, ...info.get(b.personId)! }));
   }
 
-  const nums = await rehearsalNumbers(u.tenantId, rehearsalRows.map((r) => r.eventId));
+  // latihan khusus tim tertentu: saat difilter per tim atau per orang, hanya sesi yang melibatkan mereka
+  const onlyScoped = rehearsalRows.filter((r) => {
+    if (q.teamTypeId && !inScope(r.teamTypeIds, q.teamTypeId)) return false;
+    if (personId && !r.event.assignments.some((a) => a.personId === personId && a.rehearsalRequired && inScope(r.teamTypeIds, a.teamTypeId))) return false;
+    return true;
+  });
+  const [nums, teamLabels] = await Promise.all([rehearsalNumbers(u.tenantId, onlyScoped.map((r) => r.eventId)), rehearsalTeamLabels(u.tenantId, onlyScoped)]);
   return {
     meetings,
     meetingGroups,
     birthdays,
     // latihan Ibadah Minggu 1 dan 2 yang kembar (jam dan ruangan sama) tampil sekali
-    rehearsals: dedupeTwinRehearsals(rehearsalRows.map((r) => ({
+    rehearsals: dedupeTwinRehearsals(onlyScoped.map((r) => ({
       id: r.id, eventId: r.eventId, eventTitle: r.event.title, eventStartsAt: r.event.startsAt.toISOString(), seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(),
-      room: { id: r.room.id, name: r.room.name },
-      mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && a.rehearsalRequired),
+      room: { id: r.room.id, name: r.room.name }, teamLabel: teamLabels.get(r.id) ?? "",
+      mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && a.rehearsalRequired && inScope(r.teamTypeIds, a.teamTypeId)),
     }))),
     items: rows.map((e) => {
       const myOwn = u.personId ? e.assignments.find((a) => a.personId === u.personId) : undefined;
@@ -164,6 +172,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
   });
   const swaps = await mySwapStates(u.tenantId, u.personId, seats.map((s) => s.id));
   const nums = await rehearsalNumbers(u.tenantId, seats.map((s) => s.eventId));
+  const labels = await rehearsalTeamLabels(u.tenantId, seats.flatMap((s) => s.event.rehearsals));
   const nowDate = new Date();
   return {
     meetings: await myMeetings(u, from, to), // rapat kelompok yang saya ikuti dan saya diundang
@@ -181,7 +190,8 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       role: s.ministry.name, rehearsalRequired: s.rehearsalRequired,
       attendanceMode: s.event.attendanceMode, colorKey: s.event.colorKey, marker: s.event.marker,
       canAttend: canRecordAttendance(u, s.event),
-      rehearsals: s.rehearsalRequired ? s.event.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
+      // hanya sesi latihan yang melibatkan tim kursi ini; catatan hasil dibaca peserta, ditulis Penjadwal atau PIC tim itu
+      rehearsals: s.rehearsalRequired ? s.event.rehearsals.filter((r) => inScope(r.teamTypeIds, s.teamTypeId)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, teamLabel: labels.get(r.id) ?? "", teamTypeIds: r.teamTypeIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
     })),
   };
 }

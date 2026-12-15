@@ -15,7 +15,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const ev = await prisma.event.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null, kind: "IBADAH" }, select: { status: true } });
   if (!ev || (ev.status === "DRAFT" && !canSeeDrafts(u))) throw notFound("Acara"); // draf belum untuk umum
-  return NextResponse.json(await listRehearsals(u.tenantId, id));
+  return NextResponse.json(await listRehearsals(u.tenantId, id, u));
 });
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
