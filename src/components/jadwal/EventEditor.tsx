@@ -11,7 +11,8 @@ import SeatPicker from "./SeatPicker";
 import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
-import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { dayLong, dayShort, EVENT_COLORS, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
 import SongsCard from "@/components/songs/SongsCard";
@@ -66,12 +67,15 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [cancelOpen, setCancelOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [saved, setSaved] = useState(false); // popup "berhasil disimpan"
-  const [tab, setTab] = useState("info"); // HP: "info" | "team:<id>" | "latihan" (desktop menampilkan semuanya)
+  const [tab, setTab] = useState("info"); // "info" | "petugas" | "latihan" | "lagu" | "hadir"; "team:<id>" membuka tab Petugas pada tim itu
+  const [sub, setSub] = useState("dasar"); // sub-tab Info: "dasar" | "ibadah" | "tampilan" | "akses"
+  const [petTeam, setPetTeam] = useState(""); // tim yang sedang dibuka di tab Petugas
+  const openTeam = (id: string) => { setTab("petugas"); setPetTeam(id); };
+  const [summary, setSummary] = useState<{ data: SummaryData; resolve: (r: { alsoPair: boolean } | null) => void } | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const [cancelReason, setCancelReason] = useState("");
   // form info
   const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; mode: string; theme: string; padus: string; colorKey: string; marker: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", mode: "COUNT", theme: "", padus: "", colorKey: "", marker: "", onl: emptyOnline, aud: emptyAudience });
-  const [bandAsk, setBandAsk] = useState(false); // konfirmasi (tanpa popup bawaan browser) sebelum ke No Band bila ada orang di posisi band
   const [base, setBase] = useState(f); // isi form terakhir dari server, untuk mengetahui ada perubahan atau tidak
   // form latihan
   const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; note: string; teamIds: string[] }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", note: "", teamIds: [] }); // teamIds kosong = semua tim
@@ -95,7 +99,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
   // HP: tab yang aktif ikut tergeser ke tengah baris tab, dan halaman kembali ke awal konten bila sudah tergulir jauh
   useEffect(() => {
-    document.getElementById(`etab-${tab}`)?.scrollIntoView({ inline: "center", block: "nearest" });
+    document.getElementById(`etab-${tab.startsWith("team:") ? "petugas" : tab}`)?.scrollIntoView({ inline: "center", block: "nearest" });
     const top = topRef.current;
     if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
   }, [tab]);
@@ -139,6 +143,33 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     return false;
   }
 
+  // ───────── ringkasan sebelum menyimpan
+  /** Tampilkan "Periksa sebelum menyimpan". Hasil null = kembali mengedit; selain itu alsoPair = pilihan untuk ibadah pasangan. */
+  const askSummary = (data: SummaryData) => new Promise<{ alsoPair: boolean } | null>((resolve) => setSummary({ data, resolve }));
+  const closeSummary = (r: { alsoPair: boolean } | null) => setSummary((cur) => { cur?.resolve(r); return null; });
+  const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? (id === d?.room.id ? d.room.name : "");
+  const dateText = (ymdText: string) => (ymdText ? dayLong(`${ymdText}T12:00:00Z`) : "");
+  const colorName = (k: string) => (k && k in EVENT_COLORS ? EVENT_COLORS[k as keyof typeof EVENT_COLORS].label : "Otomatis");
+  const markerName = (k: string) => (k && k in EVENT_MARKERS ? EVENT_MARKERS[k as keyof typeof EVENT_MARKERS] : "Polos");
+  const assignedCount = d ? d.seats.filter((x) => x.person).length : 0;
+
+  /** Perubahan isian Info dibanding yang tersimpan, dalam kata-kata (dipakai ringkasan sebelum simpan). */
+  const infoChanges = (): SummaryChange[] => {
+    const out: SummaryChange[] = [];
+    if (f.title !== base.title) out.push({ label: "Judul", from: base.title, to: f.title });
+    if (f.date !== base.date) out.push({ label: "Tanggal", from: dateText(base.date), to: dateText(f.date) });
+    if (f.start !== base.start || f.end !== base.end) out.push({ label: "Jam", from: `${base.start}–${base.end}`, to: `${f.start}–${f.end}` });
+    if (f.roomId !== base.roomId && !f.onl.online) out.push({ label: "Ruangan", from: roomName(base.roomId), to: roomName(f.roomId) });
+    if (JSON.stringify(f.onl) !== JSON.stringify(base.onl)) out.push({ label: "Online", from: base.onl.online ? "Online" : "Tatap muka", to: f.onl.online ? "Online (tautan dan pembicara diperbarui)" : "Tatap muka" });
+    if (JSON.stringify(f.aud) !== JSON.stringify(base.aud)) out.push({ label: "Tujuan acara", to: "Peserta atau komunitas tujuan diubah" });
+    if (f.theme !== base.theme) out.push({ label: "Tema", from: base.theme, to: f.theme });
+    if (f.padus !== base.padus) out.push({ label: "Padus", from: base.padus, to: f.padus });
+    if (f.mode !== base.mode) out.push({ label: "Kehadiran dicatat", from: base.mode === "NAMES" ? "Per nama" : "Jumlah saja", to: f.mode === "NAMES" ? "Per nama" : "Jumlah saja" });
+    if (f.colorKey !== base.colorKey) out.push({ label: "Warna", from: colorName(base.colorKey), to: colorName(f.colorKey) });
+    if (f.marker !== base.marker) out.push({ label: "Penanda", from: markerName(base.marker), to: markerName(f.marker) });
+    return out;
+  };
+
   // ───────── info acara
   const saveInfo = async () => {
     if (!d) return;
@@ -146,9 +177,20 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (dur <= 0) return setBanner({ kind: "error", title: "Waktu tidak valid", message: "Jam selesai harus setelah jam mulai." });
     const problem = onlineProblem(f.onl, "IBADAH") ?? audienceProblem(f.aud) ?? (!f.onl.online && !f.roomId ? "Pilih ruangan." : null);
     if (problem) return setBanner({ kind: "error", title: "Belum lengkap", message: problem });
+    const changes = infoChanges();
+    if (changes.length === 0) return;
+    const timeMoved = f.date !== base.date || f.start !== base.start || f.end !== base.end;
+    const effects: SummaryEffect[] = [];
+    if (timeMoved && assignedCount > 0) effects.push({ tone: "warn", text: `${assignedCount} petugas yang sudah dijadwalkan ikut pindah jam. Perubahan ditolak bila ada yang bentrok.` });
+    if (f.roomId !== base.roomId && !f.onl.online) effects.push({ tone: "info", text: "Ruangan dicek terhadap acara lain pada jam yang sama." });
     // tema dan padus biasanya sama untuk kedua ibadah: tanyakan apakah ikut disimpan di ibadah satunya
     const sharedChanged = f.theme !== base.theme || f.padus !== base.padus;
-    const alsoPair = !!d.pair && sharedChanged && (await askPair(`Tema atau catatan padus diubah. Simpan juga di ${d.pair.title}? Judul, jam, dan ruangan tidak ikut diubah.`));
+    const res = await askSummary({
+      title: "Periksa sebelum menyimpan", subtitle: base.title || d.title, changes, effects,
+      ...(d.pair && sharedChanged ? { pair: { title: "Ibadah Minggu pasangan", question: `Tema atau catatan padus diubah. Simpan juga di ${d.pair.title}? Judul, jam, dan ruangan tidak ikut diubah.` } } : {}),
+    });
+    if (!res) return;
+    const alsoPair = !!d.pair && sharedChanged && res.alsoPair;
     return run(() => callApi("PATCH", `/api/v1/events/${eventId}`, { title: f.title, date: f.date, startTime: f.start, durationMin: dur, ...(f.onl.online ? {} : { roomId: f.roomId }), ...onlineBody(f.onl, "IBADAH"), audienceCommunityIds: audienceBody(f.aud), attendanceMode: f.mode, theme: f.theme, padus: f.padus, colorKey: f.colorKey || null, marker: f.marker || null, alsoPair }), () => setSaved(true));
   };
 
@@ -156,8 +198,16 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const askPair = (message: string) => askConfirm(message, { title: "Ibadah Minggu pasangan", confirmLabel: "Kedua ibadah", cancelLabel: "Hanya ini" });
 
   // ───────── status
-  const changeStatus = async (action: "publish" | "reopen" | "unpublish", ask: string, confirmLabel: string, done: string) => {
-    if (!(await askConfirm(ask, { confirmLabel }))) return;
+  const STATUS_AFTER = { publish: "Terbit", unpublish: "Draf", reopen: "Aktif lagi" } as const;
+  const STATUS_EFFECT: Record<"publish" | "reopen" | "unpublish", SummaryEffect> = {
+    publish: { tone: "info", text: "Jadwal ini muncul bagi pelayan yang bertugas. Tombol \"Beri tahu pelayan\" bisa dipakai sesudahnya." },
+    unpublish: { tone: "warn", text: "Jadwal ini tidak lagi tampil bagi pelayan sampai diterbitkan lagi." },
+    reopen: { tone: "info", text: "Acara yang tadinya dibatalkan menjadi aktif lagi." },
+  };
+  const changeStatus = async (action: "publish" | "reopen" | "unpublish", _ask: string, confirmLabel: string, done: string) => {
+    const from = STATUS_LABEL[d?.status ?? "DRAFT"]?.text ?? "";
+    const res = await askSummary({ title: "Periksa sebelum menyimpan", subtitle: d?.title, changes: [{ label: "Status", from, to: STATUS_AFTER[action] }], effects: [STATUS_EFFECT[action]], confirmLabel });
+    if (!res) return;
     if (await run(() => callApi("POST", `/api/v1/events/${eventId}/${action}`))) showToast(done);
   };
   const [publishPreview, setPublishPreview] = useState<PublishPreview | null>(null);
@@ -175,7 +225,15 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   };
   const reopen = () => changeStatus("reopen", "Aktifkan kembali acara ini? Acara yang tadinya dibatalkan menjadi aktif lagi.", "Aktifkan", "Acara diaktifkan kembali");
   const unpublish = () => changeStatus("unpublish", "Tarik jadwal ini ke draf? Status acara kembali menjadi draf.", "Tarik ke draf", "Jadwal ditarik ke draf");
-  const cancel = () => run(() => callApi("POST", `/api/v1/events/${eventId}/cancel`, { reason: cancelReason }), () => { setCancelOpen(false); setCancelReason(""); });
+  const cancel = async () => {
+    const res = await askSummary({
+      title: "Periksa sebelum menyimpan", subtitle: d?.title, confirmLabel: "Ya, batalkan acara", danger: true,
+      changes: [{ label: "Status", from: STATUS_LABEL[d?.status ?? "DRAFT"]?.text ?? "", to: "Dibatalkan" }, { label: "Alasan", to: cancelReason.trim() }],
+      effects: [{ tone: "warn", text: "Acara ini tidak lagi aktif dan tidak bisa diubah. Penjadwal bisa mengaktifkannya kembali." }],
+    });
+    if (!res) return;
+    await run(() => callApi("POST", `/api/v1/events/${eventId}/cancel`, { reason: cancelReason }), () => { setCancelOpen(false); setCancelReason(""); });
+  };
 
   // ───────── kursi & orang
   const assign = (seatId: string, personId: string | null, ov?: { reason: string }, mirror = false): Promise<boolean> =>
@@ -262,9 +320,17 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     void run(() => callApi("DELETE", `/api/v1/events/${eventId}/seats/${seatId}${alsoPair ? "?alsoPair=1" : ""}`));
   };
   const setBand = async (bandMode: "BAND" | "NO_BAND") => {
-    setBandAsk(false);
     const label = bandMode === "NO_BAND" ? "No Band" : "Band";
-    const alsoPair = !!d?.pair && (await askPair(`Ubah ke ${label} juga untuk ${d.pair.title}?`));
+    const bandSeats = d?.seats.filter((x) => x.bandOnly) ?? [];
+    const effects: SummaryEffect[] = bandMode === "NO_BAND"
+      ? [{ tone: bandSeats.some((x) => x.person) ? "warn" : "info", text: bandSeats.length === 0 ? "Tidak ada posisi band di acara ini." : `${bandSeats.length} posisi band dihapus dari acara.${bandSeats.some((x) => x.person) ? ` Orang yang dilepas: ${bandSeats.filter((x) => x.person).map((x) => x.person!.name).join(", ")}.` : ""}` }]
+      : [{ tone: "info", text: "Posisi band dikembalikan sesuai template. Orangnya perlu dipilih lagi." }];
+    const res = await askSummary({
+      title: "Periksa sebelum menyimpan", subtitle: d?.title, changes: [{ label: "Mode musik", from: d?.bandMode === "NO_BAND" ? "No Band" : "Band", to: label }], effects,
+      ...(d?.pair ? { pair: { title: "Ibadah Minggu pasangan", question: `Ubah ke ${label} juga untuk ${d.pair.title}?` } } : {}),
+    });
+    if (!res) return;
+    const alsoPair = !!d?.pair && res.alsoPair;
     return run(() => callApi("POST", `/api/v1/events/${eventId}/band-mode`, { bandMode, alsoPair }), (r) => {
       const gone: string[] = r?.released ?? [];
       const own = bandMode === "NO_BAND"
@@ -296,12 +362,12 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const name = teams.find((t) => t.id === teamTypeId)?.name ?? "tim";
     if (!(await askConfirm(`Tambahkan tim ${name} ke acara ini? Posisi bawaan tim ikut ditambahkan.`, { confirmLabel: "Tambahkan" }))) return;
     const alsoPair = !!d?.pair && (await askPair(`Tambahkan tim ${name} juga di ${d.pair.title}?`));
-    if (await run(() => callApi("POST", `/api/v1/events/${eventId}/teams`, { teamTypeId, alsoPair }))) { showToast(`Tim ${name} ditambahkan`); setTab(`team:${teamTypeId}`); }
+    if (await run(() => callApi("POST", `/api/v1/events/${eventId}/teams`, { teamTypeId, alsoPair }))) { showToast(`Tim ${name} ditambahkan`); openTeam(teamTypeId); }
   };
   const addExtraTeam = async (name: string, positions: { name: string; count: number }[]) => {
     let id = "";
     const ok = await run(() => callApi("POST", `/api/v1/events/${eventId}/extra-teams`, { name, positions }), (r) => { id = r.teamTypeId; });
-    if (ok) { showToast(`Tim ${name} dibuat`); setExtraOpen(false); if (id) setTab(`team:${id}`); }
+    if (ok) { showToast(`Tim ${name} dibuat`); setExtraOpen(false); if (id) openTeam(id); }
     return ok;
   };
   const addExtraSeat = async (teamTypeId: string, name: string, required: boolean, count: number) =>
@@ -331,6 +397,31 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       () => setRf((x) => ({ ...x, open: false })),
       (reason) => saveRehearsal({ reason }).then(() => undefined),
     );
+  };
+  /** Tombol "Simpan sesi": tampilkan ringkasan dulu, baru simpan. */
+  const submitRehearsal = async () => {
+    const old = rf.editId ? reh?.sessions.find((x) => x.id === rf.editId) : undefined;
+    const who = (ids: string[]) => (ids.length === 0 ? "Semua tim" : ids.map((id) => d?.teams.find((t) => t.teamTypeId === id)?.name ?? "").filter(Boolean).join(", "));
+    const newTime = `${rf.start}–${addToTime(rf.start, rf.dur)}`;
+    const changes: SummaryChange[] = [];
+    if (!old) {
+      changes.push({ label: "Tanggal", to: dateText(rf.date) }, { label: "Jam", to: `${newTime} (${rf.dur} menit)` }, { label: "Ruangan", to: roomName(rf.roomId) }, { label: "Yang berlatih", to: who(rf.teamIds) });
+      if (rf.note.trim()) changes.push({ label: "Catatan", to: rf.note.trim() });
+    } else {
+      const oldDur = Math.round((new Date(old.endsAt).getTime() - new Date(old.startsAt).getTime()) / 60000);
+      if (rf.date !== ymd(old.startsAt)) changes.push({ label: "Tanggal", from: dateText(ymd(old.startsAt)), to: dateText(rf.date) });
+      if (rf.start !== hmInput(old.startsAt) || rf.dur !== oldDur) changes.push({ label: "Jam", from: `${hmInput(old.startsAt)}–${hmInput(old.endsAt)}`, to: `${newTime} (${rf.dur} menit)` });
+      if (rf.roomId !== old.room.id) changes.push({ label: "Ruangan", from: old.room.name, to: roomName(rf.roomId) });
+      if (JSON.stringify([...rf.teamIds].sort()) !== JSON.stringify([...old.teamTypeIds].sort())) changes.push({ label: "Yang berlatih", from: who(old.teamTypeIds), to: who(rf.teamIds) });
+      if ((rf.note.trim() || "") !== (old.note ?? "")) changes.push({ label: "Catatan", from: old.note ?? "", to: rf.note.trim() });
+      if (changes.length === 0) { setRf((x) => ({ ...x, open: false })); return; }
+    }
+    const effects: SummaryEffect[] = [];
+    const n = reh ? reh.participants.filter((p) => p.rehearsalRequired && (rf.teamIds.length === 0 || rf.teamIds.includes(p.teamTypeId))).length : 0;
+    if (n > 0) effects.push({ tone: "info", text: `${n} peserta wajib latihan ikut sesi ini. Ditolak bila ada yang bentrok.` });
+    if (d?.pair) effects.push({ tone: "info", text: `Sesi latihan otomatis berlaku juga untuk ${d.pair.title}.` });
+    const res = await askSummary({ title: "Periksa sebelum menyimpan", subtitle: `${old ? "Ubah" : "Tambah"} sesi latihan · ${d?.title ?? ""}`, changes, effects });
+    if (res) await saveRehearsal();
   };
   const saveResultNote = async () => {
     if (!resNote) return;
@@ -366,19 +457,30 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const dt = new Date(`${ymd(d.startsAt)}T00:00:00Z`);
   const timeLabel = `${hm(d.startsAt)}–${hm(d.endsAt)}`;
 
-  // Tab di HP: Info, satu tab per tim pelayanan, Latihan. Isi tab yang tidak aktif hanya disembunyikan (tidak dilepas), jadi isian yang belum disimpan tetap ada.
-  const teamKey = (id: string) => `team:${id}`;
-  const active = tab === "info" || tab === "latihan" || sections.some((t) => teamKey(t.teamTypeId) === tab) ? tab : "info";
-  const hid = (k: string) => (active === k ? "" : "max-md:hidden");
-  const bandTab = sections.find((t) => t.seats.some((x) => x.bandOnly)); // kartu Band/No Band ikut tab tim pemusik
-  const bandKey = bandTab ? teamKey(bandTab.teamTypeId) : "info";
+  // Tab di desktop dan HP: Info, Petugas, Latihan, Lagu, Kehadiran (yang tidak relevan tidak ditampilkan). Isi tab yang tidak aktif hanya disembunyikan
+  // (tidak dilepas), jadi isian yang belum disimpan tetap ada.
+  const hasSongs = !!d.songs && d.status !== "CANCELLED";
+  const hasHadir = !!(d.attendance || (d.status === "PUBLISHED" && perms.editEvent));
+  const avail = ["info", "petugas", ...(d.isOnline ? [] : ["latihan"]), ...(hasSongs ? ["lagu"] : []), ...(hasHadir ? ["hadir"] : [])]; // acara online tanpa latihan
+  const active = avail.includes(tab) ? tab : "info";
+  const hid = (k: string) => (active === k ? "" : "hidden");
+  const curTeam = sections.find((t) => t.teamTypeId === petTeam)?.teamTypeId ?? sections[0]?.teamTypeId ?? "";
+  const bandTab = sections.find((t) => t.seats.some((x) => x.bandOnly)); // kartu Band/No Band ikut tim pemusik
+  const bandShown = active === "petugas" && (!bandTab || bandTab.teamTypeId === curTeam);
+  const dirtyOf = (keys: (keyof typeof f)[]) => keys.some((k) => JSON.stringify(f[k]) !== JSON.stringify(base[k])) && perms.editEvent && editable;
+  const subTabs = [
+    { key: "dasar", label: "Dasar", dirty: dirtyOf(["title", "date", "start", "end", "roomId"]) },
+    { key: "ibadah", label: "Ibadah", dirty: dirtyOf(["theme", "padus", "mode"]) },
+    { key: "tampilan", label: "Tampilan", dirty: dirtyOf(["colorKey", "marker"]) },
+    { key: "akses", label: "Akses", dirty: dirtyOf(["onl", "aud"]) },
+  ];
+  const showSub = (k: string) => (sub === k ? "" : "hidden");
   const tabs = [
     { key: "info", label: "Info", badge: infoDirty && perms.editEvent && editable ? "•" : "", state: "" },
-    ...sections.map((t) => {
-      const n = t.seats.length, ok = t.seats.filter((x) => x.person).length;
-      return { key: teamKey(t.teamTypeId), label: t.name.replace(/^tim\s+/i, ""), badge: `${ok}/${n}`, state: n > 0 && ok === n ? "ok" : "warn" };
-    }),
-    ...(d?.isOnline ? [] : [{ key: "latihan", label: "Latihan", badge: String(reh?.sessions.length ?? 0), state: "" }]), // acara online tanpa latihan
+    { key: "petugas", label: "Petugas", badge: `${filled}/${total}`, state: total > 0 && filled === total ? "ok" : "warn" },
+    ...(d.isOnline ? [] : [{ key: "latihan", label: "Latihan", badge: String(reh?.sessions.length ?? 0), state: "" }]),
+    ...(hasSongs ? [{ key: "lagu", label: "Lagu", badge: String(d.songs!.songs.length), state: "" }] : []),
+    ...(hasHadir ? [{ key: "hadir", label: "Kehadiran", badge: "", state: "" }] : []),
   ];
 
   return (
@@ -464,9 +566,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
         <div role="status" className="rounded-2xl border border-[#EAD9AE] bg-[#FFFBF0] px-4 py-3 text-sm font-semibold text-[#6F4304]">Ibadah ini sudah lewat 2 bulan, jadi hanya bisa dilihat dan tidak bisa diubah lagi.</div>
       )}
 
-      {/* HP: ringkasan terisi dan tab (Info, tiap tim, Latihan); di desktop semua bagian tampil bersamaan */}
-      <div ref={topRef} className="scroll-mt-2 md:hidden" aria-hidden="true" />
-      <div className="-mb-3 flex items-center gap-3 rounded-2xl border border-[var(--line)] bg-white px-4 py-3 md:hidden">
+      {/* ringkasan terisi dan tab (Info, Petugas, Latihan, Lagu, Kehadiran) */}
+      <div ref={topRef} className="scroll-mt-2" aria-hidden="true" />
+      <div className="-mb-3 flex items-center gap-3 rounded-2xl border border-[var(--line)] bg-white px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className={`text-[13px] font-extrabold ${filled === total && total > 0 ? "text-[#1B6B34]" : "text-[#6F4304]"}`}>{filled === total && total > 0 ? "Semua posisi terisi" : `${total - filled} posisi belum terisi`}</span>
           <div className="h-1.5 overflow-hidden rounded-full bg-[#ECEEF4]"><div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${total ? (filled / total) * 100 : 0}%` }} /></div>
@@ -474,7 +576,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
         <span className="flex-none text-sm font-extrabold tabular-nums">{filled}<span className="font-semibold text-[var(--ink-2)]"> / {total}</span></span>
       </div>
       {/* baris tab menempel di atas layar saat digulir; harus anak langsung dari kolom halaman supaya tetap menempel sepanjang halaman */}
-      <div className={`${stickyPage} -mb-2 md:hidden`}>
+      <div className={`${stickyPage} -mb-2`}>
         <div role="tablist" aria-label="Bagian jadwal" className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((t) => {
             const on = active === t.key;
@@ -491,16 +593,26 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
         </div>
       </div>
 
-      <div className="flex flex-wrap items-start gap-5">
-        {/* Kiri */}
-        <div className={`flex min-w-0 flex-[999_1_560px] flex-col gap-5 ${active === "latihan" ? "max-md:hidden" : ""}`}>
+      <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           <section className={`${card} ${hid("info")}`}>
             <SectionTitle>Informasi acara</SectionTitle>
-            <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2 lg:col-span-3">Judul
+            <div role="tablist" aria-label="Bagian informasi" className="mt-3 flex gap-1.5 overflow-x-auto border-b border-[var(--line-2)] pb-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {subTabs.map((t) => (
+                <button key={t.key} role="tab" type="button" aria-selected={sub === t.key} onClick={() => setSub(t.key)}
+                  className={`relative h-10 flex-none whitespace-nowrap rounded-full px-4 text-[13.5px] font-bold ${sub === t.key ? "bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "text-[var(--ink-2)] hover:bg-[var(--bg)]"}`}>
+                  {t.label}
+                  {t.dirty && <span className="absolute right-2 top-2 size-1.5 rounded-full bg-[var(--gold-ink)]" role="img" aria-label="ada perubahan" />}
+                </button>
+              ))}
+            </div>
+
+            {/* Dasar */}
+            <div className={`mt-4 grid grid-cols-2 gap-3.5 lg:grid-cols-3 ${showSub("dasar")}`}>
+              <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold lg:col-span-3">Judul
                 <input className={inputCls} value={f.title} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, title: e.target.value })} />
               </label>
-              <label className="flex flex-col gap-1.5 text-[13px] font-bold">Tanggal
+              <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold lg:col-span-1">Tanggal
                 <input type="date" className={inputCls} value={f.date} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, date: e.target.value })} />
               </label>
               <label className="flex flex-col gap-1.5 text-[13px] font-bold">Mulai
@@ -509,40 +621,53 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
               <label className="flex flex-col gap-1.5 text-[13px] font-bold">Selesai
                 <input type="time" className={inputCls} value={f.end} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, end: e.target.value })} />
               </label>
-              {!f.onl.online && (
-                <label className="flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
+              {!f.onl.online ? (
+                <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold lg:col-span-1">Ruangan
                   <select className={inputCls} value={f.roomId} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, roomId: e.target.value })}>
                     {!f.roomId && <option value="">Pilih ruangan…</option>}
                     <RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === f.roomId)} />
                   </select>
                 </label>
+              ) : <p className="col-span-2 m-0 self-end rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--ink-2)]">Acara online, tidak memakai ruangan. Tautan ada di bagian Akses.</p>}
+            </div>
+
+            {/* Ibadah */}
+            <div className={`mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 ${showSub("ibadah")}`}>
+              <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2">Tema ibadah <span className="font-medium text-[var(--ink-2)]">(opsional)</span>
+                <textarea rows={2} maxLength={600} className={`${inputCls} h-auto min-h-[44px] py-2.5`} value={f.theme} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, theme: e.target.value })} placeholder="mis. Hidup dalam terang kasih Kristus" />
+              </label>
+              {!f.onl.online && (
+              <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2">Padus <span className="font-medium text-[var(--ink-2)]">(opsional, catatan saja)</span>
+                <input maxLength={200} className={inputCls} value={f.padus} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, padus: e.target.value })} placeholder="mis. Padus Rayon 3 membawakan 2 lagu" />
+              </label>
               )}
-              <div className="sm:col-span-2 lg:col-span-3"><OnlineFields kind="IBADAH" value={f.onl} onChange={(onl) => setF({ ...f, onl })} disabled={!perms.editEvent || !editable} /></div>
-              <div className="sm:col-span-2 lg:col-span-3"><AudienceFields value={f.aud} onChange={(aud) => setF({ ...f, aud })} disabled={!perms.editEvent || !editable} /></div>
               <label className="flex flex-col gap-1.5 text-[13px] font-bold">Kehadiran dicatat
                 <select className={inputCls} value={f.mode} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, mode: e.target.value })}>
                   <option value="COUNT">Jumlah saja</option>
                   <option value="NAMES">Per nama</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2 lg:col-span-3">Tema ibadah <span className="font-medium text-[var(--ink-2)]">(opsional)</span>
-                <textarea rows={2} maxLength={600} className={`${inputCls} h-auto min-h-[44px] py-2.5`} value={f.theme} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, theme: e.target.value })} placeholder="mis. Hidup dalam terang kasih Kristus" />
-              </label>
-              <div className="sm:col-span-2 lg:col-span-3"><EventLook title={f.title} value={{ colorKey: f.colorKey, marker: f.marker }} onChange={(v) => setF({ ...f, ...v })} disabled={!perms.editEvent || !editable} /></div>
-              {!f.onl.online && (
-              <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2 lg:col-span-3">Padus <span className="font-medium text-[var(--ink-2)]">(opsional, catatan saja)</span>
-                <input maxLength={200} className={inputCls} value={f.padus} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, padus: e.target.value })} placeholder="mis. Padus Rayon 3 membawakan 2 lagu" />
-              </label>
-              )}
             </div>
+
+            {/* Tampilan */}
+            <div className={`mt-4 ${showSub("tampilan")}`}>
+              <EventLook title={f.title} value={{ colorKey: f.colorKey, marker: f.marker }} onChange={(v) => setF({ ...f, ...v })} disabled={!perms.editEvent || !editable} showMarker={!d.pair} />
+            </div>
+
+            {/* Akses */}
+            <div className={`mt-4 flex flex-col gap-3.5 ${showSub("akses")}`}>
+              <OnlineFields kind="IBADAH" value={f.onl} onChange={(onl) => setF({ ...f, onl })} disabled={!perms.editEvent || !editable} />
+              <AudienceFields value={f.aud} onChange={(aud) => setF({ ...f, aud })} disabled={!perms.editEvent || !editable} />
+            </div>
+
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-semibold text-[var(--ink-2)]">Waktu dan ruangan bisa diubah untuk acara ini saja. Orang yang sudah dijadwalkan ikut pindah jam, dan ditolak bila bentrok.</span>
-              {perms.editEvent && editable && <button className={`${btnPrimary} max-md:hidden`} disabled={busy} onClick={saveInfo}>Simpan perubahan</button>}
+              {perms.editEvent && editable && <button className={`${btnPrimary} max-md:hidden`} disabled={busy || !infoDirty} onClick={saveInfo}>Simpan perubahan</button>}
             </div>
           </section>
 
           {(d.attendance || (d.status === "PUBLISHED" && perms.editEvent)) && (
-            <section className={`${card} ${hid("info")}`}>
+            <section className={`${card} ${hid("hadir")}`}>
               <div className="flex flex-wrap items-center gap-3">
                 <SectionTitle>Kehadiran</SectionTitle>
                 <span className="flex-1" />
@@ -560,10 +685,10 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           )}
 
           {d.pair && editable && perms.assign && (
-            <div className={`flex flex-wrap items-center gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] px-5 py-3.5 ${hid("info")}`}>
+            <div className={`flex flex-wrap items-center gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] px-5 py-3.5 max-md:px-4 ${hid("petugas")}`}>
               <span className="min-w-0 flex-1 text-sm font-semibold text-[#3A3F58]">
                 Hari ini juga ada <Link href={`/jadwal/${d.pair.id}`} className="font-extrabold text-[var(--primary-ink)] underline">{d.pair.title}</Link>
-                {d.pair.filled > 0 ? ` (${d.pair.filled} kursi terisi).` : " (belum ada personel)."} Saat mengubah posisi, tim, kursi, tema, atau mode band di sini, Anda akan ditanya apakah perubahannya juga berlaku di sana.
+                {d.pair.filled > 0 ? ` (${d.pair.filled} kursi terisi).` : " (belum ada personel)."} Perubahan posisi, tim, kursi, dan mode band akan ditanyakan: juga berlaku di sana atau tidak.
                 {pairDiff && (
                   <span className="mt-1.5 block rounded-lg bg-[#FBEFD6] px-3 py-2 text-[13px] font-semibold text-[#6F4304]">
                     Susunan berbeda dengan {d.pair.title}:
@@ -575,7 +700,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 )}
               </span>
               {(d.pair.filled > 0 || d.pair.sessions > 0 || (pairDiff?.onlyThere.length ?? 0) > 0) && (
-                <button type="button" className={`${btnGhost} whitespace-nowrap`} disabled={busy} onClick={copyFromPair}>
+                <button type="button" className={`${btnGhost} whitespace-nowrap max-md:w-full`} disabled={busy} onClick={copyFromPair}>
                   <span className="max-md:hidden">Isi dari {d.pair.title}</span>
                   <span className="md:hidden">Isi dari {d.pair.title.replace(/^ibadah\s+/i, "")}</span>
                 </button>
@@ -584,7 +709,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           )}
 
           {d.songs && d.status !== "CANCELLED" && (
-            <section className={`${card} ${hid("info")}`}>
+            <section className={`${card} ${hid("lagu")}`}>
               <div className="mb-3 flex flex-wrap items-center gap-3">
                 <SectionTitle>Lagu ibadah</SectionTitle>
                 <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{d.songs.songs.length} lagu</span>
@@ -593,26 +718,34 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             </section>
           )}
 
+          {active === "petugas" && sections.length > 0 && (
+            <div role="tablist" aria-label="Tim pelayanan" className="-mb-1 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {sections.map((t) => {
+                const n = t.seats.length, ok = t.seats.filter((x) => x.person).length, on = curTeam === t.teamTypeId;
+                return (
+                  <button key={t.teamTypeId} role="tab" type="button" aria-selected={on} onClick={() => setPetTeam(t.teamTypeId)}
+                    className={`flex h-10 flex-none items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-bold ${on ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>
+                    {t.name.replace(/^tim\s+/i, "")}
+                    <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-extrabold tabular-nums ${n > 0 && ok === n ? "bg-[#E3F3E7] text-[#1B6B34]" : "bg-[#FBEFD6] text-[#6F4304]"}`}>{ok}/{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {(d.bandMode === "NO_BAND" || d.seats.some((x) => x.bandOnly)) && (
-            <section className={`${card} ${hid(bandKey)}`}>
+            <section className={`${card} ${bandShown ? "" : "hidden"}`}>
               <div className="flex flex-wrap items-center gap-3">
                 <SectionTitle>Band atau No Band</SectionTitle>
                 <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${d.bandMode === "NO_BAND" ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`}>{d.bandMode === "NO_BAND" ? "No Band" : "Band"}</span>
                 <span className="flex-1" />
                 {perms.assign && editable && (
                   d.bandMode === "BAND"
-                    ? <button className={btnGhost} disabled={busy} onClick={() => (d.seats.some((x) => x.bandOnly && x.person) ? setBandAsk(true) : void setBand("NO_BAND"))}>Jadikan No Band</button>
+                    ? <button className={btnGhost} disabled={busy} onClick={() => void setBand("NO_BAND")}>Jadikan No Band</button>
                     : <button className={btnGhost} disabled={busy} onClick={() => void setBand("BAND")}>Kembalikan ke Band</button>
                 )}
               </div>
               <p className="mt-2 text-xs font-semibold text-[var(--ink-2)]">{d.bandMode === "NO_BAND" ? "No Band: hanya piano, keyboard, atau PSR. Posisi bass, gitar, drum dan sejenisnya tidak dipakai." : "Band: lengkap dengan bass, gitar, drum dan sejenisnya."}</p>
-              {bandAsk && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#EAD9AE] bg-[#FFFBF0] p-3.5">
-                  <span className="min-w-0 flex-1 text-sm font-semibold text-[#6F4304]">Posisi band yang sudah terisi akan dihapus dari acara ini dan orangnya dilepas. Lanjutkan?</span>
-                  <button className="h-10 rounded-xl bg-[#B42318] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={busy} onClick={() => void setBand("NO_BAND")}>Ya, jadikan No Band</button>
-                  <button className={`${btnGhost} h-10`} onClick={() => setBandAsk(false)}>Batal</button>
-                </div>
-              )}
             </section>
           )}
 
@@ -623,7 +756,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             const teamMin = extra ? [...new Map(t.seats.map((x) => [x.ministryId, { id: x.ministryId, name: x.ministryName }])).values()] : teams.find((x) => x.id === t.teamTypeId)?.ministries ?? [];
             const mayEditTeam = editable && perms.assign && (perms.scope === null || perms.scope.includes(t.teamTypeId));
             return (
-              <section key={t.teamTypeId} className={`${card} ${hid(teamKey(t.teamTypeId))}`}>
+              <section key={t.teamTypeId} className={`${card} ${active === "petugas" && curTeam === t.teamTypeId ? "" : "hidden"}`}>
                 <div className="flex flex-wrap items-center gap-3">
                   {renaming?.id === t.teamTypeId ? (
                     <span className="flex items-center gap-2">
@@ -698,7 +831,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           })}
 
           {perms.editEvent && editable && (
-            <div className={`rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
+            <div className={`rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("petugas")}`}>
               {extraOpen ? (
                 <ExtraTeamForm busy={busy} onSave={addExtraTeam} onClose={() => setExtraOpen(false)} />
               ) : (
@@ -711,7 +844,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           )}
 
           {perms.editEvent && editable && unusedTeams.length > 0 && (
-            <div className={`flex flex-wrap items-center gap-3 rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("info")}`}>
+            <div className={`flex flex-wrap items-center gap-3 rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("petugas")}`}>
               <span className="text-sm font-bold text-[var(--ink-2)]">Tambah tim untuk acara ini · mis. bagi roti &amp; anggur</span>
               <select aria-label="Pilih tim" className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold" defaultValue="" onChange={(e) => { if (e.target.value) { void addTeam(e.target.value); e.target.value = ""; } }}>
                 <option value="">Pilih tim…</option>
@@ -721,20 +854,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
           )}
         </div>
 
-        {/* Kanan */}
-        <aside className={`lg:sticky lg:top-[calc(var(--header-h)+16px)] lg:max-h-[calc(100vh-var(--header-h)-32px)] lg:self-start lg:overflow-y-auto flex min-w-[300px] max-md:min-w-0 max-w-[400px] flex-[1_1_320px] flex-col gap-5 ${hid("latihan")}`}>
-          <section className={`${card} max-md:hidden`}>
-            <SectionTitle>Cek jadwal</SectionTitle>
-            <div className={`mt-4 flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-bold ${filled === total && total > 0 ? "bg-[#E3F3E7] text-[#1B6B34]" : "bg-[#FBEFD6] text-[#6F4304]"}`}>
-              {filled === total && total > 0 ? "Semua posisi terisi, tidak ada bentrok" : `${total - filled} posisi belum terisi`}
-            </div>
-            <div className="mt-3 flex justify-between text-[13px] font-semibold"><span className="text-[var(--ink-2)]">Posisi terisi</span><span>{filled} / {total}</span></div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#ECEEF4]"><div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${total ? (filled / total) * 100 : 0}%` }} /></div>
-            <p className="mt-3 text-xs font-medium text-[var(--ink-2)]">Orang dan ruangan yang sudah terpakai pada jam yang beririsan tidak bisa dipilih lagi.</p>
-          </section>
 
           {!d?.isOnline && (
-          <section className={card}>
+          <section className={`${card} ${hid("latihan")}`}>
             <div className="flex items-center gap-3"><SectionTitle>Jadwal latihan</SectionTitle><span className="flex-1" /><span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{reh?.sessions.length ?? 0} kali</span></div>
             <div className="mt-3 flex flex-col gap-2.5">
               {reh?.sessions.length === 0 && <p className="text-sm text-[var(--ink-2)]">Belum ada sesi latihan.</p>}
@@ -796,7 +918,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 </div>
                 <p className="text-xs font-medium text-[var(--ink-2)]">Latihan harus sebelum ibadah dimulai.{d?.pair && !rf.editId ? ` Cukup dibuat sekali: otomatis berlaku juga untuk ${d.pair.title}.` : ""}{d?.pair && rf.editId ? ` Perubahan ikut ke ${d.pair.title} bila latihannya sama.` : ""}</p>
                 <div className="flex gap-2.5">
-                  <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId} onClick={() => saveRehearsal()}>Simpan sesi</button>
+                  <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId} onClick={() => void submitRehearsal()}>Simpan sesi</button>
                   <button className={btnGhost} onClick={() => setRf({ ...rf, open: false })}>Batal</button>
                 </div>
               </div>
@@ -809,8 +931,8 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             </div>
           </section>
           )}
-        </aside>
       </div>
+      {summary && <SaveSummary data={summary.data} onConfirm={(alsoPair) => closeSummary({ alsoPair })} onClose={() => closeSummary(null)} />}
       {saved && <SavedDialog onStay={() => setSaved(false)} />}
     </div>
   );

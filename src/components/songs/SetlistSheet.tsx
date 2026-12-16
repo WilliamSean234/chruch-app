@@ -10,23 +10,24 @@ import { pairTitle } from "@/lib/announcement";
 import { STAFF_AUDIENCES } from "@/lib/notifyAudience";
 import { dayShort, hm } from "@/lib/ui";
 import type { SetlistView } from "@/lib/setlist";
+import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, SECTIONS, buildShareText, nextStepName, parseSongList, type SongDraft } from "@/lib/setlistRules";
 
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; url: string; kept: boolean };
-type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; chords: DChord[]; open: boolean };
+type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; songKey: string; chords: DChord[]; open: boolean };
 
 let seq = 0;
 const nk = () => `k${++seq}`;
-const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", chords: [], open: true });
+const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "", chords: [], open: true });
 const fromDraft = (s: SongDraft): DSong => ({ ...blank(), ...s, open: false });
 const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
-  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, note: s.note, open: false,
+  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, note: s.note, songKey: s.songKey, open: false,
   // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
   chords: s.chords.map((c) => ({ key: nk(), id: c.id, instrument: c.instrument, custom: !(INSTRUMENTS as readonly string[]).includes(c.instrument), url: c.url ?? "", kept: c.url === undefined })),
 }));
 const isBlank = (s: DSong) => !s.title.trim() && !s.artist.trim() && !s.youtubeUrl.trim() && !s.note.trim() && s.arrangement.length === 0 && s.chords.length === 0;
 const toBody = (songs: DSong[]) => songs.map((s) => ({
-  id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(),
+  id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey,
   chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument.trim(), url: c.url.trim() || undefined })),
 }));
 const fmt = (iso: string) => `${dayShort(new Date(iso))} ${hm(iso)}`;
@@ -49,6 +50,9 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const [pasteText, setPasteText] = useState("");
   const [waText, setWaText] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [summary, setSummary] = useState<{ data: SummaryData; resolve: (ok: boolean) => void } | null>(null);
+  const askSummary = (data: SummaryData) => new Promise<boolean>((resolve) => setSummary({ data, resolve }));
+  const closeSummary = (ok: boolean) => setSummary((cur) => { cur?.resolve(ok); return null; });
 
   const sig = (s: DSong[], f: string) => JSON.stringify([toBody(s.filter((x) => !isBlank(x))), f.trim()]);
   const load = async () => {
@@ -73,6 +77,26 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
     const bad = list.findIndex((s) => !s.title.trim());
     if (bad >= 0) { setErr(`Lagu ${bad + 1} belum diberi judul.`); patch(list[bad]!.key, { open: true }); return false; }
     for (const [i, s] of list.entries()) for (const c of s.chords) if (!c.id && !c.url.trim()) { setErr(`Tempel tautan Google Drive untuk chord ${c.instrument || "baru"} pada lagu ${i + 1}, atau hapus barisnya.`); patch(s.key, { open: true }); return false; }
+    // "Periksa sebelum menyimpan": lagu yang ditambah, diubah, dihapus, atau berpindah urutan
+    const old = fromView(view);
+    const sigOf = (x: DSong) => JSON.stringify(toBody([x])[0], (k, v) => (k === "id" ? undefined : v));
+    const oldBy = new Map(old.map((x) => [x.id, x]));
+    const changes: SummaryChange[] = [];
+    for (const x of list) {
+      const o = x.id ? oldBy.get(x.id) : undefined;
+      if (!o) changes.push({ label: "Ditambah", to: x.title.trim() });
+      else if (sigOf(o) !== sigOf(x)) changes.push({ label: "Diubah", from: o.title.trim() !== x.title.trim() ? o.title.trim() : undefined, to: x.title.trim() });
+    }
+    for (const o of old) if (!list.some((x) => x.id === o.id)) changes.push({ label: "Dihapus", to: o.title.trim() });
+    const keptOld = old.filter((o) => list.some((x) => x.id === o.id)).map((o) => o.id).join();
+    const keptNew = list.filter((x) => x.id && oldBy.has(x.id)).map((x) => x.id).join();
+    if (keptOld !== keptNew) changes.push({ label: "Urutan", to: "Urutan lagu diubah" });
+    if (view.canSeeLinks && (folder.trim() || null) !== (view.folderUrl || null)) changes.push({ label: "Folder chord", to: folder.trim() ? "Tautan folder diperbarui" : "Tautan folder dihapus" });
+    if (changes.length > 0) {
+      const shown = changes.length > 14 ? [...changes.slice(0, 14), { label: "Lainnya", to: `${changes.length - 14} perubahan lagi` }] : changes;
+      const effects: SummaryEffect[] = view.services.length > 1 ? [{ tone: "info", text: `Daftar lagu ini berlaku untuk ${view.services.map((x) => x.title).join(" dan ")}.` }] : [];
+      if (!(await askSummary({ title: "Periksa sebelum menyimpan", subtitle: heading, changes: shown, effects }))) return false;
+    }
     setBusy(true); setErr(null);
     const r = await callApi("PUT", `/api/v1/events/${eventId}/songs`, { baseVersion: view.version, ...(view.canSeeLinks ? { folderUrl: folder.trim() || null } : {}), songs: toBody(list) });
     setBusy(false);
@@ -98,7 +122,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const heading = view ? `${pairTitle(view.services.map((s) => s.title))} · ${dayShort(new Date(view.services[0]?.startsAt ?? startsAt))}` : eventTitle;
   const openWa = () => {
-    const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim() }));
+    const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey }));
     if (!list.length) { showToast("Isi daftar lagu dulu.", "error"); return; }
     setWaText(buildShareText(heading, list));
   };
@@ -202,6 +226,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
           </div>
         )}
       </Modal>
+      {summary && <SaveSummary data={summary.data} onConfirm={() => closeSummary(true)} onClose={() => closeSummary(false)} />}
       {shareOpen && view && <ShareSongs eventId={eventId} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); await load(); }} />}
     </>
   );

@@ -15,9 +15,65 @@ export const SECTIONS = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Interlude", 
 /** Pilihan instrumen untuk chord. "Semua" = berlaku untuk semua posisi (mis. partitur lengkap). Teks bebas lain tetap boleh. */
 export const INSTRUMENTS = ["Piano", "Violin", "Drum", "Bass", "Gitar", "Kajon", "Vokal", "Semua"] as const;
 
-export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string };
+export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string };
 
-export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "" });
+export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "" });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Nada dasar
+
+/** Pilihan nada dasar untuk daftar pilihan: mayor lalu minor. Ketikan bebas tetap dibaca lewat normalizeKey. */
+export const KEY_ROOTS = ["C", "C#", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
+export const KEYS = [...KEY_ROOTS, ...KEY_ROOTS.map((k) => `${k}m`)] as const;
+
+/** "g" → "G", "bbm" → "Bbm", "F♯ minor" → "F#m"; null bila bukan nada. Kosong = null juga. */
+export function normalizeKey(raw: string): string | null {
+  const m = /^\s*([A-Ga-g])\s*([#♯♭b])?\s*(m|min|minor|mayor|major|maj)?\s*$/i.exec(raw.replace(/\bmajor\b/i, "maj"));
+  if (!m) return null;
+  const acc = m[2] === "♯" ? "#" : m[2] === "♭" || (m[2] ?? "").toLowerCase() === "b" ? "b" : m[2] ?? "";
+  const q = (m[3] ?? "").toLowerCase();
+  return `${m[1]!.toUpperCase()}${acc}${q === "m" || q === "min" || q === "minor" ? "m" : ""}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Perpustakaan lagu: pencocokan judul
+
+/** Berapa bulan ke belakang untuk "dipakai berapa kali". */
+export const USAGE_MONTHS = 4;
+/** Batas judul dianggap mirip (0..1). */
+export const SIMILAR_MIN = 0.8;
+
+const words = (t: string): string[] =>
+  t.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+
+/** Kunci judul untuk mencegah dobel: tanpa huruf besar, aksen, tanda baca, dan spasi ("Be Still!" = "bestill"). */
+export const libraryKey = (title: string): string => words(title).join("");
+
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** Kemiripan dua judul, 0..1. 1 = sama (setelah dirapikan). Judul yang memuat judul lain utuh (≥2 kata) dihitung 0,9, mis. tambahan "(Live)". */
+export function titleSimilarity(a: string, b: string): number {
+  const ka = libraryKey(a), kb = libraryKey(b);
+  if (!ka || !kb) return 0;
+  if (ka === kb) return 1;
+  const wa = words(a), wb = words(b);
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  const contained = short.length >= 2 && short.every((w) => long.includes(w)) ? 0.9 : 0;
+  const ratio = 1 - editDistance(ka, kb) / Math.max(ka.length, kb.length);
+  return Math.max(contained, ratio);
+}
+
+export type TitleMatch = "SAME" | "SIMILAR" | "NONE";
+export const matchKind = (sim: number): TitleMatch => (sim >= 1 ? "SAME" : sim >= SIMILAR_MIN ? "SIMILAR" : "NONE");
 
 const YT_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"]);
 
@@ -163,14 +219,17 @@ export function parseSongList(text: string): SongDraft[] {
     const onlyUrl = isOnlyUrl(line);
     const paren = /^\((.*)\)$/.exec(line) ?? /^\[(.*)\]$/.exec(line);
     const labelled = /^(?:alur|urutan|susunan)\s*:\s*(.+)$/i.exec(line);
+    const keyed = /^(?:nada dasar|nada|kunci|key)\s*[:=]?\s*(\S{1,6})$/i.exec(line);
     const bareArr = onlyUrl || paren ? null : parseArrangement(line);
     // tanpa nomor: baris pertama setelah baris kosong = lagu baru, bila jelas lagu (ada tautan, alur, atau " – " penyanyi di baris itu atau tepat di bawahnya)
-    if (!numbered && wasBlank && !onlyUrl && !paren && !labelled && !bareArr) {
+    if (!numbered && wasBlank && !onlyUrl && !paren && !labelled && !bareArr && !keyed) {
       if (/https?:\/\//i.test(line) || /\([^()]*\)\s*$/.test(line) || /\s[–—-]\s/.test(line) || isDetail(lines[i + 1])) start(line);
       continue;
     }
     if (!cur) continue; // judul pesan atau salam sebelum lagu pertama
     const song: SongDraft = cur;
+    const k = keyed ? normalizeKey(keyed[1]!) : null;
+    if (k) { song.songKey = k; continue; }
     if (onlyUrl || /https?:\/\//i.test(line)) {
       for (const u of line.match(URL_RE) ?? [line]) { const y = normalizeYoutube(u); if (y && !song.youtubeUrl) { song.youtubeUrl = y; break; } }
       continue;
@@ -196,6 +255,7 @@ export function buildShareText(heading: string, songs: SongDraft[]): string {
     lines.push(`${i + 1}. *${title}*`);
     if (s.youtubeUrl) lines.push(s.youtubeUrl);
     if (s.arrangement.length) lines.push(`(${s.arrangement.join(" – ")})`);
+    if (s.songKey) lines.push(`Nada dasar: ${s.songKey}`);
     if (s.note) lines.push(`Catatan: ${s.note}`);
     lines.push("");
   });
@@ -204,7 +264,7 @@ export function buildShareText(heading: string, songs: SongDraft[]): string {
 
 /** Tanda isi daftar untuk memutuskan apakah ada yang berubah (tanpa tautan chord, karena tidak selalu terlihat oleh penyimpan). */
 export const songsSignature = (songs: SongDraft[]): string =>
-  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim()]));
+  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim(), s.songKey]));
 
 /** Nama langkah berikutnya bila bagian yang sama diketuk lagi: "Chorus" lalu "Chorus 2", "Chorus 3". */
 export function nextStepName(current: string[], name: string): string {

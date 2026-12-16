@@ -9,17 +9,22 @@ export async function confirmDiscard(dirty: boolean): Promise<boolean> {
   return askConfirm("Buang perubahan? Isian yang belum disimpan akan hilang.", { confirmLabel: "Buang", danger: true });
 }
 
+/** Dialog yang sedang terbuka, dari yang paling bawah. Esc hanya menutup yang paling atas, jadi dialog di atas dialog tidak ikut menutup yang di bawahnya. */
+const openModals: symbol[] = [];
+
 /** Dialog bergulir untuk formulir. Ditutup lewat tombol atau Esc (klik di luar tidak menutup, supaya isian tidak hilang). */
 export default function Modal({ title, onClose, footer, wide, dirty = false, children }: {
   title: string; onClose: () => void; footer?: React.ReactNode; wide?: boolean; /** true bila ada isian belum disimpan: menutup (✕ atau Esc) meminta konfirmasi dulu */ dirty?: boolean; children: React.ReactNode;
 }) {
   const close = useCallback(async () => { if (await confirmDiscard(dirty)) onClose(); }, [dirty, onClose]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") void close(); };
+    const me = Symbol("modal");
+    openModals.push(me);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && openModals[openModals.length - 1] === me) void close(); };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; const i = openModals.indexOf(me); if (i >= 0) openModals.splice(i, 1); };
   }, [close]);
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#171a2c]/40 p-4 backdrop-blur-[2px]">

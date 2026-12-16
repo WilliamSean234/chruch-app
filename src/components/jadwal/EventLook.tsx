@@ -13,7 +13,7 @@ const MARK_RED = "#C41E3A";
  * "Otomatis" = warna menurut jenis acara (Ibadah Minggu, Fellowship, dll.), seperti biasa.
  * Di kiri ada pratinjau tanggal yang langsung berubah mengikuti pilihan.
  */
-export default function EventLook({ title, value, onChange, disabled }: { title: string; value: EventLookValue; onChange: (v: EventLookValue) => void; disabled?: boolean }) {
+export default function EventLook({ title, value, onChange, disabled, showMarker = true }: { title: string; value: EventLookValue; onChange: (v: EventLookValue) => void; disabled?: boolean; /** Penanda tanggal hanya relevan untuk acara khusus; ibadah rutin tidak menampilkannya (kecuali sudah terpasang). */ showMarker?: boolean }) {
   const tone = toneFor(title, value.colorKey || undefined);
   const colorName = value.colorKey ? EVENT_COLORS[value.colorKey as keyof typeof EVENT_COLORS]?.label ?? "Otomatis" : "Otomatis";
   const swatch = (on: boolean) => `relative grid size-9 place-items-center rounded-full transition-transform disabled:opacity-60 ${on ? "scale-110 ring-2 ring-offset-2 ring-[var(--ink)]" : "hover:scale-105"}`;
@@ -56,7 +56,7 @@ export default function EventLook({ title, value, onChange, disabled }: { title:
       </div>
 
       {/* Penanda */}
-      <div>
+      {(showMarker || !!value.marker) && <div>
         <p className="text-[13px] font-bold">Penanda tanggal <span className="font-semibold text-[var(--ink-2)]">· untuk acara khusus</span></p>
         <div className="mt-2 grid grid-cols-3 gap-2 min-[420px]:grid-cols-6" role="radiogroup" aria-label="Penanda tanggal">
           <button type="button" role="radio" aria-checked={!value.marker} className={tile(!value.marker)} onClick={() => onChange({ ...value, marker: "" })}>
@@ -68,7 +68,7 @@ export default function EventLook({ title, value, onChange, disabled }: { title:
             </button>
           ))}
         </div>
-      </div>
+      </div>}
     </fieldset>
   );
 }

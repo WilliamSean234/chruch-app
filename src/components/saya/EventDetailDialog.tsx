@@ -35,6 +35,7 @@ export type DialogTarget = {
 };
 
 type Got = { id: string; res: "ok"; d: Detail } | { id: string; res: "gone" | "error" };
+const tabBtn = (on: boolean) => `h-10 flex-1 rounded-full text-[13.5px] font-bold ${on ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`;
 const sectionTitle = "text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]";
 const get = async (id: string): Promise<Got> => {
   try {
@@ -53,6 +54,8 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
   const [details, setDetails] = useState<Detail[]>([]);
   const [hidden, setHidden] = useState<RehearsalEvent[]>([]); // acara yang detailnya belum bisa dilihat (draf)
   const [state, setState] = useState<"loading" | "ok" | "gone" | "error">("loading");
+  const [tab, setTab] = useState<"saya" | "petugas" | "lagu">("saya");
+  const [openT, setOpenT] = useState<Record<string, boolean>>({}); // tim yang dibuka/ditutup manual; bawaan: hanya tim saya yang terbuka
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose; // supaya efek di bawah tidak berjalan ulang (dan merebut fokus) tiap induknya tampil ulang
@@ -121,7 +124,15 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
   const st = STATUS_LABEL[target.status] ?? STATUS_LABEL.DRAFT;
   const first = details[0];
   const single = details.length === 1;
+  const isMe = (seat: SeatLite) => !!myPersonId && seat.person?.id === myPersonId;
+  const mine = sections.flatMap((g) => g.seats.filter(isMe).map((seat) => ({ team: g.title, label: seat.label })));
+  const showSongs = !isRehearsal && single && !!first?.songs && first.status !== "CANCELLED";
+  const hasTabs = !isRehearsal && single;
+  const avail: ("saya" | "petugas" | "lagu")[] = hasTabs ? [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(showSongs ? (["lagu"] as const) : [])] : ["petugas"];
+  const view = avail.includes(tab) ? tab : avail[0]!;
+  const teamOpen = (g: { title: string; seats: SeatLite[] }) => openT[g.title] ?? (g.seats.some(isMe) || sections.length === 1);
   const myTeams = first ? first.seats.filter((x) => myPersonId && x.person?.id === myPersonId).map((x) => x.teamTypeId) : []; // latihan khusus tim lain tidak ditampilkan di jadwal ibadah saya
+  const myRehearsals = !isRehearsal && first ? first.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))) : [];
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -165,54 +176,74 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
               </div>
             )}
 
-            {(!isRehearsal || single) && (first.theme || first.padus) && (
+            {hasTabs && avail.length > 1 && (
+              <div role="tablist" aria-label="Bagian rincian" className="flex gap-1 rounded-full bg-[var(--bg)] p-1">
+                {avail.map((k) => (
+                  <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setTab(k)} className={tabBtn(view === k)}>
+                    {k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : "Lagu"}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Saya: posisi dan latihan saya, lalu tema */}
+            {hasTabs && view === "saya" && (
+              <>
+                <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--primary-soft)] p-3.5">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.07em] text-[var(--primary-ink)]">Posisi saya</span>
+                  {mine.map((m, i) => <span key={i} className="text-[15px] font-extrabold text-[var(--primary-ink)]">{m.label}<span className="font-semibold"> · {m.team}</span></span>)}
+                </div>
+                <RehearsalList items={myRehearsals} />
+              </>
+            )}
+
+            {(!isRehearsal || single) && (!hasTabs || view === "saya" || !avail.includes("saya")) && (first.theme || first.padus) && (
               <div className="flex flex-col gap-2">
                 {first.theme && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Tema</span><span className="whitespace-pre-line break-words text-sm font-bold">{first.theme}</span></div>}
                 {first.padus && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Padus</span><span className="break-words text-sm font-bold">{first.padus}</span></div>}
               </div>
             )}
 
-            {!isRehearsal && single && first.songs && first.status !== "CANCELLED" && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-2.5"><span className={sectionTitle}>Lagu ibadah</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-                <SongsCard songs={first.songs} eventTitle={first.title} startsAt={first.startsAt} />
-              </div>
-            )}
+            {/* Lagu */}
+            {showSongs && view === "lagu" && <SongsCard songs={first.songs!} eventTitle={first.title} startsAt={first.startsAt} />}
 
-            {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
-            {sections.length === 0 && <p className="m-0 text-[13px] text-[var(--ink-2)]">{isRehearsal ? "Belum ada petugas yang wajib latihan." : "Belum ada petugas yang dijadwalkan."}</p>}
-            {sections.map((s) => (
-              <div key={s.title} className="flex flex-col gap-2">
-                <div className="flex items-center gap-2.5"><span className={sectionTitle}>{s.title}</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-                {s.seats.map((seat) => (
-                  <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
-                    <span className="flex items-center gap-2 text-right font-bold">
-                      {myPersonId && seat.person?.id === myPersonId && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                      {seat.person?.name}
-                      {seat.person && seat.ministryName === "Pembicara" && (
-                        <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={seat.person.originChurch ?? undefined}>{seat.person.origin === "LUAR" ? "Luar" : "Dalam"}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ))}
-            {isRehearsal && hidden.length > 0 && <p className="m-0 text-xs font-medium text-[var(--ink-2)]">Petugas {hidden.map((e) => e.title).join(", ")} baru terlihat setelah acaranya diterbitkan.</p>}
+            {/* Petugas: tim saya terbuka, tim lain dilipat */}
+            {view === "petugas" && (
+              <>
+                {hasTabs && mine.length === 0 && <RehearsalList items={myRehearsals} />}
+                {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
+                {sections.length === 0 && <p className="m-0 text-[13px] text-[var(--ink-2)]">{isRehearsal ? "Belum ada petugas yang wajib latihan." : "Belum ada petugas yang dijadwalkan."}</p>}
+                {sections.map((g) => {
+                  const open = teamOpen(g);
+                  const people = g.seats.filter((x) => x.person).length;
+                  return (
+                    <div key={g.title} className="flex flex-col gap-2">
+                      <button type="button" aria-expanded={open} onClick={() => setOpenT((o) => ({ ...o, [g.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
+                        <span className={sectionTitle}>{g.title}</span>
+                        {g.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                        <span className="h-px flex-1 bg-[#E8E4D6]" />
+                        <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+                      </button>
+                      {open && g.seats.map((seat) => (
+                        <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
+                          <span className="flex items-center gap-2 text-right font-bold">
+                            {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                            {seat.person?.name}
+                            {seat.person && seat.ministryName === "Pembicara" && (
+                              <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={seat.person.originChurch ?? undefined}>{seat.person.origin === "LUAR" ? "Luar" : "Dalam"}</span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+                {isRehearsal && hidden.length > 0 && <p className="m-0 text-xs font-medium text-[var(--ink-2)]">Petugas {hidden.map((e) => e.title).join(", ")} baru terlihat setelah acaranya diterbitkan.</p>}
+              </>
+            )}
 
             {isRehearsal && target.session && <ResultNote key={target.session.id} session={target.session} />}
-
-            {!isRehearsal && first.rehearsals.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-2.5"><span className={sectionTitle}>Latihan</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-                {first.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))).map((r) => (
-                  <div key={r.id} className="flex items-start justify-between gap-3 text-sm">
-                    <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
-                    <span className="text-right font-bold">{dayLong(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </>
         )}
 
@@ -224,6 +255,22 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
 
         {target.canAttend && <Link href={`/hadir/${target.eventId}`} className="flex h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">Isi kehadiran</Link>}
       </div>
+    </div>
+  );
+}
+
+/** Jadwal latihan yang relevan bagi saya. Tidak menampilkan apa pun bila kosong. */
+function RehearsalList({ items }: { items: Detail["rehearsals"] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2.5"><span className={sectionTitle}>Latihan</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
+      {items.map((r) => (
+        <div key={r.id} className="flex items-start justify-between gap-3 text-sm">
+          <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
+          <span className="text-right font-bold">{dayLong(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
+        </div>
+      ))}
     </div>
   );
 }

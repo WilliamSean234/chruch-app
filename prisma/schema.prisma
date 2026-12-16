@@ -896,10 +896,14 @@ model EventSong {
   arrangement String[] @default([]) // alur lagu berurutan: Intro, Verse, Chorus, ...
   medley      Boolean  @default(false) // lagu gabungan (judulnya memuat beberapa lagu)
   note        String?
+  songKey     String? // nada dasar acara ini (mis. G, Am); opsional
+  libraryId   String? // lagu di perpustakaan yang sama; dipakai untuk riwayat pemakaian
   setlist     EventSetlist @relation(fields: [setlistId], references: [id], onDelete: Cascade)
+  library     LibrarySong? @relation(fields: [libraryId], references: [id], onDelete: SetNull)
   chords      EventSongChord[]
 
   @@index([setlistId, position])
+  @@index([libraryId])
 }
 
 model EventSongChord { // satu berkas PDF chord di Google Drive untuk satu instrumen; yang disimpan hanya id berkasnya
@@ -911,6 +915,39 @@ model EventSongChord { // satu berkas PDF chord di Google Drive untuk satu instr
   createdById String?
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   song        EventSong @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@index([songId])
+}
+
+model LibrarySong { // perpustakaan lagu gereja: satu baris per lagu (medley dimasukkan satu per satu)
+  id          String   @id @default(uuid())
+  tenantId    String
+  title       String
+  titleKey    String // judul tanpa huruf besar, aksen, tanda baca, dan spasi; mencegah lagu dobel
+  artist      String?
+  youtubeUrl  String?
+  defaultKey  String? // nada dasar yang biasa dipakai, opsional
+  arrangement String[] @default([]) // alur standar; bisa diubah per acara
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  editedById  String?
+  editedAt    DateTime @default(now()) @db.Timestamptz(3)
+  chords      LibraryChord[]
+  uses        EventSong[]
+
+  @@unique([tenantId, titleKey])
+}
+
+model LibraryChord { // chord PDF (Google Drive) untuk satu instrumen dan satu nada dasar; yang disimpan hanya id berkasnya
+  id          String   @id @default(uuid())
+  tenantId    String
+  songId      String
+  instrument  String
+  songKey     String? // nada dasar chord ini; kosong = tidak diketahui
+  driveFileId String
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  song        LibrarySong @relation(fields: [songId], references: [id], onDelete: Cascade)
 
   @@index([songId])
 }

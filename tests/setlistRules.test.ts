@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildShareText, chordIsMine, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { KEYS, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -112,4 +112,35 @@ test("mengetuk bagian yang sama lagi menambah nomor", () => {
   assert.equal(nextStepName(["Intro", "Chorus"], "Chorus"), "Chorus 2");
   assert.equal(nextStepName(["Chorus", "Verse", "Chorus 2"], "Chorus"), "Chorus 3");
   assert.equal(nextStepName(["Coda 2x"], "Coda"), "Coda 2");
+});
+
+test("nada dasar: dirapikan, yang bukan nada ditolak", () => {
+  assert.equal(normalizeKey("g"), "G");
+  assert.equal(normalizeKey(" F♯ minor "), "F#m");
+  assert.equal(normalizeKey("bb"), "Bb");
+  assert.equal(normalizeKey("bm"), "Bm");
+  assert.equal(normalizeKey("Bbm"), "Bbm");
+  assert.equal(normalizeKey("C mayor"), "C");
+  assert.equal(normalizeKey("H"), null);
+  assert.equal(normalizeKey("Cmaj7"), null);
+  assert.equal(normalizeKey(""), null);
+  assert.ok(KEYS.every((k) => normalizeKey(k) === k));
+});
+
+test("judul: sama setelah dirapikan, mirip, dan beda", () => {
+  assert.equal(libraryKey("Be  Still!"), libraryKey("bestill"));
+  assert.equal(libraryKey("Yesus Kau Sungguh Baik"), libraryKey("yesus, kau sungguh baik"));
+  assert.equal(matchKind(titleSimilarity("Lagu Contoh Pertama", "lagu contoh pertama")), "SAME");
+  assert.equal(matchKind(titleSimilarity("Lagu Contoh Pertama", "Lagu Contoh Pertama (Live)")), "SIMILAR");
+  assert.equal(matchKind(titleSimilarity("Lagu Contoh Pertama", "Lagu Contoh Pertma")), "SIMILAR"); // salah ketik
+  assert.equal(matchKind(titleSimilarity("Lagu Contoh Pertama", "Lagu Contoh Ketiga")), "NONE");
+  assert.equal(matchKind(titleSimilarity("Kasih", "Kasih Setia")), "NONE"); // satu kata tidak dianggap termuat
+  assert.equal(titleSimilarity("", "Apa saja"), 0);
+});
+
+test("nada dasar ikut dibaca dan ikut dibagikan ke WhatsApp", () => {
+  const songs = parseSongList("1. Lagu Contoh Satu – Penyanyi A\n(Intro – Verse – Chorus)\nNada dasar: g\n\n2. Lagu Contoh Dua\nKey: Bb");
+  assert.deepEqual(songs.map((s) => s.songKey), ["G", "Bb"]);
+  assert.equal(parseSongList(buildShareText("Ibadah", songs))[0]!.songKey, "G");
+  assert.match(buildShareText("Ibadah", songs), /Nada dasar: G/);
 });
