@@ -9,7 +9,7 @@ import { CategoryChip, CategoryFilterBar, KeySelect, UsageChip, UsageList, type 
 
 /** Lagu yang dipilih dari perpustakaan, siap dimasukkan ke daftar acara. Chord yang dipilih hanya berupa rujukan; tautannya tidak dikirim ke klien. */
 export type PickedSong = {
-  libraryId: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; songKey: string; category: SongCategory;
+  libraryId: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; songKey: string; category: SongCategory; hymnCode: string;
   chords: { libraryChordId: string; instrument: string }[];
 };
 
@@ -38,7 +38,7 @@ export default function LibraryPicker({ inList, onPick, onClose }: { inList: str
   const taken = useMemo(() => new Set(inList), [inList]);
   const list = useMemo(() => {
     const n = libraryKey(q);
-    return (data?.songs ?? []).filter((s) => (cat === "all" || s.category === cat) && (!n || libraryKey(s.title).includes(n) || libraryKey(s.artist).includes(n)));
+    return (data?.songs ?? []).filter((s) => (cat === "all" || s.category === cat) && (!n || libraryKey(s.title).includes(n) || libraryKey(s.artist).includes(n) || libraryKey(s.hymnCode).includes(n)));
   }, [data, q, cat]);
   const chosen = (data?.songs ?? []).filter((s) => sel[s.id]);
 
@@ -55,7 +55,7 @@ export default function LibraryPicker({ inList, onPick, onClose }: { inList: str
 
   const confirm = () => onPick(chosen.map((s) => {
     const c = sel[s.id]!;
-    return { libraryId: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, songKey: c.key, category: s.category, chords: s.chords.filter((x) => c.chordIds.includes(x.id)).map((x) => ({ libraryChordId: x.id, instrument: x.instrument })) };
+    return { libraryId: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, songKey: c.key, category: s.category, hymnCode: s.hymnCode, chords: s.chords.filter((x) => c.chordIds.includes(x.id)).map((x) => ({ libraryChordId: x.id, instrument: x.instrument })) };
   }));
 
   return (
@@ -84,7 +84,7 @@ export default function LibraryPicker({ inList, onPick, onClose }: { inList: str
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="flex flex-wrap items-baseline gap-x-2"><b className="text-sm">{s.title}</b>{s.artist && <span className="text-[13px] font-semibold text-[var(--ink-2)]">{s.artist}</span>}</span>
                     <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
-                      <CategoryChip value={s.category} />
+                      <CategoryChip value={s.category} code={s.hymnCode} />
                       {s.defaultKey && <span className="rounded-full bg-white px-2 py-0.5 text-[var(--primary-ink)]">Nada {s.defaultKey}</span>}
                       {s.chords.length > 0 && <span className="rounded-full bg-white px-2 py-0.5 text-[var(--ink-2)]">{s.chords.length} chord</span>}
                       {disabled && <span className="rounded-full bg-[var(--bg)] px-2 py-0.5 text-[var(--ink-2)]">Sudah di daftar ini</span>}

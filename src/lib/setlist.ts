@@ -12,7 +12,7 @@ import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
 import type { StaffAudience } from "./notifyAudience";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, instrumentOfSeat, normalizeKey, normalizeYoutube,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, instrumentOfSeat, normalizeKey, normalizeYoutube,
 } from "./setlistRules";
 
 /**
@@ -44,6 +44,8 @@ const songBody = z.object({
   songKey: z.string().trim().max(8).default(""),
   /** HYMN atau NON_HYMN. */
   category: z.enum(CATEGORIES).default("NON_HYMN"),
+  /** Kode hymn (mis. "KPPK 326"), opsional; dibuang bila kategorinya bukan Hymn. */
+  hymnCode: z.string().trim().max(LIMIT.hymnCode).default(""),
   /** Lagu di perpustakaan yang sama; tidak dikirim = tetap seperti sebelumnya. */
   libraryId: z.string().uuid().nullable().optional(),
   chords: z.array(chordBody).max(MAX_CHORDS_PER_SONG).default([]),
@@ -102,7 +104,7 @@ export type SetlistView = {
   /** Ibadah yang memakai daftar ini (Ibadah Minggu 1 dan 2 berbagi satu daftar). */
   services: { id: string; title: string; startsAt: string }[];
   songs: {
-    id: string; position: number; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: "HYMN" | "NON_HYMN";
+    id: string; position: number; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: "HYMN" | "NON_HYMN"; hymnCode: string;
     /** Id lagu di perpustakaan (hanya untuk yang boleh menyusun). */
     libraryId: string | null;
     chords: { id: string; instrument: string; mine: boolean; url?: string }[];
@@ -129,7 +131,7 @@ async function viewOf(u: AuthUser, ctx: Ctx, acc: Awaited<ReturnType<typeof acce
     canWrite: acc.canWrite, canSeeLinks: acc.penjadwal,
     services: ctx.events.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt.toISOString() })),
     songs: (s?.songs ?? []).map((x) => ({
-      id: x.id, position: x.position, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "", category: asCategory(x.category),
+      id: x.id, position: x.position, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "", category: asCategory(x.category), hymnCode: hymnCodeFor(x.category, x.hymnCode),
       libraryId: acc.canWrite ? x.libraryId : null,
       chords: x.chords.map((c) => ({ id: c.id, instrument: c.instrument, mine: chordIsMine(c.instrument, acc.instruments), ...(acc.penjadwal ? { url: driveLink(c.driveFileId) } : {}) })),
     })),
@@ -146,8 +148,8 @@ export async function getSetlist(u: AuthUser, eventId: string): Promise<SetlistV
   return viewOf(u, ctx, await accessOf(u, ctx));
 }
 
-const normSig = (songs: { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: string; libraryId: string | null; chords: { instrument: string; driveFileId: string }[] }[]) =>
-  JSON.stringify(songs.map((s) => [s.title, s.artist, s.youtubeUrl, s.arrangement, s.medley, s.medleyGroup, s.note, s.songKey, s.category, s.libraryId, s.chords.map((c) => [c.instrument, c.driveFileId])]));
+const normSig = (songs: { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: string; hymnCode: string; libraryId: string | null; chords: { instrument: string; driveFileId: string }[] }[]) =>
+  JSON.stringify(songs.map((s) => [s.title, s.artist, s.youtubeUrl, s.arrangement, s.medley, s.medleyGroup, s.note, s.songKey, s.category, s.hymnCode, s.libraryId, s.chords.map((c) => [c.instrument, c.driveFileId])]));
 
 /** Penyusun yang berhak mengubah daftar lagu acara ini (PIC acara atau Penjadwal), lengkap dengan lagu dan chord yang tersimpan. Dipakai perpustakaan lagu. */
 export async function writableSetlist(u: AuthUser, eventId: string) {
@@ -196,11 +198,11 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
     const songKey = s.songKey ? normalizeKey(s.songKey) : "";
     if (songKey === null) throw badRequest(`Nada dasar lagu ${i + 1} tidak dikenali. Pilih dari daftar, mis. G atau Am.`);
     const wantLib = s.libraryId === undefined ? old?.libraryId ?? null : s.libraryId;
-    return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, libraryId: wantLib && libSongs.has(wantLib) ? wantLib : null, chords };
+    return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: wantLib && libSongs.has(wantLib) ? wantLib : null, chords };
   });
 
   const curGroups = canonMedleyGroups(cur?.songs ?? []);
-  const before = normSig((cur?.songs ?? []).map((s, i) => ({ title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: curGroups[i]!, note: s.note ?? "", songKey: s.songKey ?? "", category: s.category, libraryId: s.libraryId, chords: s.chords })));
+  const before = normSig((cur?.songs ?? []).map((s, i) => ({ title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: curGroups[i]!, note: s.note ?? "", songKey: s.songKey ?? "", category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: s.libraryId, chords: s.chords })));
   const same = before === normSig(songs) && !!cur;
   if (same || (!cur && songs.length === 0)) return { view: await getSetlist(u, eventId), changed: null };
 
@@ -218,7 +220,7 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
   await prisma.eventSong.deleteMany({ where: { setlistId: sid, id: { notIn: songs.flatMap((s) => (s.id ? [s.id] : [])) } } });
   for (let i = 0; i < songs.length; i += 5) {
     await Promise.all(songs.slice(i, i + 5).map(async (s, j) => {
-      const data = { position: i + j + 1, title: s.title, artist: s.artist || null, youtubeUrl: s.youtubeUrl || null, arrangement: s.arrangement, medley: s.medley, medleyGroup: s.medleyGroup, note: s.note || null, songKey: s.songKey || null, category: s.category, libraryId: s.libraryId };
+      const data = { position: i + j + 1, title: s.title, artist: s.artist || null, youtubeUrl: s.youtubeUrl || null, arrangement: s.arrangement, medley: s.medley, medleyGroup: s.medleyGroup, note: s.note || null, songKey: s.songKey || null, category: s.category, hymnCode: s.hymnCode || null, libraryId: s.libraryId };
       const songId = s.id ? (await prisma.eventSong.update({ where: { id: s.id }, data }), s.id) : (await prisma.eventSong.create({ data: { ...data, tenantId: u.tenantId, setlistId: sid } })).id;
       await prisma.eventSongChord.deleteMany({ where: { songId, id: { notIn: s.chords.flatMap((c) => (c.id ? [c.id] : [])) } } });
       for (const c of s.chords) {

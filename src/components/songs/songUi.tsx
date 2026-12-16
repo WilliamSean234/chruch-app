@@ -119,10 +119,23 @@ export function CategoryToggle({ value, onChange, className = "" }: { value: Son
   );
 }
 
-/** Label kecil kategori lagu. */
-export function CategoryChip({ value }: { value: SongCategory | undefined }) {
+/** Label kecil kategori lagu. Lagu Hymn yang punya kode (mis. "KPPK 326") menampilkannya di label yang sama, terpisah dari judul. */
+export function CategoryChip({ value, code }: { value: SongCategory | undefined; code?: string }) {
   const hymn = asCategory(value) === "HYMN";
-  return <span className={`whitespace-nowrap rounded-md px-1.5 py-px text-[11px] font-extrabold ${hymn ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{hymn ? "HYMN" : "NON-HYMN"}</span>;
+  const c = hymn ? (code ?? "").trim() : "";
+  return <span className={`whitespace-nowrap rounded-md px-1.5 py-px text-[11px] font-extrabold ${hymn ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{hymn ? "HYMN" : "NON-HYMN"}{c && ` · ${c}`}</span>;
+}
+
+/** Kolom kode hymn (opsional), hanya muncul bila kategorinya Hymn. */
+export function HymnCodeField({ category, value, onChange }: { category: SongCategory | undefined; value: string; onChange: (v: string) => void }) {
+  if (asCategory(category) !== "HYMN") return null;
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[12px] font-bold text-[var(--ink-2)]">Kode hymn (opsional)</span>
+      <input value={value} maxLength={LIMIT.hymnCode} onChange={(e) => onChange(e.target.value)} placeholder="mis. KPPK 326 atau IJK 12" autoCapitalize="characters"
+        className="h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)] sm:max-w-[300px]" />
+    </label>
+  );
 }
 
 /** Pilihan satu dari beberapa, tersambung dalam satu pita, dengan judul kecil di atasnya. Dipakai untuk saringan daftar. */

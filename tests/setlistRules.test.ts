@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, medleyPartners, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, emptySong, hymnCodeFor, medleyNumbering, medleyPartners, normalizeHymnCode, splitHymnCode, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -162,10 +162,77 @@ test("medley berpasangan: grup dirapikan, grup sendirian dibuang, pasangan dan t
   assert.deepEqual(medleyPartners([mk(false, null), mk(true, 4), mk(true, 4), mk(true, 4)]), [[], [2, 3], [1, 3], [1, 2]]);
   const songs = parseSongList("1. Lagu A – Budi\n2. Lagu B – Cici\n3. Lagu C").map((s, i) => ({ ...s, medley: i < 2, medleyGroup: i < 2 ? 1 : null }));
   const text = buildShareText("Ibadah", songs);
-  assert.match(text, /Lagu A – Budi/);
-  assert.match(text, /Medley dengan lagu no\. 2/);
+  assert.match(text, /^1\. \*Lagu A – Budi\*$/m);
+  assert.match(text, /^Medley \*Lagu B – Cici\*$/m, "lanjutan medley: tanpa nomor baru");
+  assert.match(text, /^2\. \*Lagu C\*$/m, "lagu setelah medley memakai nomor berikutnya");
+  assert.doesNotMatch(text, /Medley dengan lagu/, "anggota medley yang berurutan tidak perlu keterangan pasangan");
   const back = parseSongList(text);
   assert.equal(back.length, 3);
-  assert.equal(back[0]!.note, "");
+  assert.deepEqual(back.map((s) => s.medley), [true, true, false]);
+  assert.equal(back[0]!.medleyGroup, back[1]!.medleyGroup);
+  assert.equal(back[1]!.title, "Lagu B");
+  assert.equal(back[1]!.artist, "Cici");
+  assert.equal(back[2]!.note, "");
   assert.notEqual(songsSignature(songs), songsSignature(songs.map((s) => ({ ...s, medleyGroup: null }))));
+});
+
+test("penomoran medley: lanjutan tidak bernomor baru, nomor tampil dan pasangan yang tidak berurutan", () => {
+  const mk = (medley: boolean, g: number | null) => ({ medley, medleyGroup: g });
+  const n = medleyNumbering([mk(false, null), mk(true, 1), mk(true, 1), mk(false, null), mk(true, 2), mk(true, 2), mk(true, 2)]);
+  assert.deepEqual(n.nums, [1, 2, null, 3, 4, null, null]);
+  assert.deepEqual(n.shown, [1, 2, 2, 3, 4, 4, 4]);
+  assert.deepEqual(n.far, [[], [], [], [], [], [], []]);
+  // anggota medley yang terpisah jauh: keduanya bernomor, saling menyebut pasangan
+  const far = medleyNumbering([mk(true, 1), mk(false, null), mk(true, 1)]);
+  assert.deepEqual(far.nums, [1, 2, 3]);
+  assert.deepEqual(far.far, [[3], [], [1]]);
+  // medley satu judul (tanpa pasangan) tetap bernomor sendiri
+  assert.deepEqual(medleyNumbering([mk(true, null), mk(true, null)]).nums, [1, 2]);
+});
+
+test("teks WhatsApp contoh: nomor hanya untuk lagu utama, medley ditulis 'Medley Judul' di bawahnya, alur miring", () => {
+  const text = [
+    "2. PKJ 14 Kunyanikan Kasih Setia Tuhan https://youtu.be/azQfq26ph1o",
+    "_(Intro – Verse – Chorus + Verse – Intro Medley)_",
+    "",
+    "Medley  KJ. 99 Gita Sorga Bergema (bait 1-2)",
+    "https://youtu.be/IwSb9MsAxgs",
+    "(Bait 1 – Interlude – Bait 2 – Coda 2x)",
+    "",
+    "3. Mendengar Suara-Mu - Lanny Nanlohy",
+    "https://youtu.be/jPWgYDtHYCc",
+    "Intro – Verse (Piano + String) – Verse (Full Band) – Coda 3x",
+  ].join("\n");
+  const s = parseSongList(text);
+  assert.equal(s.length, 3);
+  assert.deepEqual([s[0]!.hymnCode, s[0]!.category, s[0]!.title], ["PKJ 14", "HYMN", "Kunyanikan Kasih Setia Tuhan"]);
+  assert.deepEqual([s[1]!.hymnCode, s[1]!.category, s[1]!.title, s[1]!.medley], ["KJ 99", "HYMN", "Gita Sorga Bergema (bait 1-2)", true]);
+  assert.equal(s[0]!.medley, true);
+  assert.equal(s[0]!.medleyGroup, s[1]!.medleyGroup);
+  assert.deepEqual(s[1]!.arrangement, ["Bait 1", "Interlude", "Bait 2", "Coda 2x"]);
+  assert.equal(s[2]!.medley, false);
+  assert.equal(s[2]!.title, "Mendengar Suara-Mu");
+  assert.equal(s[2]!.artist, "Lanny Nanlohy");
+  const out = buildShareText("Ibadah", s);
+  assert.match(out, /^1\. \*PKJ 14 Kunyanikan Kasih Setia Tuhan\*$/m);
+  assert.match(out, /^Medley \*KJ 99 Gita Sorga Bergema \(bait 1-2\)\*$/m);
+  assert.match(out, /^2\. \*Mendengar Suara-Mu – Lanny Nanlohy\*$/m);
+  assert.match(out, /^_\(Bait 1 – Interlude – Bait 2 – Coda 2x\)_$/m);
+});
+
+test("kode hymn: dipisah dari judul, hanya berlaku untuk kategori Hymn", () => {
+  assert.deepEqual(splitHymnCode("KPPK 326 - Jadikan Aku Saluran Berkat (Make Me a Blessing)"), { code: "KPPK 326", title: "Jadikan Aku Saluran Berkat (Make Me a Blessing)" });
+  assert.deepEqual(splitHymnCode("pkj 14 Kunyanikan Kasih"), { code: "PKJ 14", title: "Kunyanikan Kasih" });
+  assert.deepEqual(splitHymnCode("KJ. 99 Gita Sorga Bergema"), { code: "KJ 99", title: "Gita Sorga Bergema" });
+  assert.deepEqual(splitHymnCode("IJK 12A: Judul"), { code: "IJK 12A", title: "Judul" });
+  assert.equal(splitHymnCode("Haleluya 3 Kali"), null);
+  assert.equal(splitHymnCode("KPPK 326"), null, "kode saja tanpa judul tidak dipecah");
+  assert.equal(normalizeHymnCode("  kppk   326 "), "KPPK 326");
+  assert.equal(hymnCodeFor("HYMN", "kppk 1"), "KPPK 1");
+  assert.equal(hymnCodeFor("NON_HYMN", "KPPK 1"), "");
+  const text = buildShareText("Ibadah", [{ ...emptySong(), title: "Lagu Biasa", hymnCode: "KPPK 9" }, { ...emptySong(), title: "Jadikan Aku", category: "HYMN", hymnCode: "KPPK 326" }]);
+  assert.match(text, /^1\. \*Lagu Biasa\*$/m, "kode diabaikan bila bukan Hymn");
+  assert.match(text, /^2\. \*KPPK 326 Jadikan Aku\*$/m);
+  assert.notEqual(songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 2" }]));
+  assert.equal(songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 2" }]), "kode tidak dihitung bila bukan Hymn");
 });

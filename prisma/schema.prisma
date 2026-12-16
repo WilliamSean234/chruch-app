@@ -901,6 +901,7 @@ model EventSong {
   note        String?
   songKey     String? // nada dasar acara ini (mis. G, Am); opsional
   category    String  @default("NON_HYMN") // HYMN atau NON_HYMN
+  hymnCode    String? // kode hymn terpisah dari judul (mis. "KPPK 326"); hanya untuk kategori HYMN, opsional
   libraryId   String? // lagu di perpustakaan yang sama; dipakai untuk riwayat pemakaian
   setlist     EventSetlist @relation(fields: [setlistId], references: [id], onDelete: Cascade)
   library     LibrarySong? @relation(fields: [libraryId], references: [id], onDelete: SetNull)
@@ -932,6 +933,7 @@ model LibrarySong { // perpustakaan lagu gereja: satu baris per lagu (medley dim
   youtubeUrl  String?
   defaultKey  String? // nada dasar yang biasa dipakai, opsional
   category    String  @default("NON_HYMN") // HYMN atau NON_HYMN
+  hymnCode    String? // kode hymn terpisah dari judul (mis. "KPPK 326"); hanya untuk kategori HYMN, opsional
   arrangement String[] @default([]) // alur standar; bisa diubah per acara
   createdById String?
   createdAt   DateTime @default(now()) @db.Timestamptz(3)

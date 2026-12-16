@@ -7,7 +7,7 @@
 export const MAX_SONGS = 40;
 export const MAX_ARRANGEMENT = 24;
 export const MAX_CHORDS_PER_SONG = 8;
-export const LIMIT = { title: 120, artist: 120, note: 300, step: 30, url: 300, instrument: 24 } as const;
+export const LIMIT = { title: 120, artist: 120, note: 300, step: 30, url: 300, instrument: 24, hymnCode: 20 } as const;
 
 /** Bagian lagu yang bisa diketuk saat menyusun alur. Teks bebas tetap boleh (mis. "Chorus 2", "Coda 2x"). */
 export const SECTIONS = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Interlude", "Bridge", "Instrumental", "Ending"] as const;
@@ -21,7 +21,21 @@ export type SongCategory = (typeof CATEGORIES)[number];
 export const CATEGORY_LABEL: Record<SongCategory, string> = { HYMN: "Hymn", NON_HYMN: "Non-hymn" };
 export const asCategory = (v: unknown): SongCategory => (v === "HYMN" ? "HYMN" : "NON_HYMN");
 
-export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** lagu bernomor sama satu medley (hanya untuk teks bagikan) */ medleyGroup?: number | null; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string; category?: SongCategory };
+/** Kode hymn (mis. "KPPK 326", "IJK 12"): opsional, hanya untuk kategori Hymn. Dirapikan: spasi tunggal dan huruf besar. */
+export const normalizeHymnCode = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toUpperCase().slice(0, LIMIT.hymnCode) : "");
+/** Kode yang dipakai: hanya bila kategorinya Hymn. */
+export const hymnCodeFor = (category: unknown, code: unknown): string => (asCategory(category) === "HYMN" ? normalizeHymnCode(code) : "");
+
+/** Buku nyanyian yang kodenya dikenali di awal judul. */
+const HYMN_BOOKS = "KPPK|PKJ|NKB|KJ|NR|IJK";
+const HYMN_PREFIX = new RegExp(`^(${HYMN_BOOKS})\\s*\\.?\\s*(\\d{1,4}[A-Za-z]?)\\s*(?:[-–—:.)]\\s*|\\s+)(\\S.*)$`, "i");
+/** Memisahkan kode hymn dari judul yang diawali kode, mis. "KPPK 326 - Jadikan Aku" → { code: "KPPK 326", title: "Jadikan Aku" }; null bila tidak ada kode. */
+export function splitHymnCode(title: string): { code: string; title: string } | null {
+  const m = HYMN_PREFIX.exec(title.trim());
+  return m ? { code: `${m[1]!.toUpperCase()} ${m[2]!.toUpperCase()}`, title: m[3]!.trim() } : null;
+}
+
+export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** lagu bernomor sama satu medley (hanya untuk teks bagikan) */ medleyGroup?: number | null; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string; category?: SongCategory; /** kode hymn, opsional; hanya berarti bila kategorinya Hymn */ hymnCode?: string };
 
 /**
  * Medley: lagu bernomor grup sama (dalam satu daftar) adalah satu medley. Grup yang anggotanya kurang dari dua, atau lagu yang
@@ -41,6 +55,23 @@ export function canonMedleyGroups(list: { medley: boolean; medleyGroup?: number 
 export function medleyPartners(list: { medley: boolean; medleyGroup?: number | null }[]): number[][] {
   const g = canonMedleyGroups(list);
   return g.map((x, i) => (x == null ? [] : g.flatMap((y, j) => (j !== i && y === x ? [j] : []))));
+}
+
+/**
+ * Penomoran daftar lagu. Lagu pertama dalam satu medley berpasangan memakai nomor baru; lagu berikutnya yang berurutan dalam medley
+ * yang sama tidak bernomor baru, ditulis "Medley Judul" di bawah lagu sebelumnya.
+ * - nums: nomor baru tiap lagu, atau null untuk lanjutan medley
+ * - shown: nomor yang berlaku bagi tiap lagu (lanjutan medley memakai nomor lagu pertama medleynya)
+ * - far: pasangan medley yang tidak berurutan dengannya (jarang; editor biasanya merapatkan anggota medley), sebagai nomor tampil
+ */
+export function medleyNumbering(list: { medley: boolean; medleyGroup?: number | null }[]): { nums: (number | null)[]; shown: number[]; far: number[][] } {
+  const g = canonMedleyGroups(list);
+  let n = 0;
+  const nums = list.map((_, i) => (g[i] != null && i > 0 && g[i - 1] === g[i] ? null : ++n));
+  const shown: number[] = [];
+  nums.forEach((x, i) => shown.push(x ?? shown[i - 1]!));
+  const far = medleyPartners(list).map((ps, i) => [...new Set(ps.filter((j) => shown[j] !== shown[i]).map((j) => shown[j]!))]);
+  return { nums, shown, far };
 }
 
 export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "" });
@@ -191,10 +222,10 @@ function cleanLine(raw: string): string {
   return l;
 }
 
-/** Pisahkan judul dan penyanyi ("Judul – Artis"); medley tidak dipisah karena judulnya memuat beberapa lagu. */
-function splitTitle(text: string): { title: string; artist: string; medley: boolean } {
+/** Pisahkan judul dan penyanyi ("Judul – Artis"); judul yang diawali "Medley" tidak dipisah karena memuat beberapa lagu (kecuali `lanjutan`, yang awalan Medley-nya sudah dibuang). */
+function splitTitle(text: string, lanjutan = false): { title: string; artist: string; medley: boolean } {
   const t = text.replace(/\s+/g, " ").trim();
-  if (/^medley\b/i.test(t)) return { title: t, artist: "", medley: true };
+  if (!lanjutan && /^medley\b/i.test(t)) return { title: t, artist: "", medley: true };
   const m = /\s[–—-]\s/.exec(t);
   if (!m) return { title: t, artist: "", medley: false };
   return { title: t.slice(0, m.index).trim(), artist: t.slice(m.index + m[0].length).trim(), medley: false };
@@ -215,7 +246,10 @@ export function parseSongList(text: string): SongDraft[] {
   let gap = true; // sudah ada baris kosong sejak baris terakhir lagu ini
   let prevBlank = true;
 
-  const start = (rest: string) => {
+  let groupSeq = 0;
+  /** `cont`: baris "Medley Judul" tanpa nomor, lanjutan medley dari lagu sebelumnya (satu nomor, satu medley). */
+  const start = (rest: string, cont = false) => {
+    const prev: SongDraft | null = cont ? cur : null;
     if (out.length >= MAX_SONGS) { cur = null; return; }
     const s = emptySong();
     const urls = rest.match(URL_RE) ?? [];
@@ -228,9 +262,13 @@ export function parseSongList(text: string): SongDraft[] {
       s.arrangement = arr;
       body = body.slice(0, m.index).trim();
     }
-    const t = splitTitle(body);
-    s.title = t.title.slice(0, LIMIT.title); s.artist = t.artist.slice(0, LIMIT.artist); s.medley = t.medley;
+    if (prev) body = body.replace(/^medley\s+/i, "");
+    const hc = splitHymnCode(body); // "KPPK 326 - Judul": kode dipisah dan kategorinya Hymn
+    if (hc) { s.hymnCode = hc.code; s.category = "HYMN"; body = hc.title; }
+    const t = splitTitle(body, !!prev);
+    s.title = t.title.slice(0, LIMIT.title); s.artist = t.artist.slice(0, LIMIT.artist); s.medley = prev ? true : t.medley;
     if (!s.title) { cur = null; return; }
+    if (prev) { const g = prev.medleyGroup ?? ++groupSeq; prev.medley = true; prev.medleyGroup = g; s.medleyGroup = g; }
     out.push(s); cur = s; gap = false;
   };
 
@@ -240,6 +278,7 @@ export function parseSongList(text: string): SongDraft[] {
     if (!line) { gap = true; prevBlank = true; continue; }
     const n = NUMBERED.exec(line);
     if (n) { start(n[2]!); prevBlank = false; continue; }
+    if (cur && /^medley\s+(?!dengan\b)\S/i.test(line)) { start(line, true); prevBlank = false; continue; }
     const wasBlank = prevBlank;
     prevBlank = false;
     const onlyUrl = isOnlyUrl(line);
@@ -274,17 +313,22 @@ const joinNote = (a: string, b: string) => (a ? `${a}; ${b}` : b).slice(0, LIMIT
 // ---------------------------------------------------------------------------------------------------------------------
 // Teks untuk dibagikan ke WhatsApp
 
-/** Teks daftar lagu untuk grup WhatsApp (format tebal WhatsApp). Chord tidak ikut: tautan Drive tidak dibagikan ke pelayan. */
+/**
+ * Teks daftar lagu untuk grup WhatsApp (format WhatsApp: judul tebal, alur miring). Chord tidak ikut: tautan Drive tidak dibagikan ke pelayan.
+ * Lagu medley berpasangan tidak memakai nomor baru: lagu keduanya dan seterusnya ditulis "Medley Judul" di bawah lagu pertamanya.
+ */
 export function buildShareText(heading: string, songs: SongDraft[]): string {
   const lines = [`*${heading}*`, "Daftar lagu", ""];
-  const partners = medleyPartners(songs);
+  const { nums, far } = medleyNumbering(songs);
   songs.forEach((s, i) => {
-    const title = s.medley && s.medleyGroup == null ? s.title : s.artist ? `${s.title} – ${s.artist}` : s.title;
-    lines.push(`${i + 1}. *${title}*`);
+    const name = s.medley && s.medleyGroup == null ? s.title : s.artist ? `${s.title} – ${s.artist}` : s.title;
+    const code = hymnCodeFor(s.category, s.hymnCode);
+    const full = code ? `${code} ${name}` : name;
+    lines.push(nums[i] == null ? `Medley *${full}*` : `${nums[i]}. *${full}*`);
     if (s.youtubeUrl) lines.push(s.youtubeUrl);
-    if (s.arrangement.length) lines.push(`(${s.arrangement.join(" – ")})`);
+    if (s.arrangement.length) lines.push(`_(${s.arrangement.join(" – ")})_`);
     if (s.songKey) lines.push(`Nada dasar: ${s.songKey}`);
-    if (partners[i]!.length) lines.push(`Medley dengan lagu no. ${partners[i]!.map((j) => j + 1).join(", ")}`);
+    if (far[i]!.length) lines.push(`Medley dengan lagu no. ${far[i]!.join(", ")}`);
     if (s.note) lines.push(`Catatan: ${s.note}`);
     lines.push("");
   });
@@ -293,7 +337,7 @@ export function buildShareText(heading: string, songs: SongDraft[]): string {
 
 /** Tanda isi daftar untuk memutuskan apakah ada yang berubah (tanpa tautan chord, karena tidak selalu terlihat oleh penyimpan). */
 export const songsSignature = (songs: SongDraft[]): string =>
-  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.medleyGroup ?? null, s.note.trim(), s.songKey, s.category ?? "NON_HYMN"]));
+  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.medleyGroup ?? null, s.note.trim(), s.songKey, s.category ?? "NON_HYMN", hymnCodeFor(s.category, s.hymnCode)]));
 
 /** Nama langkah berikutnya bila bagian yang sama diketuk lagi: "Chorus" lalu "Chorus 2", "Chorus 3". */
 export function nextStepName(current: string[], name: string): string {
