@@ -23,7 +23,12 @@ type DSong = { key: string; id?: string; title: string; artist: string; youtubeU
 let seq = 0;
 const nk = () => `k${++seq}`;
 const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, group: null, note: "", songKey: "", category: "NON_HYMN", hymnCode: "", chords: [], open: true });
-const fromDraft = (s: SongDraft): DSong => ({ ...blank(), ...s, open: false });
+let pasteSeq = 0;
+/** Lagu hasil tempel dari WhatsApp. Nomor grup medleynya dijadikan kunci grup editor (satu kunci per tempelan, supaya tidak bentrok dengan grup yang sudah ada), jadi pasangan medleynya langsung tercentang. */
+const fromDrafts = (list: SongDraft[]): DSong[] => {
+  const tag = `p${++pasteSeq}-`;
+  return list.map(({ medleyGroup, ...s }) => ({ ...blank(), ...s, group: s.medley && medleyGroup != null ? `${tag}${medleyGroup}` : null, open: false }));
+};
 const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
   key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, group: s.medley && s.medleyGroup != null ? `g${s.medleyGroup}` : null, note: s.note, songKey: s.songKey, category: s.category, hymnCode: s.hymnCode, libraryId: s.libraryId, linkTitle: s.title, open: false,
   // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
@@ -205,7 +210,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const applyPaste = async (mode: "add" | "replace") => {
     if (!parsed.length) return;
     if (mode === "replace" && songs.some((s) => !isBlank(s)) && !(await askConfirm("Ganti seluruh daftar dengan lagu dari WhatsApp? Lagu yang sudah ada akan diganti.", { confirmLabel: "Ganti semua", danger: true }))) return;
-    const add = parsed.map(fromDraft);
+    const add = fromDrafts(parsed);
     setSongs((all) => (mode === "replace" ? add : [...all.filter((s) => !isBlank(s)), ...add]).slice(0, MAX_SONGS));
     setPasteOpen(false); setPasteText("");
     showToast(`${add.length} lagu ditambahkan dari WhatsApp. Periksa lalu simpan.`);
