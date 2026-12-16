@@ -1,77 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, emptySong, hymnCodeFor, isLibrarySong, medleyNumbering, medleyPartners, normalizeHymnCode, splitHymnCode, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, emptySong, hymnCodeFor, isLibrarySong, medleyNumbering, medleyPartners, normalizeHymnCode, splitHymnCode, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, songsSignature } from "../src/lib/setlistRules";
+
+const song = (title: string, p: Record<string, unknown> = {}) => ({ ...emptySong(), title, ...p });
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
-test("alur: dipecah per langkah, bukan keterangan bait", () => {
-  assert.deepEqual(parseArrangement("Intro – Verse – Chorus – Interlude – Chorus 2 – Coda 2x"), ["Intro", "Verse", "Chorus", "Interlude", "Chorus 2", "Coda 2x"]);
-  assert.deepEqual(parseArrangement("Intro - Verse - Chorus x2 - Ending"), ["Intro", "Verse", "Chorus x2", "Ending"]);
-  assert.equal(parseArrangement("bait 1-2"), null);
-  assert.equal(parseArrangement("lagu pembuka yang indah"), null);
-});
-
-test("tempel dari WhatsApp: judul, link, dan alur di baris terpisah", () => {
-  const text = [
-    "Ibadah KU 20 Desember 2026",
-    "",
-    "1. Lagu Contoh Satu – Penyanyi A",
-    "https://youtu.be/AAAAAAAAAAA?si=zzz",
-    "(Intro – Verse – Chorus – Interlude – Chorus 2 – Coda 2x)",
-    "",
-    "2. *Lagu Contoh Dua* – Penyanyi B",
-    "https://www.youtube.com/watch?v=BBBBBBBBBBB",
-    "(Intro – Verse – Chorus – Ending)",
-    "",
-    "3. Medley KJ. 99 Gita Sorga Bergema (bait 1-2)",
-    "",
-    "Terima kasih",
-  ].join("\n");
-  const songs = parseSongList(text);
-  assert.equal(songs.length, 3);
-  assert.equal(songs[0]!.title, "Lagu Contoh Satu");
-  assert.equal(songs[0]!.artist, "Penyanyi A");
-  assert.match(songs[0]!.youtubeUrl, /^https:\/\/youtu\.be\/AAAAAAAAAAA/);
-  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Verse", "Chorus", "Interlude", "Chorus 2", "Coda 2x"]);
-  assert.equal(songs[1]!.title, "Lagu Contoh Dua");
-  assert.match(songs[1]!.youtubeUrl, /watch\?v=BBBBBBBBBBB/);
-  assert.equal(songs[2]!.medley, true);
-  assert.equal(songs[2]!.title, "Medley KJ. 99 Gita Sorga Bergema (bait 1-2)");
-  assert.equal(songs[2]!.note, "", "salam penutup setelah baris kosong tidak jadi catatan");
-});
-
-test("tempel dari WhatsApp: semua di satu baris dan awalan pesan WhatsApp", () => {
-  const songs = parseSongList("[12.34, 16/12/2026] Kevin: 1) Lagu X – Artis https://youtu.be/CCCCCCCCCCC (Intro – Chorus – Ending)");
-  assert.equal(songs.length, 1);
-  assert.equal(songs[0]!.title, "Lagu X");
-  assert.equal(songs[0]!.artist, "Artis");
-  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Chorus", "Ending"]);
-  assert.match(songs[0]!.youtubeUrl, /CCCCCCCCCCC/);
-});
-
-test("tempel dari WhatsApp: tanpa nomor dan catatan sebaris", () => {
-  const songs = parseSongList("Lagu A – Artis A\nhttps://youtu.be/DDDDDDDDDDD\nAlur: Intro – Verse – Chorus\nbagian akhir dipelankan\n\nLagu B\n(Intro – Ending)");
-  assert.equal(songs.length, 2);
-  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Verse", "Chorus"]);
-  assert.equal(songs[0]!.note, "bagian akhir dipelankan");
-  assert.equal(songs[1]!.title, "Lagu B");
-  assert.deepEqual(songs[1]!.arrangement, ["Intro", "Ending"]);
-});
-
-test("tempel dari WhatsApp: teks kosong atau tanpa lagu", () => {
-  assert.deepEqual(parseSongList(""), []);
-  assert.deepEqual(parseSongList("Halo semua\n\nhttps://youtu.be/EEEEEEEEEEE"), []);
-});
-
-test("teks bagikan ke WhatsApp bisa dibaca kembali", () => {
-  const songs = parseSongList("1. Lagu A – Artis A\nhttps://youtu.be/FFFFFFFFFFF\n(Intro – Chorus – Ending)\n\n2. Medley KJ. 1 dan KJ. 2");
+test("teks bagikan ke WhatsApp: judul tebal, alur miring, nomor urut", () => {
+  const songs = [song("Lagu A", { artist: "Artis A", youtubeUrl: "https://youtu.be/FFFFFFFFFFF", arrangement: ["Intro", "Chorus", "Ending"] }), song("Medley KJ 1 dan KJ 2", { medley: true })];
   const text = buildShareText("Ibadah Minggu I & II · Min, 20 Des 2026", songs);
   assert.match(text, /^\*Ibadah Minggu I & II/);
   assert.match(text, /1\. \*Lagu A – Artis A\*/);
   assert.match(text, /\(Intro – Chorus – Ending\)/);
-  const back = parseSongList(text);
-  assert.equal(back.length, 2);
-  assert.equal(songsSignature(back), songsSignature(songs));
+  assert.match(text, /2\. \*Medley KJ 1 dan KJ 2\*/);
 });
 
 test("tautan YouTube: hanya YouTube, dirapikan ke https", () => {
@@ -138,11 +79,11 @@ test("judul: sama setelah dirapikan, mirip, dan beda", () => {
   assert.equal(titleSimilarity("", "Apa saja"), 0);
 });
 
-test("nada dasar ikut dibaca dan ikut dibagikan ke WhatsApp", () => {
-  const songs = parseSongList("1. Lagu Contoh Satu – Penyanyi A\n(Intro – Verse – Chorus)\nNada dasar: g\n\n2. Lagu Contoh Dua\nKey: Bb");
-  assert.deepEqual(songs.map((s) => s.songKey), ["G", "Bb"]);
-  assert.equal(parseSongList(buildShareText("Ibadah", songs))[0]!.songKey, "G");
-  assert.match(buildShareText("Ibadah", songs), /Nada dasar: G/);
+test("nada dasar ikut dibagikan ke WhatsApp", () => {
+  const songs = [song("Lagu Contoh Satu", { artist: "Penyanyi A", songKey: "G" }), song("Lagu Contoh Dua", { songKey: "Bb" })];
+  const text = buildShareText("Ibadah", songs);
+  assert.match(text, /Nada dasar: G/);
+  assert.match(text, /Nada dasar: Bb/);
 });
 
 test("kategori lagu: bawaan NON_HYMN, nilai asing jadi NON_HYMN, dan memengaruhi tanda tangan daftar", () => {
@@ -150,7 +91,7 @@ test("kategori lagu: bawaan NON_HYMN, nilai asing jadi NON_HYMN, dan memengaruhi
   assert.equal(asCategory("hymn"), "NON_HYMN");
   assert.equal(asCategory(undefined), "NON_HYMN");
   assert.equal(CATEGORY_LABEL.HYMN, "Hymn");
-  const a = parseSongList("1. Lagu A\n2. Lagu B");
+  const a = [song("Lagu A"), song("Lagu B")];
   const b = a.map((s, i) => (i === 0 ? { ...s, category: "HYMN" as const } : s));
   assert.notEqual(songsSignature(a), songsSignature(b));
   assert.equal(songsSignature(a), songsSignature(a.map((s) => ({ ...s, category: "NON_HYMN" as const }))));
@@ -160,19 +101,12 @@ test("medley berpasangan: grup dirapikan, grup sendirian dibuang, pasangan dan t
   const mk = (medley: boolean, g: number | null) => ({ medley, medleyGroup: g });
   assert.deepEqual(canonMedleyGroups([mk(false, null), mk(true, 7), mk(true, 7), mk(true, 9), mk(true, null), mk(false, 7)]), [null, 1, 1, null, null, null]);
   assert.deepEqual(medleyPartners([mk(false, null), mk(true, 4), mk(true, 4), mk(true, 4)]), [[], [2, 3], [1, 3], [1, 2]]);
-  const songs = parseSongList("1. Lagu A – Budi\n2. Lagu B – Cici\n3. Lagu C").map((s, i) => ({ ...s, medley: i < 2, medleyGroup: i < 2 ? 1 : null }));
+  const songs = [song("Lagu A", { artist: "Budi" }), song("Lagu B", { artist: "Cici" }), song("Lagu C")].map((s, i) => ({ ...s, medley: i < 2, medleyGroup: i < 2 ? 1 : null }));
   const text = buildShareText("Ibadah", songs);
   assert.match(text, /^1\. \*Lagu A – Budi\*$/m);
   assert.match(text, /^Medley \*Lagu B – Cici\*$/m, "lanjutan medley: tanpa nomor baru");
   assert.match(text, /^2\. \*Lagu C\*$/m, "lagu setelah medley memakai nomor berikutnya");
   assert.doesNotMatch(text, /Medley dengan lagu/, "anggota medley yang berurutan tidak perlu keterangan pasangan");
-  const back = parseSongList(text);
-  assert.equal(back.length, 3);
-  assert.deepEqual(back.map((s) => s.medley), [true, true, false]);
-  assert.equal(back[0]!.medleyGroup, back[1]!.medleyGroup);
-  assert.equal(back[1]!.title, "Lagu B");
-  assert.equal(back[1]!.artist, "Cici");
-  assert.equal(back[2]!.note, "");
   assert.notEqual(songsSignature(songs), songsSignature(songs.map((s) => ({ ...s, medleyGroup: null }))));
 });
 
@@ -190,36 +124,6 @@ test("penomoran medley: lanjutan tidak bernomor baru, nomor tampil dan pasangan 
   assert.deepEqual(medleyNumbering([mk(true, null), mk(true, null)]).nums, [1, 2]);
 });
 
-test("teks WhatsApp contoh: nomor hanya untuk lagu utama, medley ditulis 'Medley Judul' di bawahnya, alur miring", () => {
-  const text = [
-    "2. PKJ 14 Kunyanikan Kasih Setia Tuhan https://youtu.be/azQfq26ph1o",
-    "_(Intro – Verse – Chorus + Verse – Intro Medley)_",
-    "",
-    "Medley  KJ. 99 Gita Sorga Bergema (bait 1-2)",
-    "https://youtu.be/IwSb9MsAxgs",
-    "(Bait 1 – Interlude – Bait 2 – Coda 2x)",
-    "",
-    "3. Mendengar Suara-Mu - Lanny Nanlohy",
-    "https://youtu.be/jPWgYDtHYCc",
-    "Intro – Verse (Piano + String) – Verse (Full Band) – Coda 3x",
-  ].join("\n");
-  const s = parseSongList(text);
-  assert.equal(s.length, 3);
-  assert.deepEqual([s[0]!.hymnCode, s[0]!.category, s[0]!.title], ["PKJ 14", "HYMN", "Kunyanikan Kasih Setia Tuhan"]);
-  assert.deepEqual([s[1]!.hymnCode, s[1]!.category, s[1]!.title, s[1]!.medley], ["KJ 99", "HYMN", "Gita Sorga Bergema (bait 1-2)", true]);
-  assert.equal(s[0]!.medley, true);
-  assert.equal(s[0]!.medleyGroup, s[1]!.medleyGroup);
-  assert.deepEqual(s[1]!.arrangement, ["Bait 1", "Interlude", "Bait 2", "Coda 2x"]);
-  assert.equal(s[2]!.medley, false);
-  assert.equal(s[2]!.title, "Mendengar Suara-Mu");
-  assert.equal(s[2]!.artist, "Lanny Nanlohy");
-  const out = buildShareText("Ibadah", s);
-  assert.match(out, /^1\. \*PKJ 14 Kunyanikan Kasih Setia Tuhan\*$/m);
-  assert.match(out, /^Medley \*KJ 99 Gita Sorga Bergema \(bait 1-2\)\*$/m);
-  assert.match(out, /^2\. \*Mendengar Suara-Mu – Lanny Nanlohy\*$/m);
-  assert.match(out, /^_\(Bait 1 – Interlude – Bait 2 – Coda 2x\)_$/m);
-});
-
 test("kode hymn: dipisah dari judul, hanya berlaku untuk kategori Hymn", () => {
   assert.deepEqual(splitHymnCode("KPPK 326 - Jadikan Aku Saluran Berkat (Make Me a Blessing)"), { code: "KPPK 326", title: "Jadikan Aku Saluran Berkat (Make Me a Blessing)" });
   assert.deepEqual(splitHymnCode("pkj 14 Kunyanikan Kasih"), { code: "PKJ 14", title: "Kunyanikan Kasih" });
@@ -235,49 +139,6 @@ test("kode hymn: dipisah dari judul, hanya berlaku untuk kategori Hymn", () => {
   assert.match(text, /^2\. \*KPPK 326 Jadikan Aku\*$/m);
   assert.notEqual(songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 2" }]));
   assert.equal(songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 2" }]), "kode tidak dihitung bila bukan Hymn");
-});
-
-test("tempel dari WhatsApp: semua alur masuk ke alur, tidak ada yang jatuh ke catatan", () => {
-  const text = [
-    "*1. Seorang Anak T'lah Lahir - Robert & Lea Sutanto*",
-    "https://youtu.be/1gkhdgTjLAE?si=hSURrasdyK6U0kYp ",
-    "_(Piano singkat – Reff – Intro – Verse – Chorus – Interlude (Modulasi) Verse – Chorus – Chorus – Coda 2x )_",
-    "",
-    "*2.\tPKJ 14 Kunyanyikan Kasih Setia Tuhan* https://youtu.be/azQfq26ph1o?si=VXeF0i3OAu656GMb",
-    "_(Intro –  Verse – Chorus + Verse – Interlude – Verse – Chorus + Verse – Intro Medley)_",
-    "",
-    "Medley  *KJ. 99 Gita Sorga Bergema (bait 1-2)*",
-    "https://youtu.be/IwSb9MsAxgs?si=qb-4sOzL1HMFpsqU",
-    "_(Bait 1 – Interlude – Bait 2 – Coda 2x)_",
-    "",
-    "*3.\tMendengar Suara-Mu - Lanny Nanlohy*",
-    "https://youtu.be/jPWgYDtHYCc?si=QdpY6HFM0QBsvq5v  ",
-    "_Intro – Verse (Piano + String) – Verse (Full Band) – Chorus + Verse – Interlude  – Verse – Chorus + Verse – Coda 3x)_  ",
-    "",
-    "*4.\tNYANYIKANLAH LAGU IMANUEL*",
-    "https://youtu.be/5vRugDMj9q8?si=QLjj8r6ohEH1ovx9",
-    "_(Intro – Bait 1 – Bait 2 – Intro –  Bait. 4 – Ending)_",
-    "",
-    "*5.\tKPPK 326 - Jadikan Aku Saluran Berkat (Make Me a Blessing)* ",
-    "https://youtu.be/9fX05lkV118?si=_yKSE1FWU6NyK7rz    ",
-    "_(Intro – Bait 1 – Reff – Intro – Bait 2 – Reff – Interlude Modulasi – Bait 1 – Reff 2x – Ending)_",
-  ].join("\n");
-  const s = parseSongList(text);
-  assert.equal(s.length, 6, "5 lagu bernomor + 1 lanjutan medley");
-  assert.deepEqual(s.map((x) => x.note), ["", "", "", "", "", ""], "tidak ada catatan ganda");
-  assert.ok(s.every((x) => x.arrangement.length >= 4), "setiap lagu punya alur");
-  assert.deepEqual(s[0]!.arrangement.slice(0, 3), ["Piano singkat", "Reff", "Intro"]);
-  assert.equal(s[0]!.arrangement.at(-1), "Coda 2x");
-  assert.equal(s[0]!.artist, "Robert & Lea Sutanto");
-  assert.deepEqual(s[1]!.arrangement.slice(2, 4), ["Chorus + Verse", "Interlude"]);
-  assert.equal(s[1]!.arrangement.at(-1), "Intro Medley");
-  assert.deepEqual([s[1]!.medley, s[2]!.medley, s[1]!.medleyGroup === s[2]!.medleyGroup, s[2]!.hymnCode], [true, true, true, "KJ 99"]);
-  assert.deepEqual(s[3]!.arrangement.slice(1, 3), ["Verse (Piano + String)", "Verse (Full Band)"]);
-  assert.equal(s[3]!.arrangement.at(-1), "Coda 3x", "kurung tutup yang tersisa dibuang");
-  assert.equal(s[4]!.title, "NYANYIKANLAH LAGU IMANUEL");
-  assert.ok(s[4]!.arrangement.includes("Bait. 4"));
-  assert.deepEqual([s[5]!.hymnCode, s[5]!.title], ["KPPK 326", "Jadikan Aku Saluran Berkat (Make Me a Blessing)"]);
-  assert.ok(s.every((x) => x.youtubeUrl.startsWith("https://youtu.be/")));
 });
 
 test("isLibrarySong: lagu biasa dan anggota medley berpasangan masuk perpustakaan, medley satu judul tidak", () => {

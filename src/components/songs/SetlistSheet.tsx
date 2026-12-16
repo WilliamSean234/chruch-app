@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Modal from "@/components/master/Modal";
 import NotifyChoice, { type NotifyOption } from "@/components/ui/NotifyChoice";
 import { askConfirm } from "@/components/ui/Confirm";
@@ -15,7 +15,7 @@ import LibraryMatchDialog from "./LibraryMatchDialog";
 import { ArrangementEditor, CategoryToggle, HymnCodeField, KeySelect } from "./songUi";
 import type { SyncBody, SyncCandidate } from "@/lib/songLibrary";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
-import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, parseSongList, type SongCategory, type SongDraft } from "@/lib/setlistRules";
+import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, type SongCategory, type SongDraft } from "@/lib/setlistRules";
 
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; url: string; kept: boolean; /** chord dari perpustakaan (tautannya tidak pernah sampai ke layar) */ libraryChordId?: string };
 type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** kunci grup medley (lagu berkunci sama satu medley) */ group: string | null; note: string; songKey: string; category: SongCategory; /** kode hymn (opsional, hanya bila Hymn) */ hymnCode: string; /** lagu di perpustakaan yang sama (hanya terlihat oleh yang boleh menyusun) */ libraryId?: string | null; /** judul saat ditautkan; bila judul diubah jauh, tautannya dilepas */ linkTitle?: string; chords: DChord[]; open: boolean };
@@ -23,12 +23,6 @@ type DSong = { key: string; id?: string; title: string; artist: string; youtubeU
 let seq = 0;
 const nk = () => `k${++seq}`;
 const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, group: null, note: "", songKey: "", category: "NON_HYMN", hymnCode: "", chords: [], open: true });
-let pasteSeq = 0;
-/** Lagu hasil tempel dari WhatsApp. Nomor grup medleynya dijadikan kunci grup editor (satu kunci per tempelan, supaya tidak bentrok dengan grup yang sudah ada), jadi pasangan medleynya langsung tercentang. */
-const fromDrafts = (list: SongDraft[]): DSong[] => {
-  const tag = `p${++pasteSeq}-`;
-  return list.map(({ medleyGroup, ...s }) => ({ ...blank(), ...s, group: s.medley && medleyGroup != null ? `${tag}${medleyGroup}` : null, open: false }));
-};
 const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
   key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, group: s.medley && s.medleyGroup != null ? `g${s.medleyGroup}` : null, note: s.note, songKey: s.songKey, category: s.category, hymnCode: s.hymnCode, libraryId: s.libraryId, linkTitle: s.title, open: false,
   // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
@@ -76,8 +70,6 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const [err, setErr] = useState<string | null>(null);
   const [stale, setStale] = useState(false); // disimpan orang lain di sela-sela
   const [busy, setBusy] = useState(false);
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState("");
   const [waText, setWaText] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
@@ -102,7 +94,6 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const dirty = !!view && sig(songs) !== base;
   const numbering = medleyNumbering(songs.map((s, i) => ({ medley: s.medley, medleyGroup: groupNumbers(songs)[i] }))); // nomor tampil: lanjutan medley tidak bernomor baru
-  const parsed = useMemo(() => (pasteOpen ? parseSongList(pasteText) : []), [pasteOpen, pasteText]);
   const patch = (key: string, p: Partial<DSong>) => setSongs((all) => all.map((s) => (s.key === key ? { ...s, ...p } : s)));
   /** Pilih lagu pasangan medley untuk satu lagu. Yang dipilih bergabung ke grupnya (grup lain yang ikut terpilih ikut menyatu), yang dilepas keluar dari medley, dan anggotanya dirapatkan berurutan. */
   const setPartners = (key: string, partnerKeys: string[]) => setSongs((all) => {
@@ -207,15 +198,6 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const openShare = async () => { if (dirty && !(await save())) return; setShareOpen(true); };
 
-  const applyPaste = async (mode: "add" | "replace") => {
-    if (!parsed.length) return;
-    if (mode === "replace" && songs.some((s) => !isBlank(s)) && !(await askConfirm("Ganti seluruh daftar dengan lagu dari WhatsApp? Lagu yang sudah ada akan diganti.", { confirmLabel: "Ganti semua", danger: true }))) return;
-    const add = fromDrafts(parsed);
-    setSongs((all) => (mode === "replace" ? add : [...all.filter((s) => !isBlank(s)), ...add]).slice(0, MAX_SONGS));
-    setPasteOpen(false); setPasteText("");
-    showToast(`${add.length} lagu ditambahkan dari WhatsApp. Periksa lalu simpan.`);
-  };
-
   const heading = view ? `${pairTitle(view.services.map((s) => s.title))} · ${dayShort(new Date(view.services[0]?.startsAt ?? startsAt))}` : eventTitle;
   const openWa = () => {
     const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey, category: s.category, hymnCode: s.hymnCode.trim(), medleyGroup: groupNumbers(songs.filter((x) => x.title.trim()))[songs.filter((x) => x.title.trim()).indexOf(s)] }));
@@ -258,32 +240,8 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <button type="button" onClick={() => setPickOpen(true)} className="col-span-2 min-h-11 whitespace-nowrap rounded-xl sm:flex-1 border border-[var(--primary)] bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">📚 Ambil dari perpustakaan</button>
-              <button type="button" onClick={() => setPasteOpen((v) => !v)} className={`min-h-11 whitespace-nowrap rounded-xl border px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm ${pasteOpen ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-dashed border-[var(--primary)] text-[var(--primary-ink)]"}`}>📋 <span className="sm:hidden">Tempel dari WA</span><span className="hidden sm:inline">Tempel dari WhatsApp</span></button>
-              <button type="button" onClick={openWa} className="min-h-11 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm">↗ <span className="sm:hidden">Bagikan ke WA</span><span className="hidden sm:inline">Bagikan ke WhatsApp</span></button>
+              <button type="button" onClick={openWa} className="col-span-2 min-h-11 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm">↗ <span className="sm:hidden">Bagikan ke WA</span><span className="hidden sm:inline">Bagikan ke WhatsApp</span></button>
             </div>
-
-            {pasteOpen && (
-              <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--primary)] bg-[var(--primary-soft)] p-3.5">
-                <p className="m-0 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">Salin pesan daftar lagu dari grup WhatsApp, lalu tempel di sini. Judul, tautan YouTube, dan alur (yang di dalam kurung) dipisahkan otomatis.</p>
-                <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={7} spellCheck={false} placeholder={"1. Judul lagu – Penyanyi\nhttps://youtu.be/…\n(Intro – Verse – Chorus – Coda 2x)"}
-                  className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 font-mono text-[13px] leading-relaxed" />
-                {pasteText.trim() && (parsed.length === 0
-                  ? <p className="m-0 text-[12.5px] font-semibold text-[#9B1C1C]">Belum ada lagu yang terbaca. Awali tiap lagu dengan nomor, mis. "1. Judul lagu".</p>
-                  : (
-                    <ol className="m-0 flex list-none flex-col gap-1 rounded-xl bg-white p-2.5 text-[13px]">
-                      {parsed.map((s, i) => (
-                        <li key={i} className="flex flex-wrap items-baseline gap-x-2 px-1.5 py-0.5"><b className="min-w-5">{i + 1}.</b><span className="font-bold">{s.title}</span>{s.artist && <span className="text-[var(--ink-2)]">{s.artist}</span>}
-                          {s.arrangement.length > 0 && <span className="text-xs font-semibold text-[var(--ink-2)]">{s.arrangement.length} bagian alur</span>}{s.youtubeUrl && <span className="text-xs font-semibold text-[#C4302B]">▶ tautan</span>}</li>
-                      ))}
-                    </ol>
-                  ))}
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={!parsed.length} onClick={() => void applyPaste("add")} className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white disabled:opacity-50">{parsed.length ? `Tambahkan ${parsed.length} lagu` : "Tambahkan"}</button>
-                  {songs.some((s) => !isBlank(s)) && <button type="button" disabled={!parsed.length} onClick={() => void applyPaste("replace")} className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50">Ganti seluruh daftar</button>}
-                  <button type="button" onClick={() => { setPasteOpen(false); setPasteText(""); }} className="h-10 rounded-xl px-3 text-sm font-bold text-[var(--ink-2)]">Batal</button>
-                </div>
-              </div>
-            )}
 
             {waText !== null && (
               <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--line)] bg-white p-3.5">
@@ -299,7 +257,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
             )}
 
             <div className="flex flex-col gap-2.5">
-              {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Tempel dari WhatsApp, atau tambah satu per satu.</p>}
+              {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Ambil dari perpustakaan, atau tambah satu per satu.</p>}
               {songs.map((s, i) => (
                 <SongEditor key={s.key} n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks}
                   others={songs.flatMap((x, j) => (x.key !== s.key ? [{ key: x.key, n: numbering.shown[j]!, title: x.title.trim() }] : []))} partners={partnersOf(songs)[i]!.map((j) => ({ key: songs[j]!.key, n: numbering.shown[j]!, title: songs[j]!.title.trim() }))}

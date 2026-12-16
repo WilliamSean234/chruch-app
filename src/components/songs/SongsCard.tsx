@@ -52,7 +52,7 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
       </div>
 
       {view.songs.length === 0 ? (
-        <p className="m-0 rounded-xl bg-[var(--bg)] p-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Belum ada lagu. Isi urutan lagu, alur, tautan YouTube, dan chord. Bisa langsung ditempel dari pesan WhatsApp.</p>
+        <p className="m-0 rounded-xl bg-[var(--bg)] p-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Belum ada lagu. Isi urutan lagu, alur, tautan YouTube, dan chord.</p>
       ) : (
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {view.songs.map((s, i) => {
