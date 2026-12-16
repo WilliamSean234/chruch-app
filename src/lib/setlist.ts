@@ -12,7 +12,7 @@ import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
 import type { StaffAudience } from "./notifyAudience";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, driveFolderUrl, instrumentOfSeat, normalizeKey, normalizeYoutube,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, instrumentOfSeat, normalizeKey, normalizeYoutube,
 } from "./setlistRules";
 
 /**
@@ -20,7 +20,7 @@ import {
  * - Menyusun: PIC acara (kursi PIC di tim biasa) dan Penjadwal (izin event.write).
  * - Membaca: pelayan yang punya kursi di acara itu (atau pasangannya), dan Penjadwal. Orang lain tidak melihatnya sama sekali.
  *   Daftar yang masih draf hanya terlihat oleh yang boleh menyusun.
- * - Tautan Google Drive (chord dan folder) hanya terlihat oleh Penjadwal. Pelayan membuka PDF-nya lewat server ini, tanpa melihat tautannya.
+ * - Tautan Google Drive chord hanya terlihat oleh Penjadwal. Pelayan membuka PDF-nya lewat server ini, tanpa melihat tautannya.
  */
 
 const chordBody = z.object({
@@ -51,8 +51,6 @@ const songBody = z.object({
 export const setlistBody = z.object({
   /** `version` dari daftar yang dibuka; null bila daftarnya belum ada. Bila sudah berubah oleh orang lain, penyimpanan ditolak. */
   baseVersion: z.string().nullable(),
-  /** Hanya Penjadwal: tautan folder Drive. Tidak dikirim = tidak diubah. */
-  folderUrl: z.string().trim().max(LIMIT.url).nullable().optional(),
   songs: z.array(songBody).max(MAX_SONGS),
 });
 export type SetlistBody = z.infer<typeof setlistBody>;
@@ -101,7 +99,6 @@ export type SetlistView = {
   canWrite: boolean;
   /** Penjadwal: melihat dan mengubah tautan Google Drive. */
   canSeeLinks: boolean;
-  folderUrl: string | null;
   /** Ibadah yang memakai daftar ini (Ibadah Minggu 1 dan 2 berbagi satu daftar). */
   services: { id: string; title: string; startsAt: string }[];
   songs: {
@@ -130,7 +127,6 @@ async function viewOf(u: AuthUser, ctx: Ctx, acc: Awaited<ReturnType<typeof acce
   return {
     eventId: ctx.canonicalId, exists: !!s, status: s?.status === "SHARED" ? "SHARED" : "DRAFT",
     canWrite: acc.canWrite, canSeeLinks: acc.penjadwal,
-    folderUrl: acc.penjadwal ? s?.folderUrl ?? null : null,
     services: ctx.events.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt.toISOString() })),
     songs: (s?.songs ?? []).map((x) => ({
       id: x.id, position: x.position, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "", category: asCategory(x.category),
@@ -202,22 +198,17 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
     const wantLib = s.libraryId === undefined ? old?.libraryId ?? null : s.libraryId;
     return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, libraryId: wantLib && libSongs.has(wantLib) ? wantLib : null, chords };
   });
-  let folderUrl: string | null | undefined;
-  if (acc.penjadwal && raw.folderUrl !== undefined) {
-    folderUrl = raw.folderUrl ? driveFolderUrl(raw.folderUrl) : null;
-    if (raw.folderUrl && !folderUrl) throw badRequest("Tautan folder harus dari Google Drive (drive.google.com/drive/folders/…).");
-  }
 
   const curGroups = canonMedleyGroups(cur?.songs ?? []);
   const before = normSig((cur?.songs ?? []).map((s, i) => ({ title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: curGroups[i]!, note: s.note ?? "", songKey: s.songKey ?? "", category: s.category, libraryId: s.libraryId, chords: s.chords })));
-  const same = before === normSig(songs) && (folderUrl === undefined || (folderUrl ?? null) === (cur?.folderUrl ?? null)) && !!cur;
-  if (same || (!cur && songs.length === 0 && !folderUrl)) return { view: await getSetlist(u, eventId), changed: null };
+  const same = before === normSig(songs) && !!cur;
+  if (same || (!cur && songs.length === 0)) return { view: await getSetlist(u, eventId), changed: null };
 
   const now = new Date();
   let setlistId = cur?.id;
   if (!cur) {
     try {
-      setlistId = (await prisma.eventSetlist.create({ data: { tenantId: u.tenantId, eventId: ctx.canonicalId, createdById: u.userId, editedById: u.userId, editedAt: now, folderUrl: folderUrl ?? null } })).id;
+      setlistId = (await prisma.eventSetlist.create({ data: { tenantId: u.tenantId, eventId: ctx.canonicalId, createdById: u.userId, editedById: u.userId, editedAt: now } })).id;
     } catch (e) {
       if ((e as { code?: string }).code === "P2002") throw conflict("Daftar lagu baru saja dibuat orang lain. Muat ulang dulu.");
       throw e;
@@ -236,7 +227,7 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
       }
     }));
   }
-  await prisma.eventSetlist.update({ where: { id: sid }, data: { editedById: u.userId, editedAt: now, ...(folderUrl !== undefined ? { folderUrl } : {}) } });
+  await prisma.eventSetlist.update({ where: { id: sid }, data: { editedById: u.userId, editedAt: now } });
   return { view: await getSetlist(u, eventId), changed: { songs: songs.length, chords: songs.reduce((n, s) => n + s.chords.length, 0) } };
 }
 

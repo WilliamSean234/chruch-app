@@ -66,7 +66,6 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 }) {
   const [view, setView] = useState<SetlistView | null>(null);
   const [songs, setSongs] = useState<DSong[]>([]);
-  const [folder, setFolder] = useState("");
   const [base, setBase] = useState("");
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -84,19 +83,19 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const askSummary = (data: SummaryData) => new Promise<boolean>((resolve) => setSummary({ data, resolve }));
   const closeSummary = (ok: boolean) => setSummary((cur) => { cur?.resolve(ok); return null; });
 
-  const sig = (s: DSong[], f: string) => JSON.stringify([toBody(s.filter((x) => !isBlank(x))), f.trim()]);
+  const sig = (s: DSong[]) => JSON.stringify(toBody(s.filter((x) => !isBlank(x))));
   const load = async () => {
     setLoadErr(null);
     const r = await callApi("GET", `/api/v1/events/${eventId}/songs`);
     const v = r.ok ? (r.data.songs as SetlistView | null) : null;
     if (!v) { setLoadErr(r.ok ? "Daftar lagu tidak bisa dibuka. Hanya PIC acara dan Penjadwal yang bisa menyusunnya." : errMsg(r.data)); return; }
     const s = fromView(v);
-    setView(v); setSongs(s); setFolder(v.folderUrl ?? ""); setBase(sig(s, v.folderUrl ?? "")); setStale(false); setErr(null);
+    setView(v); setSongs(s); setBase(sig(s)); setStale(false); setErr(null);
     onSaved(v);
   };
   useEffect(() => { void load(); }, [eventId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dirty = !!view && sig(songs, folder) !== base;
+  const dirty = !!view && sig(songs) !== base;
   const parsed = useMemo(() => (pasteOpen ? parseSongList(pasteText) : []), [pasteOpen, pasteText]);
   const patch = (key: string, p: Partial<DSong>) => setSongs((all) => all.map((s) => (s.key === key ? { ...s, ...p } : s)));
   /** Pilih lagu pasangan medley untuk satu lagu. Yang dipilih bergabung ke grupnya (grup lain yang ikut terpilih ikut menyatu), yang dilepas keluar dari medley, dan anggotanya dirapatkan berurutan. */
@@ -152,19 +151,18 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
     const keptOld = old.filter((o) => list.some((x) => x.id === o.id)).map((o) => o.id).join();
     const keptNew = list.filter((x) => x.id && oldBy.has(x.id)).map((x) => x.id).join();
     if (keptOld !== keptNew) changes.push({ label: "Urutan", to: "Urutan lagu diubah" });
-    if (view.canSeeLinks && (folder.trim() || null) !== (view.folderUrl || null)) changes.push({ label: "Folder chord", to: folder.trim() ? "Tautan folder diperbarui" : "Tautan folder dihapus" });
     if (changes.length > 0) {
       const shown = changes.length > 14 ? [...changes.slice(0, 14), { label: "Lainnya", to: `${changes.length - 14} perubahan lagi` }] : changes;
       const effects: SummaryEffect[] = view.services.length > 1 ? [{ tone: "info", text: `Daftar lagu ini berlaku untuk ${view.services.map((x) => x.title).join(" dan ")}.` }] : [];
       if (!(await askSummary({ title: "Periksa sebelum menyimpan", subtitle: heading, changes: shown, effects }))) return false;
     }
     setBusy(true); setErr(null);
-    const r = await callApi("PUT", `/api/v1/events/${eventId}/songs`, { baseVersion: view.version, ...(view.canSeeLinks ? { folderUrl: folder.trim() || null } : {}), songs: toBody(list) });
+    const r = await callApi("PUT", `/api/v1/events/${eventId}/songs`, { baseVersion: view.version, songs: toBody(list) });
     setBusy(false);
     if (!r.ok) { if (r.status === 409) setStale(true); setErr(errMsg(r.data)); return false; }
     const v = r.data.songs as SetlistView;
     const s = fromView(v);
-    setView(v); setSongs(s); setFolder(v.folderUrl ?? ""); setBase(sig(s, v.folderUrl ?? ""));
+    setView(v); setSongs(s); setBase(sig(s));
     onSaved(v);
     showToast(r.data.changed ? "Daftar lagu disimpan." : "Tidak ada perubahan.");
     if (saveLib) await syncLibrary();
@@ -312,15 +310,6 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
               <input type="checkbox" className="mt-0.5 size-[18px] flex-none accent-[var(--primary)]" checked={saveLib} onChange={(e) => setSaveLib(e.target.checked)} />
               <span>Masukkan lagu baru dan chord ke perpustakaan setelah disimpan <span className="font-medium text-[var(--ink-2)]">(lagu yang sama atau mirip akan ditanyakan dulu; medley tidak dimasukkan)</span></span>
             </label>
-
-            {view.canSeeLinks && (
-              <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--line)] p-3">
-                <label className="flex flex-col gap-1.5"><span className="text-[13px] font-bold">Folder Google Drive chord (opsional, hanya Penjadwal yang melihat)</span>
-                  <input className={field} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" inputMode="url" /></label>
-                <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Untuk Anda sendiri sebagai cadangan. Pelayan tidak melihat tautan Drive; mereka hanya membuka PDF chord yang dipasang di tiap lagu.</span>
-                {folder.trim() && <a href={folder.trim()} target="_blank" rel="noopener noreferrer" className="w-fit text-[13px] font-bold text-[var(--primary-ink)] underline">Buka folder</a>}
-              </div>
-            )}
 
             {err && !stale && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-3.5 py-2.5 text-sm font-semibold text-[#9B1C1C]">{err}</p>}
           </div>

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
-import { can, type AuthUser } from "./rbac";
+import { can, isSuperadmin, type AuthUser } from "./rbac";
 import { findPairEvent } from "./events";
 import { pairTitle } from "./announcement";
 import { writableSetlist } from "./setlist";
@@ -87,7 +87,7 @@ export type LibrarySongView = {
   id: string; category: "HYMN" | "NON_HYMN"; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
   chords: LibraryChordView[]; usage: UsageSummary;
 };
-export type LibraryList = { canManage: boolean; /** folder Drive induk semua chord; hanya terlihat oleh Penjadwal */ folderUrl: string | null; songs: LibrarySongView[] };
+export type LibraryList = { canManage: boolean; /** folder Drive induk semua chord; terlihat oleh Penjadwal */ folderUrl: string | null; /** hanya Superadmin yang boleh mengubah folder induk */ canEditFolder: boolean; songs: LibrarySongView[] };
 
 type SongRow = { id: string; category: string; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
 const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined): LibrarySongView => ({
@@ -105,7 +105,7 @@ export async function listLibrary(u: AuthUser): Promise<LibraryList> {
     usesOf(u.tenantId),
     a.penjadwal ? prisma.tenant.findUnique({ where: { id: u.tenantId }, select: { chordFolderUrl: true } }) : null,
   ]);
-  return { canManage: a.penjadwal, folderUrl: tenant?.chordFolderUrl ?? null, songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
+  return { canManage: a.penjadwal, folderUrl: tenant?.chordFolderUrl ?? null, canEditFolder: isSuperadmin(u), songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
 }
 
 export type LibraryUse = { eventId: string; title: string; startsAt: string; songKey: string; inWindow: boolean; upcoming: boolean };
@@ -128,9 +128,9 @@ export async function getLibrarySong(u: AuthUser, id: string): Promise<LibraryDe
   return { song: viewOf(s, a.penjadwal, uses), canManage: a.penjadwal, uses: shown, createdBy: (s.createdById && names.get(s.createdById)) || null, editedBy: (s.editedById && names.get(s.editedById)) || null, editedAt: s.editedAt.toISOString() };
 }
 
-/** Simpan atau hapus tautan folder Drive induk semua chord (Penjadwal). Kosong = hapus. Mengembalikan tautan yang sudah dirapikan. */
+/** Simpan atau hapus tautan folder Drive induk semua chord (hanya Superadmin). Kosong = hapus. Mengembalikan tautan yang sudah dirapikan. */
 export async function setLibraryFolder(u: AuthUser, raw: string | null | undefined): Promise<string | null> {
-  await requireManage(u);
+  if (!isSuperadmin(u)) throw forbidden("Hanya Superadmin yang bisa mengubah tautan folder chord.");
   const text = (raw ?? "").trim();
   const url = text ? driveFolderUrl(text) : null;
   if (text && !url) throw badRequest("Tautan folder harus dari Google Drive (drive.google.com/drive/folders/…).");

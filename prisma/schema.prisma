@@ -872,7 +872,7 @@ model EventSetlist {
   tenantId    String
   eventId     String   @unique
   status      String   @default("DRAFT") // DRAFT = baru PIC dan Penjadwal yang melihat | SHARED = sudah dibagikan ke pelayan acara
-  folderUrl   String? // tautan folder Google Drive berisi semua chord (hanya Penjadwal yang melihat)
+  folderUrl   String? // tidak dipakai lagi (folder per acara dihapus); folder induk chord kini di Tenant.chordFolderUrl
   sharedAt    DateTime? @db.Timestamptz(3)
   sharedById  String?
   notifiedAt  DateTime? @db.Timestamptz(3) // terakhir pelayan diberi notifikasi tentang daftar ini

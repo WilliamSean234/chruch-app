@@ -7,7 +7,7 @@ import { setLibraryFolder } from "@/lib/songLibrary";
 import { LIMIT } from "@/lib/setlistRules";
 import { audit } from "@/lib/audit";
 
-/** Simpan atau hapus tautan folder Google Drive induk semua chord (Penjadwal). */
+/** Simpan atau hapus tautan folder Google Drive induk semua chord (hanya Superadmin). */
 export const PUT = handle(async (req: Request) => {
   const u = await requireUser(req);
   requirePermission(u, "calendar.read");

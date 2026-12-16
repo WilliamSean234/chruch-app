@@ -106,8 +106,8 @@ export default function LibraryPage() {
             <div className="flex flex-wrap items-center gap-2">
               {data.folderUrl
                 ? <a href={data.folderUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-[var(--primary-ink)] underline">Buka folder chord ↗</a>
-                : <span className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--ink-2)]">Belum diisi. Tempel tautan folder induk berisi semua chord supaya mudah dibuka.</span>}
-              <button type="button" onClick={() => setFolderEdit(data.folderUrl ?? "")} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold">{data.folderUrl ? "Ubah" : "Isi tautan"}</button>
+                : <span className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--ink-2)]">Belum diisi. Hanya Superadmin yang bisa mengisi tautan folder induk berisi semua chord.</span>}
+              {data.canEditFolder && <button type="button" onClick={() => setFolderEdit(data.folderUrl ?? "")} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold">{data.folderUrl ? "Ubah" : "Isi tautan"}</button>}
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -116,7 +116,7 @@ export default function LibraryPage() {
               <button type="button" disabled={busy} onClick={() => setFolderEdit(null)} className={`${btnGhost} !h-10`}>Batal</button>
             </div>
           )}
-          <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Hanya Penjadwal yang melihat tautan ini. Kosongkan lalu Simpan untuk menghapus.</span>
+          <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Hanya Penjadwal yang melihat tautan ini, dan hanya Superadmin yang bisa mengubahnya.{data.canEditFolder ? " Kosongkan lalu Simpan untuk menghapus." : ""}</span>
         </div>
       )}
 
