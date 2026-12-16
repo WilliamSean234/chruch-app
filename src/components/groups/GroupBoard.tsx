@@ -62,6 +62,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const [modal, setModal] = useState<null | { t: "group"; create: boolean } | { t: "position"; pos: Position | null } | { t: "add" } | { t: "member"; m: Member }>(null);
+  const [tab, setTab] = useState<"anggota" | "jabatan">("anggota"); // bagian yang dibuka: anggota atau jabatan
   const [picker, setPicker] = useState(false); // HP: daftar kelompok dilipat ke dalam kartu detail
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
@@ -182,6 +183,17 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                   </ul>
                 )}
 
+              </div>
+
+              <div role="tablist" aria-label="Bagian kelompok" className="flex gap-1 rounded-full bg-[var(--bg)] p-1">
+                {([["anggota", `Anggota (${detail.members.length})`], ["jabatan", `Jabatan (${detail.positions.length})`]] as const).map(([k, label]) => (
+                  <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
+                    className={`h-10 flex-1 rounded-full text-[13.5px] font-bold ${tab === k ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`}>{label}</button>
+                ))}
+              </div>
+
+              {tab === "jabatan" && (
+              <div className={`${cardCls} flex flex-col gap-[18px] px-6 py-[22px]`}>
                 <Rule>JABATAN DAN HAKNYA</Rule>
                 {/* HP: satu baris per jabatan, hak ditampilkan sebagai chip (tanpa geser kiri-kanan) */}
                 <ul className="-mt-1 flex flex-col md:hidden">
@@ -224,7 +236,9 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                   <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Orang yang merangkap jabatan mendapat gabungan haknya.</span>
                 </div>
               </div>
+              )}
 
+              {tab === "anggota" && (
               <div className={`${cardCls} flex flex-col gap-3.5 px-6 py-[22px]`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-[200px] flex-1 items-center gap-2.5"><span className={eyebrow}>ANGGOTA</span><span className="h-px flex-1 bg-[#e8e4d6]" /></div>
@@ -241,6 +255,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                 )}
                 <span className="text-[12.5px] font-medium leading-relaxed text-[var(--ink-2)]">Anggota yang keluar tidak lagi bisa membuka notulen, tetapi riwayat keanggotaannya tetap tersimpan.</span>
               </div>
+              )}
             </section>
           )}
         </div>
