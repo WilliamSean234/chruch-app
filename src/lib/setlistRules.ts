@@ -199,14 +199,30 @@ export const chordIsMine = (instrument: string, myInstruments: string[]): boolea
 // Membaca teks WhatsApp
 
 const SECTION_WORD = "(?:intro|verse|ayat|bait|chorus|korus|refrain|reff?|pre[- ]?chorus|prechorus|bridge|interlude|instrumental|inst|turn(?:around)?|coda|outro|ending|tag|vamp|solo|akhir|closing)";
-const SECTION_TOKEN = new RegExp(`^${SECTION_WORD}(?:\\s*\\d+)?(?:\\s*[x×]\\s*\\d+|\\s*\\d+\\s*[x×])?$`, "i");
+const SECTION_TOKEN = new RegExp(`^${SECTION_WORD}(?:\\.?\\s*\\d+)?(?:\\s*[x×]\\s*\\d+|\\s*\\d+\\s*[x×])?(?:\\s+medley)?$`, "i");
 const STEP_SPLIT = /\s*(?:–|—|→|->|>|,|\/)\s*|\s-\s/;
+
+/** Langkah alur yang sah: bagian lagu (boleh bernomor, berulang "2x", atau "Intro Medley"), boleh dengan keterangan dalam kurung ("Verse (Piano + String)") atau gabungan ("Chorus + Verse"). */
+const isStep = (s: string): boolean => {
+  const parts = s.replace(/\([^)]*\)/g, " ").split(/\s*[+&]\s*/).map((x) => x.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => SECTION_TOKEN.test(p));
+};
+
+/** Buang kurung tutup atau buka yang tidak berpasangan di ujung langkah (mis. "Coda 3x)" dari pesan yang kurung pembukanya hilang). */
+const unstray = (s: string): string => (!s.includes("(") ? s.replace(/\s*\)+$/, "") : !s.includes(")") ? s.replace(/^\(+\s*/, "") : s).trim();
+
+/** Pecah di pemisah (– — → , / " - ") yang berada di luar tanda kurung, supaya "Verse (Piano, String)" tetap satu langkah. */
+function splitSteps(text: string): string[] {
+  const held: string[] = [];
+  const masked = text.replace(/\([^)]*\)/g, (m) => `\u0001${held.push(m) - 1}\u0001`);
+  return masked.split(STEP_SPLIT).map((s) => unstray(s.replace(/\u0001(\d+)\u0001/g, (_, i) => held[Number(i)]!).replace(/\s+/g, " ").trim())).filter(Boolean);
+}
 
 /** Pecah alur "Intro – Verse – Chorus" jadi langkah; null bila isinya bukan alur lagu (mis. "bait 1-2"). */
 export function parseArrangement(text: string): string[] | null {
-  const steps = text.split(STEP_SPLIT).map((s) => s.trim()).filter(Boolean);
+  const steps = splitSteps(text);
   if (!steps.length) return null;
-  const ok = steps.filter((s) => SECTION_TOKEN.test(s)).length;
+  const ok = steps.filter(isStep).length;
   if (ok !== steps.length && !(steps.length >= 3 && ok >= Math.ceil(steps.length * 0.7))) return null;
   return steps.slice(0, MAX_ARRANGEMENT).map((s) => s.slice(0, LIMIT.step));
 }

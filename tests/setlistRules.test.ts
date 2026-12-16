@@ -236,3 +236,46 @@ test("kode hymn: dipisah dari judul, hanya berlaku untuk kategori Hymn", () => {
   assert.notEqual(songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", category: "HYMN", hymnCode: "KJ 2" }]));
   assert.equal(songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 1" }]), songsSignature([{ ...emptySong(), title: "A", hymnCode: "KJ 2" }]), "kode tidak dihitung bila bukan Hymn");
 });
+
+test("tempel dari WhatsApp: semua alur masuk ke alur, tidak ada yang jatuh ke catatan", () => {
+  const text = [
+    "*1. Seorang Anak T'lah Lahir - Robert & Lea Sutanto*",
+    "https://youtu.be/1gkhdgTjLAE?si=hSURrasdyK6U0kYp ",
+    "_(Piano singkat – Reff – Intro – Verse – Chorus – Interlude (Modulasi) Verse – Chorus – Chorus – Coda 2x )_",
+    "",
+    "*2.\tPKJ 14 Kunyanyikan Kasih Setia Tuhan* https://youtu.be/azQfq26ph1o?si=VXeF0i3OAu656GMb",
+    "_(Intro –  Verse – Chorus + Verse – Interlude – Verse – Chorus + Verse – Intro Medley)_",
+    "",
+    "Medley  *KJ. 99 Gita Sorga Bergema (bait 1-2)*",
+    "https://youtu.be/IwSb9MsAxgs?si=qb-4sOzL1HMFpsqU",
+    "_(Bait 1 – Interlude – Bait 2 – Coda 2x)_",
+    "",
+    "*3.\tMendengar Suara-Mu - Lanny Nanlohy*",
+    "https://youtu.be/jPWgYDtHYCc?si=QdpY6HFM0QBsvq5v  ",
+    "_Intro – Verse (Piano + String) – Verse (Full Band) – Chorus + Verse – Interlude  – Verse – Chorus + Verse – Coda 3x)_  ",
+    "",
+    "*4.\tNYANYIKANLAH LAGU IMANUEL*",
+    "https://youtu.be/5vRugDMj9q8?si=QLjj8r6ohEH1ovx9",
+    "_(Intro – Bait 1 – Bait 2 – Intro –  Bait. 4 – Ending)_",
+    "",
+    "*5.\tKPPK 326 - Jadikan Aku Saluran Berkat (Make Me a Blessing)* ",
+    "https://youtu.be/9fX05lkV118?si=_yKSE1FWU6NyK7rz    ",
+    "_(Intro – Bait 1 – Reff – Intro – Bait 2 – Reff – Interlude Modulasi – Bait 1 – Reff 2x – Ending)_",
+  ].join("\n");
+  const s = parseSongList(text);
+  assert.equal(s.length, 6, "5 lagu bernomor + 1 lanjutan medley");
+  assert.deepEqual(s.map((x) => x.note), ["", "", "", "", "", ""], "tidak ada catatan ganda");
+  assert.ok(s.every((x) => x.arrangement.length >= 4), "setiap lagu punya alur");
+  assert.deepEqual(s[0]!.arrangement.slice(0, 3), ["Piano singkat", "Reff", "Intro"]);
+  assert.equal(s[0]!.arrangement.at(-1), "Coda 2x");
+  assert.equal(s[0]!.artist, "Robert & Lea Sutanto");
+  assert.deepEqual(s[1]!.arrangement.slice(2, 4), ["Chorus + Verse", "Interlude"]);
+  assert.equal(s[1]!.arrangement.at(-1), "Intro Medley");
+  assert.deepEqual([s[1]!.medley, s[2]!.medley, s[1]!.medleyGroup === s[2]!.medleyGroup, s[2]!.hymnCode], [true, true, true, "KJ 99"]);
+  assert.deepEqual(s[3]!.arrangement.slice(1, 3), ["Verse (Piano + String)", "Verse (Full Band)"]);
+  assert.equal(s[3]!.arrangement.at(-1), "Coda 3x", "kurung tutup yang tersisa dibuang");
+  assert.equal(s[4]!.title, "NYANYIKANLAH LAGU IMANUEL");
+  assert.ok(s[4]!.arrangement.includes("Bait. 4"));
+  assert.deepEqual([s[5]!.hymnCode, s[5]!.title], ["KPPK 326", "Jadikan Aku Saluran Berkat (Make Me a Blessing)"]);
+  assert.ok(s.every((x) => x.youtubeUrl.startsWith("https://youtu.be/")));
+});
