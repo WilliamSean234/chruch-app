@@ -50,11 +50,11 @@ const get = async (id: string): Promise<Got> => {
  * Ibadah: waktu, ruangan, petugas per tim. Latihan: acara yang dilatih (Ibadah Minggu 1 dan 2 bila latihannya dipakai bersama)
  * dan semua yang wajib hadir dari acara-acara itu.
  */
-export default function EventDetailDialog({ target, myPersonId, onClose }: { target: DialogTarget; myPersonId: string | null; onClose: () => void }) {
+export default function EventDetailDialog({ target, myPersonId, initialTab, onClose }: { target: DialogTarget; myPersonId: string | null; initialTab?: "saya" | "petugas" | "lagu"; onClose: () => void }) {
   const [details, setDetails] = useState<Detail[]>([]);
   const [hidden, setHidden] = useState<RehearsalEvent[]>([]); // acara yang detailnya belum bisa dilihat (draf)
   const [state, setState] = useState<"loading" | "ok" | "gone" | "error">("loading");
-  const [tab, setTab] = useState<"saya" | "petugas" | "lagu">("saya");
+  const [tab, setTab] = useState<"saya" | "petugas" | "lagu">(initialTab ?? "saya");
   const [openT, setOpenT] = useState<Record<string, boolean>>({}); // tim yang dibuka/ditutup manual; bawaan: hanya tim saya yang terbuka
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);

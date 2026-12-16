@@ -1,3 +1,4 @@
+import { sayaEventUrl } from "./notifyLinks";
 import { seatName } from "./seatRules";
 import { prisma } from "./prisma";
 import { conflict, notFound } from "./errors";
@@ -179,7 +180,7 @@ export async function sendStaffNotice(u: AuthUser, eventId: string, audience: St
         ? `${when(mine[0]!)} · ${mine[0]!.room.name}. Posisi: ${positionsText(info.parts, 1)}.${rehearsalText}`
         : `${dayShort(mine[0]!.startsAt)}, ${mine.map((x) => `${serviceTag(x.title)} ${hm(x.startsAt)}–${hm(x.endsAt)}${sameRoom ? "" : ` ${x.room.name}`}`).join(", ")}${sameRoom ? ` · ${mine[0]!.room.name}` : ""}. Posisi: ${positionsText(info.parts, mine.length)}.${rehearsalText}`;
       const title = `Jadwal pelayanan: ${pairTitle(mine.map((x) => x.title))}`;
-      const r = await notifyUsers(u.tenantId, [userId], { kind: "PELAYAN_DIBERITAHU", dedupeKey: `${PREFIX(eventId)}${stamp}`, title, body, url: "/saya" });
+      const r = await notifyUsers(u.tenantId, [userId], { kind: "PELAYAN_DIBERITAHU", dedupeKey: `${PREFIX(eventId)}${stamp}`, title, body, url: sayaEventUrl(mine[0]!.id) });
       if (r.sent.length) out.sent++;
       else if (r.off.length) out.off++;
       else if (r.failed.length) out.failed++;
@@ -215,7 +216,7 @@ export async function notifySeatChange(tenantId: string, eventId: string, c: { r
   if (c.added && accounts.get(c.added.personId)) {
     await notifyUsers(tenantId, [accounts.get(c.added.personId)!], {
       kind: "PELAYAN_BATAL", dedupeKey: `ganti:${eventId}:masuk:${c.added.personId}:${stamp}`,
-      title: `Jadwal baru: ${e.title}`, body: `Anda dijadwalkan sebagai ${name.get(c.added.ministryId) ?? "pelayan"} · ${place}.`, url: "/saya",
+      title: `Jadwal baru: ${e.title}`, body: `Anda dijadwalkan sebagai ${name.get(c.added.ministryId) ?? "pelayan"} · ${place}.`, url: sayaEventUrl(eventId),
     });
   }
 }
@@ -270,7 +271,7 @@ export async function staffAudienceCounts(tenantId: string, eventId: string) {
  */
 export async function notifyEventStaff(
   tenantId: string, eventId: string, audience: StaffAudience, kind: NotifKind, dedupeKey: string,
-  build: (p: { mine: { title: string; startsAt: Date }[]; positions: string }) => { title: string; body: string; url?: string },
+  build: (p: { mine: { id: string; title: string; startsAt: Date }[]; positions: string }) => { title: string; body: string; url?: string },
 ) {
   const events = await loadWithPair(tenantId, eventId, true);
   const people = peopleFor(events, audience);
@@ -281,7 +282,7 @@ export async function notifyEventStaff(
     await Promise.all(entries.slice(i, i + 5).map(async ([personId, info]) => {
       const userId = accounts.get(personId);
       if (!userId) { out.noAccount++; return; }
-      const msg = build({ mine: info.parts.map((x) => ({ title: x.event.title, startsAt: x.event.startsAt })), positions: positionsText(info.parts, events.length) });
+      const msg = build({ mine: info.parts.map((x) => ({ id: x.event.id, title: x.event.title, startsAt: x.event.startsAt })), positions: positionsText(info.parts, events.length) });
       const r = await notifyUsers(tenantId, [userId], { kind, dedupeKey, title: msg.title, body: msg.body, url: msg.url ?? "/saya" });
       if (r.sent.length) out.sent++;
       else if (r.off.length) out.off++;

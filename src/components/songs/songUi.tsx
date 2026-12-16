@@ -125,15 +125,23 @@ export function CategoryChip({ value }: { value: SongCategory | undefined }) {
   return <span className={`whitespace-nowrap rounded-md px-1.5 py-px text-[11px] font-extrabold ${hymn ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{hymn ? "HYMN" : "NON-HYMN"}</span>;
 }
 
+/** Pilihan satu dari beberapa, tersambung dalam satu pita, dengan judul kecil di atasnya. Dipakai untuk saringan daftar. */
+export function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-[12px] font-bold text-[var(--ink-2)]">{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex max-w-full overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+        {options.map(([k, t], n) => (
+          <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
+            className={`h-10 flex-1 whitespace-nowrap px-3 text-[13px] font-bold ${n > 0 ? "border-l border-[var(--line)]" : ""} ${value === k ? "bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "text-[var(--ink-2)] hover:bg-[var(--bg)]"}`}>{t}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Saringan kategori untuk daftar lagu: Semua, Hymn, Non-hymn. */
 export type CategoryFilter = "all" | SongCategory;
 export function CategoryFilterBar({ value, onChange }: { value: CategoryFilter; onChange: (v: CategoryFilter) => void }) {
-  return (
-    <div role="radiogroup" aria-label="Saring kategori" className="flex flex-wrap gap-2">
-      {([["all", "Semua kategori"], ["HYMN", "Hymn"], ["NON_HYMN", "Non-hymn"]] as [CategoryFilter, string][]).map(([k, t]) => (
-        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
-          className={`h-10 rounded-full border px-3.5 text-[13px] font-bold ${value === k ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>{t}</button>
-      ))}
-    </div>
-  );
+  return <Segmented label="Kategori" value={value} onChange={onChange} options={[["all", "Semua"], ["HYMN", "Hymn"], ["NON_HYMN", "Non-hymn"]]} />;
 }

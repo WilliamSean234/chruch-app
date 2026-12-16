@@ -9,6 +9,7 @@ import { assertNotLocked, isEditable } from "./eventStatusFlow";
 import { isPic } from "./seatRules";
 import { notifyEventStaff, staffAudienceCounts } from "./eventNotify";
 import { pairTitle } from "./announcement";
+import { sayaEventUrl } from "./notifyLinks";
 import type { StaffAudience } from "./notifyAudience";
 import {
   CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, driveFolderUrl, instrumentOfSeat, normalizeKey, normalizeYoutube,
@@ -283,7 +284,8 @@ export async function shareSetlist(u: AuthUser, eventId: string, audience: Staff
     const everShared = !first || !!s.notifiedAt;
     result = await notifyEventStaff(u.tenantId, eventId, audience, "LAGU_DIBAGIKAN", `lagu:${ctx.canonicalId}:${now.getTime()}`, ({ mine }) => ({
       title: `${everShared ? "Daftar lagu diperbarui" : "Daftar lagu ibadah"}: ${pairTitle(mine.map((m) => m.title))}`,
-      body: `${titles.length} lagu: ${list}. Buka Jadwal saya untuk alur lagu dan chord.`,
+      body: `${titles.length} lagu: ${list}. Ketuk untuk melihat alur lagu dan chord.`,
+      url: sayaEventUrl(mine[0]!.id, "lagu"),
     }));
   }
   return { first, audience, result };

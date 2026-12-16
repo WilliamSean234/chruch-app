@@ -43,3 +43,12 @@ test("logCutoff: catatan notifikasi disimpan 90 hari", () => {
   assert.equal(logCutoff(now).toISOString(), "2026-08-26T10:00:00.000Z");
   assert.equal(logCutoff(now, 7).toISOString(), "2026-11-17T10:00:00.000Z");
 });
+
+import { parseSayaFocus, sayaEventUrl } from "../src/lib/notifyLinks";
+test("tautan notifikasi ke rincian acara", () => {
+  assert.equal(sayaEventUrl("abc"), "/saya?acara=abc");
+  assert.equal(sayaEventUrl("abc", "lagu"), "/saya?acara=abc&tab=lagu");
+  assert.deepEqual(parseSayaFocus("abc", "lagu"), { eventId: "abc", tab: "lagu" });
+  assert.deepEqual(parseSayaFocus("abc", "ngawur"), { eventId: "abc" });
+  assert.equal(parseSayaFocus(undefined, "lagu"), null);
+});

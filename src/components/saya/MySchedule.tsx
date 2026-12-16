@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AlertDialog } from "./AlertSection";
 import type { AlertKind } from "@/lib/alertOptions";
 import { sundayPair } from "@/lib/seatRules";
@@ -83,7 +83,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 const alertTarget = (r: ScheduleRow): { kind: AlertKind; id: string } | null =>
   r.kind === "REHEARSAL" ? (r.sessionId ? { kind: "REHEARSAL", id: r.sessionId } : null) : { kind: r.kind, id: r.eventId };
 
-export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { rows: ScheduleRow[]; note?: string; nowIso: string; myPersonId?: string | null }) {
+export default function MySchedule({ rows, note, nowIso, myPersonId = null, focus = null }: { rows: ScheduleRow[]; note?: string; nowIso: string; myPersonId?: string | null; focus?: { eventId: string; tab?: "saya" | "petugas" | "lagu" } | null }) {
   const [now] = useState(() => Date.parse(nowIso));
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
@@ -96,7 +96,18 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
   const [alertFor, setAlertFor] = useState<{ kind: AlertKind; id: string; title: string; when: string } | null>(null);
   const toggleGroup = (k: string) => setOpenGroups((o) => { const n = new Set(o); if (!n.delete(k)) n.add(k); return n; });
   const [open, setOpen] = useState<DialogTarget | null>(null); // jadwal yang rinciannya sedang dibuka
+  const [openTab, setOpenTab] = useState<"saya" | "petugas" | "lagu" | undefined>(undefined);
   const show = (r: ScheduleRow) => setOpen({ eventId: r.eventId, title: r.title, kind: r.kind === "REHEARSAL" ? "REHEARSAL" : "SERVICE", alert: alertTarget(r) ?? undefined, startsAt: r.startsAt, endsAt: r.endsAt, room: r.room, status: r.status, canAttend: r.canAttend, assignmentId: r.assignmentId, role: r.role, canSwap: r.canSwap, swap: r.swap, events: r.events ?? [{ id: r.eventId, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, status: r.status }], session: r.kind === "REHEARSAL" && r.sessionId ? { id: r.sessionId, teamLabel: r.teamLabel ?? "", teamTypeIds: r.teamTypeIds ?? [], resultNote: r.resultNote ?? null, canWriteResult: !!r.canWriteResult } : undefined });
+  // dibuka dari notifikasi (/saya?acara=…&tab=…): langsung tampilkan rincian acaranya, lalu bersihkan alamatnya
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focus || focused.current) return;
+    focused.current = true;
+    const r = rows.find((x) => x.kind === "SERVICE" && (x.eventId === focus.eventId || x.events?.some((e) => e.id === focus.eventId)));
+    if (r) { setOpenTab(focus.tab); show(r); }
+    try { window.history.replaceState(null, "", "/saya"); } catch { /* abaikan */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, rows]);
 
   const months = useMemo(() => MONTHS.map((n, i) => ({ value: String(i + 1).padStart(2, "0"), label: n })), []);
   // Hanya tahun yang punya jadwal untuk orang ini.
@@ -281,7 +292,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null }: { 
         )}
         <Pager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPage={pg.setPage} onPageSize={pg.setPageSize} noun="jadwal" />
       </div>
-      {open && <EventDetailDialog target={open} myPersonId={myPersonId} onClose={() => setOpen(null)} />}
+      {open && <EventDetailDialog target={open} myPersonId={myPersonId} initialTab={openTab} onClose={() => { setOpen(null); setOpenTab(undefined); }} />}
       {alertFor && <AlertDialog kind={alertFor.kind} targetId={alertFor.id} title={alertFor.title} when={alertFor.when} onClose={() => setAlertFor(null)} />}
     </>
   );

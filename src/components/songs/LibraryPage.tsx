@@ -7,7 +7,7 @@ import { showToast } from "@/components/ui/Toast";
 import { btnGhost, btnPrimary, callApi, card, errMsg } from "@/components/jadwal/api";
 import type { LibraryList, LibrarySongView, TitleMatchView } from "@/lib/songLibrary";
 import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, libraryKey, type SongCategory } from "@/lib/setlistRules";
-import { ArrangementEditor, CategoryChip, CategoryFilterBar, CategoryToggle, KeySelect, UsageChip, UsageList, type CategoryFilter } from "./songUi";
+import { ArrangementEditor, CategoryChip, CategoryFilterBar, CategoryToggle, KeySelect, Segmented, UsageChip, UsageList, type CategoryFilter } from "./songUi";
 
 const field = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)]";
 const lbl = "text-[12px] font-bold text-[var(--ink-2)]";
@@ -69,18 +69,18 @@ export default function LibraryPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul atau penyanyi" aria-label="Cari lagu" className={`${field} max-w-[360px] flex-1`} />
-        <div role="radiogroup" aria-label="Saring lagu" className="flex flex-wrap gap-2">
-          {([["all", "Semua"], ["chord", "Ada chord"], ["idle", "Tidak dipakai 4 bulan"]] as [Filter, string][]).map(([k, t]) => (
-            <button key={k} type="button" role="radio" aria-checked={filter === k} onClick={() => setFilter(k)}
-              className={`h-10 rounded-full border px-3.5 text-[13px] font-bold ${filter === k ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>{t}</button>
-          ))}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul atau penyanyi" aria-label="Cari lagu" className={`${field} w-full sm:w-auto sm:max-w-[420px] sm:flex-1`} />
+          <span className="hidden flex-1 sm:block" />
+          <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>
+          <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>
         </div>
-        <CategoryFilterBar value={cat} onChange={setCat} />
-        <span className="flex-1" />
-        <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>
-        <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+          <CategoryFilterBar value={cat} onChange={setCat} />
+          <Segmented label="Tampilkan" value={filter} onChange={setFilter} options={[["all", "Semua"], ["chord", "Ada chord"], ["idle", "Tidak dipakai 4 bulan"]]} />
+          {(cat !== "all" || filter !== "all") && <button type="button" onClick={() => { setCat("all"); setFilter("all"); }} className="h-10 rounded-lg px-2 text-[13px] font-bold text-[var(--primary-ink)] underline">Atur ulang</button>}
+        </div>
       </div>
 
       {err && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{err}</p>}

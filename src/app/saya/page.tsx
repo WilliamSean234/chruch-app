@@ -1,12 +1,14 @@
 import AppShell, { currentUser } from "@/components/AppShell";
 import MySchedule, { type ScheduleRow } from "@/components/saya/MySchedule";
 import { mySchedule } from "@/lib/calendar";
+import { parseSayaFocus } from "@/lib/notifyLinks";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import { mergeTwinRehearsalRows, rehearsalTitle } from "@/lib/scheduleRows";
 import { dayLong, MONTHS_AHEAD, MONTHS_BACK, ymd } from "@/lib/ui";
 
-export default async function SayaPage() {
+export default async function SayaPage({ searchParams }: { searchParams: Promise<{ acara?: string; tab?: string }> }) {
+  const sp = await searchParams;
   const u = await currentUser();
   requirePermission(u, "schedule.read-own");
   const now = new Date();
@@ -54,7 +56,7 @@ export default async function SayaPage() {
   const first = (person?.name ?? "").split(/\s+/)[0] || "";
   return (
     <AppShell active="saya" title={first ? `Halo, ${first}` : "Jadwal saya"} subtitle={dayLong(now)}>
-      <MySchedule rows={merged} note={note} nowIso={now.toISOString()} myPersonId={u.personId} />
+      <MySchedule rows={merged} note={note} nowIso={now.toISOString()} myPersonId={u.personId} focus={parseSayaFocus(sp.acara, sp.tab)} />
     </AppShell>
   );
 }
