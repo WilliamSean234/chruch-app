@@ -12,26 +12,26 @@ import { dayShort, hm } from "@/lib/ui";
 import type { SetlistView } from "@/lib/setlist";
 import LibraryPicker, { type PickedSong } from "./LibraryPicker";
 import LibraryMatchDialog from "./LibraryMatchDialog";
-import { ArrangementEditor, KeySelect } from "./songUi";
+import { ArrangementEditor, CategoryToggle, KeySelect } from "./songUi";
 import type { SyncBody, SyncCandidate } from "@/lib/songLibrary";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
-import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, parseSongList, type SongDraft } from "@/lib/setlistRules";
+import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, parseSongList, type SongCategory, type SongDraft } from "@/lib/setlistRules";
 
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; url: string; kept: boolean; /** chord dari perpustakaan (tautannya tidak pernah sampai ke layar) */ libraryChordId?: string };
-type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; songKey: string; /** lagu di perpustakaan yang sama (hanya terlihat oleh yang boleh menyusun) */ libraryId?: string | null; /** judul saat ditautkan; bila judul diubah jauh, tautannya dilepas */ linkTitle?: string; chords: DChord[]; open: boolean };
+type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; songKey: string; category: SongCategory; /** lagu di perpustakaan yang sama (hanya terlihat oleh yang boleh menyusun) */ libraryId?: string | null; /** judul saat ditautkan; bila judul diubah jauh, tautannya dilepas */ linkTitle?: string; chords: DChord[]; open: boolean };
 
 let seq = 0;
 const nk = () => `k${++seq}`;
-const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "", chords: [], open: true });
+const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "", category: "NON_HYMN", chords: [], open: true });
 const fromDraft = (s: SongDraft): DSong => ({ ...blank(), ...s, open: false });
 const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
-  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, note: s.note, songKey: s.songKey, libraryId: s.libraryId, linkTitle: s.title, open: false,
+  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, note: s.note, songKey: s.songKey, category: s.category, libraryId: s.libraryId, linkTitle: s.title, open: false,
   // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
   chords: s.chords.map((c) => ({ key: nk(), id: c.id, instrument: c.instrument, custom: !(INSTRUMENTS as readonly string[]).includes(c.instrument), url: c.url ?? "", kept: c.url === undefined })),
 }));
 const isBlank = (s: DSong) => !s.title.trim() && !s.artist.trim() && !s.youtubeUrl.trim() && !s.note.trim() && s.arrangement.length === 0 && s.chords.length === 0;
 const toBody = (songs: DSong[]) => songs.map((s) => ({
-  id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey,
+  id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey, category: s.category,
   ...(s.libraryId !== undefined ? { libraryId: s.libraryId && s.linkTitle && libraryKey(s.title) !== libraryKey(s.linkTitle) ? null : s.libraryId } : {}),
   chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument.trim(), url: c.url.trim() || undefined, libraryChordId: c.libraryChordId })),
 }));
@@ -141,7 +141,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const addFromLibrary = (picked: PickedSong[]) => {
     const add: DSong[] = picked.map((p) => ({
-      ...blank(), title: p.title, artist: p.artist, youtubeUrl: p.youtubeUrl, arrangement: p.arrangement, songKey: p.songKey, libraryId: p.libraryId, linkTitle: p.title, open: false,
+      ...blank(), title: p.title, artist: p.artist, youtubeUrl: p.youtubeUrl, arrangement: p.arrangement, songKey: p.songKey, category: p.category, libraryId: p.libraryId, linkTitle: p.title, open: false,
       chords: p.chords.map((c) => ({ key: nk(), instrument: c.instrument, custom: false, url: "", kept: true, libraryChordId: c.libraryChordId })),
     }));
     setSongs((all) => [...all.filter((x) => !isBlank(x)), ...add].slice(0, MAX_SONGS));
@@ -162,7 +162,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const heading = view ? `${pairTitle(view.services.map((s) => s.title))} · ${dayShort(new Date(view.services[0]?.startsAt ?? startsAt))}` : eventTitle;
   const openWa = () => {
-    const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey }));
+    const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey, category: s.category }));
     if (!list.length) { showToast("Isi daftar lagu dulu.", "error"); return; }
     setWaText(buildShareText(heading, list));
   };
@@ -306,6 +306,7 @@ function SongEditor({ n, s, last, canSeeLinks, onChange, onUp, onDown, onRemove 
             <label className="flex flex-col gap-1"><span className={lbl}>Penyanyi (opsional)</span><input className={field} value={s.artist} maxLength={LIMIT.artist} onChange={(e) => onChange({ artist: e.target.value })} /></label>
             <label className="flex flex-col gap-1"><span className={lbl}>Nada dasar (opsional)</span><KeySelect value={s.songKey} onChange={(k) => onChange({ songKey: k })} /></label>
           </div>
+          <div className="flex flex-col gap-1"><span className={lbl}>Kategori</span><CategoryToggle value={s.category} onChange={(c) => onChange({ category: c })} className="sm:max-w-[300px]" /></div>
           <label className="flex flex-col gap-1"><span className={lbl}>Tautan YouTube (referensi)</span><input className={field} value={s.youtubeUrl} inputMode="url" onChange={(e) => onChange({ youtubeUrl: e.target.value })} placeholder="https://youtu.be/…" /></label>
 
           <ArrangementEditor value={s.arrangement} onChange={(arrangement) => onChange({ arrangement })} />

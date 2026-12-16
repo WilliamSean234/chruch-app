@@ -15,7 +15,13 @@ export const SECTIONS = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Interlude", 
 /** Pilihan instrumen untuk chord. "Semua" = berlaku untuk semua posisi (mis. partitur lengkap). Teks bebas lain tetap boleh. */
 export const INSTRUMENTS = ["Piano", "Violin", "Drum", "Bass", "Gitar", "Kajon", "Vokal", "Semua"] as const;
 
-export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string };
+/** Kategori lagu: HYMN (himne, mis. KJ atau NKB) atau NON_HYMN. */
+export const CATEGORIES = ["NON_HYMN", "HYMN"] as const;
+export type SongCategory = (typeof CATEGORIES)[number];
+export const CATEGORY_LABEL: Record<SongCategory, string> = { HYMN: "Hymn", NON_HYMN: "Non-hymn" };
+export const asCategory = (v: unknown): SongCategory => (v === "HYMN" ? "HYMN" : "NON_HYMN");
+
+export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string; category?: SongCategory };
 
 export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "" });
 
@@ -264,7 +270,7 @@ export function buildShareText(heading: string, songs: SongDraft[]): string {
 
 /** Tanda isi daftar untuk memutuskan apakah ada yang berubah (tanpa tautan chord, karena tidak selalu terlihat oleh penyimpan). */
 export const songsSignature = (songs: SongDraft[]): string =>
-  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim(), s.songKey]));
+  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim(), s.songKey, s.category ?? "NON_HYMN"]));
 
 /** Nama langkah berikutnya bila bagian yang sama diketuk lagi: "Chorus" lalu "Chorus 2", "Chorus 3". */
 export function nextStepName(current: string[], name: string): string {

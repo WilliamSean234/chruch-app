@@ -6,24 +6,24 @@ import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import { btnGhost, btnPrimary, callApi, card, errMsg } from "@/components/jadwal/api";
 import type { LibraryList, LibrarySongView, TitleMatchView } from "@/lib/songLibrary";
-import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, libraryKey } from "@/lib/setlistRules";
-import { ArrangementEditor, KeySelect, UsageChip, UsageList } from "./songUi";
+import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, libraryKey, type SongCategory } from "@/lib/setlistRules";
+import { ArrangementEditor, CategoryChip, CategoryFilterBar, CategoryToggle, KeySelect, UsageChip, UsageList, type CategoryFilter } from "./songUi";
 
 const field = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)]";
 const lbl = "text-[12px] font-bold text-[var(--ink-2)]";
 type Filter = "all" | "chord" | "idle";
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; songKey: string; url: string; kept: boolean };
-type Form = { id?: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[]; chords: DChord[] };
+type Form = { id?: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; category: SongCategory; arrangement: string[]; chords: DChord[] };
 
 let seq = 0;
 const nk = () => `c${++seq}`;
-const blank = (): Form => ({ title: "", artist: "", youtubeUrl: "", defaultKey: "", arrangement: [], chords: [] });
+const blank = (): Form => ({ title: "", artist: "", youtubeUrl: "", defaultKey: "", category: "NON_HYMN", arrangement: [], chords: [] });
 const toForm = (s: LibrarySongView): Form => ({
-  id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, defaultKey: s.defaultKey, arrangement: s.arrangement,
+  id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, defaultKey: s.defaultKey, category: s.category, arrangement: s.arrangement,
   chords: s.chords.map((c) => ({ key: nk(), id: c.id, instrument: c.instrument, custom: !(INSTRUMENTS as readonly string[]).includes(c.instrument), songKey: c.songKey, url: c.url ?? "", kept: true })),
 });
 const toBody = (f: Form, confirmNew: boolean) => ({
-  title: f.title.trim(), artist: f.artist.trim(), youtubeUrl: f.youtubeUrl.trim(), defaultKey: f.defaultKey, arrangement: f.arrangement, confirmNew,
+  title: f.title.trim(), artist: f.artist.trim(), youtubeUrl: f.youtubeUrl.trim(), defaultKey: f.defaultKey, category: f.category, arrangement: f.arrangement, confirmNew,
   chords: f.chords.map((c) => ({ id: c.id, instrument: c.instrument.trim(), songKey: c.songKey, url: c.kept && c.id ? undefined : c.url.trim() || undefined })),
 });
 
@@ -33,6 +33,7 @@ export default function LibraryPage() {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [cat, setCat] = useState<CategoryFilter>("all");
   const [openUse, setOpenUse] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,8 +47,9 @@ export default function LibraryPage() {
   const list = useMemo(() => {
     const n = libraryKey(q);
     return (data?.songs ?? []).filter((s) => (!n || libraryKey(s.title).includes(n) || libraryKey(s.artist).includes(n))
+      && (cat === "all" || s.category === cat)
       && (filter === "all" || (filter === "chord" ? s.chords.length > 0 : s.usage.count === 0)));
-  }, [data, q, filter]);
+  }, [data, q, filter, cat]);
 
   const importAll = async () => {
     if (!(await askConfirm("Isi perpustakaan dari semua daftar lagu acara yang sudah ada? Judul yang sama digabung, medley tidak dimasukkan. Aman diulang.", { confirmLabel: "Isi sekarang" }))) return;
@@ -75,6 +77,7 @@ export default function LibraryPage() {
               className={`h-10 rounded-full border px-3.5 text-[13px] font-bold ${filter === k ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>{t}</button>
           ))}
         </div>
+        <CategoryFilterBar value={cat} onChange={setCat} />
         <span className="flex-1" />
         <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>
         <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>
@@ -95,6 +98,7 @@ export default function LibraryPage() {
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <b className="break-words text-[15px] leading-snug">{s.title}</b>
                 {s.artist && <span className="text-[13px] font-semibold text-[var(--ink-2)]">{s.artist}</span>}
+                <span><CategoryChip value={s.category} /></span>
               </div>
               {s.defaultKey && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--primary-ink)]">Nada {s.defaultKey}</span>}
             </div>
@@ -154,6 +158,7 @@ function SongForm({ initial, onClose, onSaved, onOpen }: { initial: Form; onClos
           <label className="flex flex-col gap-1 sm:col-span-2"><span className={lbl}>Judul lagu (wajib)</span><input className={field} value={f.title} maxLength={LIMIT.title} autoFocus onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <label className="flex flex-col gap-1"><span className={lbl}>Penyanyi (opsional)</span><input className={field} value={f.artist} maxLength={LIMIT.artist} onChange={(e) => setF({ ...f, artist: e.target.value })} /></label>
           <label className="flex flex-col gap-1"><span className={lbl}>Nada dasar (opsional)</span><KeySelect value={f.defaultKey} onChange={(k) => setF({ ...f, defaultKey: k })} /></label>
+          <div className="flex flex-col gap-1 sm:col-span-2"><span className={lbl}>Kategori</span><CategoryToggle value={f.category} onChange={(c) => setF({ ...f, category: c })} className="sm:max-w-[300px]" /></div>
           <label className="flex flex-col gap-1 sm:col-span-2"><span className={lbl}>Tautan YouTube (opsional)</span><input className={field} value={f.youtubeUrl} inputMode="url" onChange={(e) => setF({ ...f, youtubeUrl: e.target.value })} placeholder="https://youtu.be/…" /></label>
         </div>
         <ArrangementEditor value={f.arrangement} onChange={(arrangement) => setF({ ...f, arrangement })} />

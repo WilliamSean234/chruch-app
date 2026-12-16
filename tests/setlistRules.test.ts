@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KEYS, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { CATEGORY_LABEL, KEYS, asCategory, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -143,4 +143,15 @@ test("nada dasar ikut dibaca dan ikut dibagikan ke WhatsApp", () => {
   assert.deepEqual(songs.map((s) => s.songKey), ["G", "Bb"]);
   assert.equal(parseSongList(buildShareText("Ibadah", songs))[0]!.songKey, "G");
   assert.match(buildShareText("Ibadah", songs), /Nada dasar: G/);
+});
+
+test("kategori lagu: bawaan NON_HYMN, nilai asing jadi NON_HYMN, dan memengaruhi tanda tangan daftar", () => {
+  assert.equal(asCategory("HYMN"), "HYMN");
+  assert.equal(asCategory("hymn"), "NON_HYMN");
+  assert.equal(asCategory(undefined), "NON_HYMN");
+  assert.equal(CATEGORY_LABEL.HYMN, "Hymn");
+  const a = parseSongList("1. Lagu A\n2. Lagu B");
+  const b = a.map((s, i) => (i === 0 ? { ...s, category: "HYMN" as const } : s));
+  assert.notEqual(songsSignature(a), songsSignature(b));
+  assert.equal(songsSignature(a), songsSignature(a.map((s) => ({ ...s, category: "NON_HYMN" as const }))));
 });

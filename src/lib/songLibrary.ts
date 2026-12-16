@@ -6,7 +6,7 @@ import { findPairEvent } from "./events";
 import { pairTitle } from "./announcement";
 import { writableSetlist } from "./setlist";
 import {
-  LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, driveFileId, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
 } from "./setlistRules";
 
 /**
@@ -84,14 +84,14 @@ function summarize(uses: Use[] | undefined): UsageSummary {
 
 export type LibraryChordView = { id: string; instrument: string; songKey: string; url?: string };
 export type LibrarySongView = {
-  id: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
+  id: string; category: "HYMN" | "NON_HYMN"; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
   chords: LibraryChordView[]; usage: UsageSummary;
 };
 export type LibraryList = { canManage: boolean; songs: LibrarySongView[] };
 
-type SongRow = { id: string; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
+type SongRow = { id: string; category: string; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
 const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined): LibrarySongView => ({
-  id: s.id, title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", defaultKey: s.defaultKey ?? "", arrangement: s.arrangement,
+  id: s.id, category: asCategory(s.category), title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", defaultKey: s.defaultKey ?? "", arrangement: s.arrangement,
   chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument, songKey: c.songKey ?? "", ...(canSeeLinks ? { url: driveLink(c.driveFileId) } : {}) })),
   usage: summarize(uses),
 });
@@ -141,6 +141,7 @@ export const librarySongBody = z.object({
   artist: z.string().trim().max(LIMIT.artist).default(""),
   youtubeUrl: z.string().trim().max(LIMIT.url).default(""),
   defaultKey: z.string().trim().max(8).default(""),
+  category: z.enum(CATEGORIES).default("NON_HYMN"),
   arrangement: z.array(z.string().trim().min(1).max(LIMIT.step)).max(MAX_ARRANGEMENT).default([]),
   chords: z.array(chordBody).max(MAX_CHORDS_PER_SONG * 3).default([]),
   /** Tetap simpan sebagai lagu baru walau ada judul yang mirip. */
@@ -164,7 +165,7 @@ function clean(raw: LibrarySongBody) {
   if (raw.youtubeUrl && !yt) throw badRequest("Tautan YouTube tidak dikenali. Tempel tautan dari YouTube.");
   const defaultKey = raw.defaultKey ? normalizeKey(raw.defaultKey) : "";
   if (defaultKey === null) throw badRequest("Nada dasar tidak dikenali. Pilih dari daftar, mis. G atau Am.");
-  return { title: raw.title, artist: raw.artist, youtubeUrl: yt ?? "", defaultKey, arrangement: raw.arrangement };
+  return { title: raw.title, artist: raw.artist, youtubeUrl: yt ?? "", defaultKey, category: raw.category, arrangement: raw.arrangement };
 }
 function resolveChords(chords: LibrarySongBody["chords"], old: { id: string; driveFileId: string }[]) {
   const prev = new Map(old.map((c) => [c.id, c]));
@@ -190,7 +191,7 @@ export async function createLibrarySong(u: AuthUser, raw: LibrarySongBody) {
   const chords = resolveChords(raw.chords, []);
   try {
     const s = await prisma.librarySong.create({
-      data: { tenantId: u.tenantId, title: d.title, titleKey: libraryKey(d.title), artist: d.artist || null, youtubeUrl: d.youtubeUrl || null, defaultKey: d.defaultKey || null, arrangement: d.arrangement, createdById: u.userId, editedById: u.userId,
+      data: { tenantId: u.tenantId, title: d.title, titleKey: libraryKey(d.title), artist: d.artist || null, youtubeUrl: d.youtubeUrl || null, defaultKey: d.defaultKey || null, category: d.category, arrangement: d.arrangement, createdById: u.userId, editedById: u.userId,
         chords: { create: chords.map((c) => ({ tenantId: u.tenantId, instrument: c.instrument, songKey: c.songKey, driveFileId: c.driveFileId, createdById: u.userId })) } },
       select: { id: true },
     });
@@ -212,7 +213,7 @@ export async function updateLibrarySong(u: AuthUser, id: string, raw: LibrarySon
     if (matches.length && !raw.confirmNew) throw conflict("Ada lagu dengan judul yang mirip. Pastikan ini bukan lagu yang sama.", { kind: "SIMILAR", matches });
   }
   const chords = resolveChords(raw.chords, cur.chords);
-  await prisma.librarySong.update({ where: { id }, data: { title: d.title, titleKey: libraryKey(d.title), artist: d.artist || null, youtubeUrl: d.youtubeUrl || null, defaultKey: d.defaultKey || null, arrangement: d.arrangement, editedById: u.userId, editedAt: new Date() } });
+  await prisma.librarySong.update({ where: { id }, data: { title: d.title, titleKey: libraryKey(d.title), artist: d.artist || null, youtubeUrl: d.youtubeUrl || null, defaultKey: d.defaultKey || null, category: d.category, arrangement: d.arrangement, editedById: u.userId, editedAt: new Date() } });
   await prisma.libraryChord.deleteMany({ where: { songId: id, id: { notIn: chords.flatMap((c) => (c.id ? [c.id] : [])) } } });
   for (const c of chords) {
     if (c.id) await prisma.libraryChord.update({ where: { id: c.id }, data: { instrument: c.instrument, songKey: c.songKey, driveFileId: c.driveFileId } });
@@ -313,7 +314,7 @@ export async function syncToLibrary(u: AuthUser, eventId: string, raw: SyncBody)
     if (!libId) {
       try {
         libId = (await prisma.librarySong.create({
-          data: { tenantId: u.tenantId, title: s.title, titleKey: libraryKey(s.title), artist: s.artist, youtubeUrl: s.youtubeUrl, defaultKey: key || null, arrangement: s.arrangement, createdById: u.userId, editedById: u.userId },
+          data: { tenantId: u.tenantId, title: s.title, titleKey: libraryKey(s.title), artist: s.artist, youtubeUrl: s.youtubeUrl, defaultKey: key || null, category: asCategory(s.category), arrangement: s.arrangement, createdById: u.userId, editedById: u.userId },
           select: { id: true },
         })).id;
         res.created++;
@@ -353,7 +354,7 @@ export async function importFromEvents(u: AuthUser) {
     let lib = await prisma.librarySong.findFirst({ where: { tenantId: u.tenantId, titleKey }, select: { id: true } });
     if (!lib) {
       lib = await prisma.librarySong.create({
-        data: { tenantId: u.tenantId, title: newest.title, titleKey, artist: newest.artist, youtubeUrl: newest.youtubeUrl, defaultKey: newest.songKey, arrangement: newest.arrangement, createdById: u.userId, editedById: u.userId },
+        data: { tenantId: u.tenantId, title: newest.title, titleKey, artist: newest.artist, youtubeUrl: newest.youtubeUrl, defaultKey: newest.songKey, category: newest.category, arrangement: newest.arrangement, createdById: u.userId, editedById: u.userId },
         select: { id: true },
       });
       res.created++;

@@ -1,0 +1,3 @@
+-- Kategori lagu: HYMN atau NON_HYMN
+ALTER TABLE "EventSong" ADD COLUMN "category" TEXT NOT NULL DEFAULT 'NON_HYMN';
+ALTER TABLE "LibrarySong" ADD COLUMN "category" TEXT NOT NULL DEFAULT 'NON_HYMN';

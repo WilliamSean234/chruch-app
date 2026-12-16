@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { dayShort } from "@/lib/ui";
 import type { LibraryDetail, UsageSummary } from "@/lib/songLibrary";
-import { KEY_ROOTS, KEYS, LIMIT, MAX_ARRANGEMENT, SECTIONS, nextStepName } from "@/lib/setlistRules";
+import { CATEGORIES, CATEGORY_LABEL, KEY_ROOTS, KEYS, LIMIT, MAX_ARRANGEMENT, SECTIONS, asCategory, nextStepName, type SongCategory } from "@/lib/setlistRules";
 
 const DAY = 86400000;
 
@@ -103,5 +103,37 @@ export function UsageList({ songId }: { songId: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Pilihan kategori lagu: Hymn atau Non-hymn. */
+export function CategoryToggle({ value, onChange, className = "" }: { value: SongCategory | undefined; onChange: (v: SongCategory) => void; className?: string }) {
+  const cur = asCategory(value);
+  return (
+    <div role="radiogroup" aria-label="Kategori lagu" className={`flex h-11 overflow-hidden rounded-xl border border-[var(--line)] bg-white ${className}`}>
+      {CATEGORIES.map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={cur === c} onClick={() => onChange(c)}
+          className={`flex-1 px-3 text-[13px] font-bold ${cur === c ? "bg-[var(--primary)] text-white" : "text-[var(--ink-2)] hover:bg-[var(--bg)]"}`}>{CATEGORY_LABEL[c]}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Label kecil kategori lagu. */
+export function CategoryChip({ value }: { value: SongCategory | undefined }) {
+  const hymn = asCategory(value) === "HYMN";
+  return <span className={`whitespace-nowrap rounded-md px-1.5 py-px text-[11px] font-extrabold ${hymn ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{hymn ? "HYMN" : "NON-HYMN"}</span>;
+}
+
+/** Saringan kategori untuk daftar lagu: Semua, Hymn, Non-hymn. */
+export type CategoryFilter = "all" | SongCategory;
+export function CategoryFilterBar({ value, onChange }: { value: CategoryFilter; onChange: (v: CategoryFilter) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Saring kategori" className="flex flex-wrap gap-2">
+      {([["all", "Semua kategori"], ["HYMN", "Hymn"], ["NON_HYMN", "Non-hymn"]] as [CategoryFilter, string][]).map(([k, t]) => (
+        <button key={k} type="button" role="radio" aria-checked={value === k} onClick={() => onChange(k)}
+          className={`h-10 rounded-full border px-3.5 text-[13px] font-bold ${value === k ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>{t}</button>
+      ))}
+    </div>
   );
 }
