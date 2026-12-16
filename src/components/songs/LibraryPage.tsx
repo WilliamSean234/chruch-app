@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Modal from "@/components/master/Modal";
+import Pager from "@/components/ui/Pager";
+import { useClientPaging } from "@/components/ui/usePagedList";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import { btnGhost, btnPrimary, callApi, card, errMsg } from "@/components/jadwal/api";
@@ -44,12 +46,17 @@ export default function LibraryPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  // urut abjad dari judul (A–Z, angka dianggap bilangan: "2" sebelum "10")
   const list = useMemo(() => {
     const n = libraryKey(q);
     return (data?.songs ?? []).filter((s) => (!n || libraryKey(s.title).includes(n) || libraryKey(s.artist).includes(n))
       && (cat === "all" || s.category === cat)
-      && (filter === "all" || (filter === "chord" ? s.chords.length > 0 : s.usage.count === 0)));
+      && (filter === "all" || (filter === "chord" ? s.chords.length > 0 : s.usage.count === 0)))
+      .sort((a, b) => a.title.localeCompare(b.title, "id", { sensitivity: "base", numeric: true }));
   }, [data, q, filter, cat]);
+  const paging = useClientPaging(list);
+  const [openInfo, setOpenInfo] = useState<Set<string>>(new Set()); // kartu yang infonya dibuka (HP)
+  const toggleInfo = (id: string) => setOpenInfo((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const importAll = async () => {
     if (!(await askConfirm("Isi perpustakaan dari semua daftar lagu acara yang sudah ada? Judul yang sama digabung, medley tidak dimasukkan. Aman diulang.", { confirmLabel: "Isi sekarang" }))) return;
@@ -92,34 +99,44 @@ export default function LibraryPage() {
       {data && data.songs.length > 0 && list.length === 0 && <p className="m-0 py-6 text-center text-sm font-semibold text-[var(--ink-2)]">Tidak ada lagu yang cocok.</p>}
 
       <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 lg:grid-cols-2">
-        {list.map((s) => (
+        {paging.slice.map((s) => {
+          const info = openInfo.has(s.id);
+          return (
           <li key={s.id} className={`${card} flex flex-col gap-2.5 !p-4`}>
             <div className="flex items-start gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <b className="break-words text-[15px] leading-snug">{s.title}</b>
-                {s.artist && <span className="text-[13px] font-semibold text-[var(--ink-2)]">{s.artist}</span>}
                 <span><CategoryChip value={s.category} /></span>
+                {s.artist && <span className={`${info ? "" : "hidden sm:inline"} text-[13px] font-semibold text-[var(--ink-2)]`}>{s.artist}</span>}
               </div>
-              {s.defaultKey && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--primary-ink)]">Nada {s.defaultKey}</span>}
+              {s.defaultKey && <span className={`${info ? "" : "hidden sm:inline"} whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--primary-ink)]`}>Nada {s.defaultKey}</span>}
+              <button type="button" onClick={() => toggleInfo(s.id)} aria-expanded={info} aria-label={info ? "Tutup info lagu" : "Buka info lagu"}
+                className="-my-1 -mr-1.5 grid size-10 shrink-0 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--bg)] sm:hidden">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${info ? "rotate-180" : ""}`}><path d="m6 9 6 6 6-6" /></svg>
+              </button>
             </div>
-            {s.chords.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {s.chords.map((c) => (
-                  <a key={c.id} href={c.url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[var(--line)] bg-white px-2 py-1 text-[12px] font-bold hover:bg-[var(--bg)]">{c.instrument}{c.songKey ? ` · ${c.songKey}` : ""}</a>
-                ))}
+            <div className={`${info ? "flex" : "hidden sm:flex"} flex-col gap-2.5`}>
+              {s.chords.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {s.chords.map((c) => (
+                    <a key={c.id} href={c.url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[var(--line)] bg-white px-2 py-1 text-[12px] font-bold hover:bg-[var(--bg)]">{c.instrument}{c.songKey ? ` · ${c.songKey}` : ""}</a>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <UsageChip usage={s.usage} open={openUse === s.id} onClick={() => setOpenUse(openUse === s.id ? null : s.id)} />
+                <span className="flex-1" />
+                {s.youtubeUrl && <a href={s.youtubeUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg px-2 py-1 text-xs font-bold text-[#C4302B] hover:bg-[#FFF5F5]">▶ YouTube</a>}
+                <button type="button" onClick={() => setForm(toForm(s))} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
+                <button type="button" onClick={() => void remove(s)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
               </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <UsageChip usage={s.usage} open={openUse === s.id} onClick={() => setOpenUse(openUse === s.id ? null : s.id)} />
-              <span className="flex-1" />
-              {s.youtubeUrl && <a href={s.youtubeUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg px-2 py-1 text-xs font-bold text-[#C4302B] hover:bg-[#FFF5F5]">▶ YouTube</a>}
-              <button type="button" onClick={() => setForm(toForm(s))} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-              <button type="button" onClick={() => void remove(s)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
+              {openUse === s.id && <UsageList songId={s.id} />}
             </div>
-            {openUse === s.id && <UsageList songId={s.id} />}
           </li>
-        ))}
+          );
+        })}
       </ul>
+      {list.length > 0 && <Pager className="rounded-xl border" page={paging.page} pageSize={paging.pageSize} total={paging.total} onPage={(p) => { paging.setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} onPageSize={paging.setPageSize} noun="lagu" />}
 
       {form && <SongForm initial={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); void load(); }} onOpen={(id) => { const s = data?.songs.find((x) => x.id === id); if (s) setForm(toForm(s)); }} />}
     </div>
