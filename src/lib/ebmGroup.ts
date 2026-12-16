@@ -54,6 +54,7 @@ export async function syncEbmGroup(db: Db, tenantId: string, opts: { only?: stri
       added++;
     } else if (m.leftAt && opts.rejoin) {
       await db.groupMember.update({ where: { id: m.id }, data: { leftAt: null, joinedAt: new Date() } });
+      await db.groupMemberPosition.deleteMany({ where: { memberId: m.id } }); // masuk lagi = tanpa jabatan lamanya
       await audit({ tenantId, userId: opts.userId ?? null, action: "group.member.add", entity: "MeetingGroup", entityId: group.id, reason: "Otomatis: melayani di EBM", payload: { personId, name, auto: "EBM", rejoin: true } }, db);
       rejoined++;
     }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canEditGroupMembers, canManageGroupPositions, elevatedChanged, isAdminTimName, isElevatedPosition } from "../src/lib/groupRules";
+import { canEditGroupMembers, canManageGroupPositions, elevatedChanged, isAdminTimName, isElevatedPosition, memberKey, onlyActiveMembers } from "../src/lib/groupRules";
 
 test("anggota berjabatan pengelola boleh; yang lain tidak", () => {
   assert.equal(canEditGroupMembers({ isManagerMember: true, isSuperadmin: false, groupHasAdminTim: true }), true);
@@ -48,4 +48,18 @@ test("jabatan dikenali berhak khusus bila Admin Tim atau punya salah satu hak", 
   assert.equal(isElevatedPosition({ name: "Sekretaris", ...none, canWriteMinutes: true }), true);
   assert.equal(isElevatedPosition({ name: "Ketua", ...none, canManageMembers: true }), true);
   assert.equal(isElevatedPosition({ name: "Bendahara", ...none, canSchedule: true }), true);
+});
+
+test("memberKey menggabungkan kelompok dan orang", () => {
+  assert.equal(memberKey("g1", "p1"), "g1|p1");
+  assert.notEqual(memberKey("g1", "p2"), memberKey("g2", "p1"));
+});
+
+test("onlyActiveMembers membuang peserta yang sudah keluar dari kelompok, tamu dan rapat tanpa kelompok tetap", () => {
+  const active = new Set([memberKey("g1", "aktif")]);
+  const rows = [{ personId: "aktif" }, { personId: "keluar" }, { personId: null }];
+  assert.deepEqual(onlyActiveMembers(rows, "g1", active).map((r) => r.personId), ["aktif", null]);
+  assert.equal(onlyActiveMembers(rows, null, active).length, 3);
+  // anggota aktif di kelompok lain tidak menolong
+  assert.deepEqual(onlyActiveMembers([{ personId: "aktif" }], "g2", active), []);
 });

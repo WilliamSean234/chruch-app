@@ -4,6 +4,8 @@ import { prisma } from "./prisma";
 import { conflict, badRequest, notFound } from "./errors";
 import { meetingPublicTitle } from "./meetingLabel";
 import { loanLabel } from "./roomLoanRules";
+import { activeMemberKeys } from "./groups";
+import { memberKey } from "./groupRules";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -111,10 +113,12 @@ export async function personConflicts(tenantId: string, personIds: string[], ran
         ...(excluded.length ? { id: { notIn: excluded } } : {}),
       },
     },
-    select: { personId: true, event: { select: { startsAt: true, endsAt: true, calendarAudience: true, group: { select: { name: true } } } } },
+    select: { personId: true, event: { select: { startsAt: true, endsAt: true, calendarAudience: true, groupId: true, group: { select: { name: true } } } } },
   });
+  const active = await activeMemberKeys(parts.map((p) => p.event.groupId)); // yang sudah keluar dari kelompok tidak lagi dihitung bentrok
   for (const p of parts) {
     if (!p.personId) continue;
+    if (p.event.groupId && !active.has(memberKey(p.event.groupId, p.personId))) continue;
     const ev = p.event;
     const name = ev.calendarAudience === "ALL" && ev.group ? `Rapat ${ev.group.name}` : "Rapat kelompok";
     const list = out.get(p.personId) ?? [];

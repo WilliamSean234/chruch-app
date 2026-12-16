@@ -9,6 +9,8 @@ import { dayShort, hm, MONTHS } from "./ui";
 import { addDaysYmd, attendanceStage, diffDaysYmd, digestSummary, limitedList, logCutoff, monthBounds, shortHash } from "./notifyText";
 import type { NotifKind } from "./notificationKinds";
 import { birthdayMessage, birthdaysOn } from "./birthdays";
+import { activeMemberKeys } from "./groups";
+import { memberKey, onlyActiveMembers } from "./groupRules";
 
 /**
  * Pekerjaan notifikasi terjadwal (dipanggil dari cron harian dan bulanan). Prinsip: satu pesan gabungan per orang per pekerjaan,
@@ -79,10 +81,11 @@ export async function remindTomorrowMeetings(tenantId: string, now = new Date())
   const range = dayRange(tomorrow);
   const meetings = await prisma.event.findMany({
     where: { tenantId, deletedAt: null, kind: "RAPAT", status: "PUBLISHED", startsAt: range },
-    select: { startsAt: true, isOnline: true, onlineReminder: true, group: { select: { name: true } }, room: { select: { name: true } }, participants: { where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] } }, select: { personId: true } } },
+    select: { startsAt: true, groupId: true, isOnline: true, onlineReminder: true, group: { select: { name: true } }, room: { select: { name: true } }, participants: { where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] } }, select: { personId: true } } },
   });
   const by = new Map<string, Lines[]>();
-  for (const m of meetings.filter((x) => !(x.isOnline && !x.onlineReminder))) for (const p of m.participants) push(by, p.personId!, { at: m.startsAt, text: `${hm(m.startsAt)} ${m.group ? `Rapat ${m.group.name}` : "Rapat"} · ${m.room.name}` });
+  const active = await activeMemberKeys(meetings.map((m) => m.groupId)); // yang sudah keluar dari kelompok tidak diingatkan lagi
+  for (const m of meetings.filter((x) => !(x.isOnline && !x.onlineReminder))) for (const p of onlyActiveMembers(m.participants, m.groupId, active)) push(by, p.personId!, { at: m.startsAt, text: `${hm(m.startsAt)} ${m.group ? `Rapat ${m.group.name}` : "Rapat"} · ${m.room.name}` });
   return sendPerPerson(tenantId, "KELOMPOK_H1", by, (lines) => ({ title: "Besok ada rapat", body: `${dayShort(range.gte)}: ${limitedList(lines.map((l) => l.text), 3)}.`, url: "/rapat" }), `h1:kelompok:${tomorrow}`);
 }
 
@@ -285,7 +288,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
     }),
     prisma.meetingParticipant.findMany({
       where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] }, event: { tenantId, deletedAt: null, kind: "RAPAT", status: "PUBLISHED", startsAt: range } },
-      select: { personId: true, event: { select: { startsAt: true, group: { select: { name: true } } } } },
+      select: { personId: true, event: { select: { startsAt: true, groupId: true, group: { select: { name: true } } } } },
     }),
   ]);
 
@@ -310,7 +313,8 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
     }
   }
   for (const e of perEvent.values()) add(e.personId, { type: "acara", at: e.startsAt, text: `${shortDay(e.startsAt)} ${e.title} (${e.positions.join(", ")})` });
-  for (const m of meetings) add(m.personId!, { type: "rapat", at: m.event.startsAt, text: `${shortDay(m.event.startsAt)} rapat ${m.event.group?.name ?? "kelompok"}` });
+  const activeMeet = await activeMemberKeys(meetings.map((m) => m.event.groupId));
+  for (const m of meetings.filter((x) => !x.event.groupId || activeMeet.has(memberKey(x.event.groupId, x.personId!)))) add(m.personId!, { type: "rapat", at: m.event.startsAt, text: `${shortDay(m.event.startsAt)} rapat ${m.event.group?.name ?? "kelompok"}` });
 
   const accounts = await userIdsForPersons(tenantId, [...by.keys()]);
   const out = { people: by.size, sent: 0, skipped: 0 };

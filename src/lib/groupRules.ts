@@ -46,3 +46,11 @@ export function elevatedChanged(elevatedIds: string[], before: string[], after: 
   const b = new Set(after.filter((id) => elevated.has(id)));
   return a.size !== b.size || [...a].some((id) => !b.has(id));
 }
+
+/** Kunci pasangan kelompok dan orang, untuk memeriksa apakah seseorang masih anggota aktif sebuah kelompok. */
+export const memberKey = (groupId: string, personId: string) => `${groupId}|${personId}`;
+
+/** Peserta rapat yang masih anggota aktif kelompok rapatnya. Peserta tamu (tanpa personId) selalu ikut. */
+export function onlyActiveMembers<T extends { personId: string | null }>(rows: T[], groupId: string | null, active: Set<string>): T[] {
+  return rows.filter((r) => !r.personId || !groupId || active.has(memberKey(groupId, r.personId)));
+}

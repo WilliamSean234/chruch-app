@@ -4,7 +4,7 @@ import { audit } from "./audit";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
 import { can, isSuperadmin, teamScope, type AuthUser } from "./rbac";
 import { ministryCreateTeamIds } from "./teams";
-import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, elevatedChanged, isElevatedPosition, canEditGroupMembers, canManageGroupPositions, isAdminTimName } from "./groupRules";
+import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, elevatedChanged, isElevatedPosition, canEditGroupMembers, canManageGroupPositions, isAdminTimName, memberKey } from "./groupRules";
 import { EBM_GROUP } from "./ebmGroup";
 import { teamKind } from "./seatRules";
 
@@ -405,39 +405,61 @@ export async function setMemberPositions(u: AuthUser, groupId: string, memberId:
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.positions", entity: "MeetingGroup", entityId: groupId, payload: { personId: m.personId, name: m.person.name, positionIds } });
 }
 
-/** Orang yang keluar dari kelompok tidak lagi diundang ke rapat yang belum berlangsung (yang sudah dicatat hadir atau berhalangan tetap tersimpan). */
-async function dropFromUpcomingMeetings(groupId: string, personId: string) {
+/**
+ * Keluar dari kelompok (dikeluarkan atau keluar sendiri): hak dan akses langsung dicabut, riwayat tetap.
+ * - Jabatannya dilepas, jadi bila ia masuk lagi (manual, impor, atau sinkron EBM/TKI) ia tidak mendapat hak lamanya kembali.
+ *   Nama jabatan yang dilepas dicatat di log aktivitas.
+ * - Undangan rapat yang belum selesai dihapus (kecuali yang sudah tercatat hadir), supaya ia tidak dihitung kuorum atau diingatkan lagi.
+ * - Yang sudah dikerjakan tidak berubah: notulen, rapat, dan lampiran yang ia buat tetap atas namanya, dan kehadiran rapat yang sudah lewat tetap tercatat.
+ * @returns nama jabatan yang dilepas
+ */
+async function endMembership(groupId: string, memberId: string, personId: string): Promise<string[]> {
+  const held = await prisma.groupMemberPosition.findMany({ where: { memberId }, select: { position: { select: { name: true } } } });
+  await prisma.groupMember.update({ where: { id: memberId }, data: { leftAt: new Date() } });
+  await prisma.groupMemberPosition.deleteMany({ where: { memberId } });
+  await dropFromOpenMeetings(groupId, personId);
+  return held.map((h) => h.position.name);
+}
+
+/** Undangan rapat kelompok ini yang belum selesai (termasuk yang sedang berjalan) dihapus; yang sudah dicatat hadir tetap tersimpan. */
+async function dropFromOpenMeetings(groupId: string, personId: string) {
   await prisma.meetingParticipant.deleteMany({
-    where: { personId, status: "INVITED", event: { groupId, kind: "RAPAT", deletedAt: null, status: { not: "CANCELLED" }, startsAt: { gt: new Date() } } },
+    where: { personId, status: { not: "PRESENT" }, event: { groupId, kind: "RAPAT", deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gt: new Date() } } },
   });
 }
 
-/** Keluar dari kelompok: riwayat tetap tersimpan, tetapi ia tidak bisa membuka isi rapat lagi. */
+/** Pasangan kelompok dan orang yang masih anggota aktif, untuk menyaring penerima pengingat dan alert rapat. */
+export async function activeMemberKeys(groupIds: (string | null | undefined)[]): Promise<Set<string>> {
+  const ids = [...new Set(groupIds.filter((x): x is string => !!x))];
+  if (!ids.length) return new Set();
+  const rows = await prisma.groupMember.findMany({ where: { groupId: { in: ids }, leftAt: null }, select: { groupId: true, personId: true } });
+  return new Set(rows.map((r) => memberKey(r.groupId, r.personId)));
+}
+
+/** Keluar dari kelompok: riwayat tetap tersimpan, tetapi ia kehilangan jabatan dan tidak bisa membuka isi rapat lagi. */
 export async function removeMember(u: AuthUser, groupId: string, memberId: string) {
   await findGroup(u, groupId);
   await requireManageMembers(u, groupId);
   const m = await findMember(groupId, memberId);
   const current = (await prisma.groupMemberPosition.findMany({ where: { memberId }, select: { positionId: true } })).map((x) => x.positionId);
   await requireElevatedChange(u, groupId, current, []); // mengeluarkan Pengelola Kelompok sama dengan mencabut jabatannya
-  await prisma.groupMember.update({ where: { id: memberId }, data: { leftAt: new Date() } });
-  await dropFromUpcomingMeetings(groupId, m.personId);
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.remove", entity: "MeetingGroup", entityId: groupId, payload: { personId: m.personId, name: m.person.name } });
+  const released = await endMembership(groupId, memberId, m.personId);
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.remove", entity: "MeetingGroup", entityId: groupId, payload: { personId: m.personId, name: m.person.name, positions: released } });
 }
 
 /**
  * Anggota keluar sendiri dari kelompoknya. Tidak butuh hak kelola anggota: siapa pun hanya bisa mengeluarkan dirinya sendiri.
- * Riwayat dan jabatannya tetap tersimpan (sama seperti dikeluarkan pengelola), tetapi ia tidak bisa membuka isi rapat lagi.
- * Anggota kelompok EBM/TKI yang keluar tidak dimasukkan lagi oleh sinkronisasi otomatis. Bila ia pemegang Pengelola Kelompok terakhir,
- * kelompok jadi tanpa Pengelola Kelompok dan Superadmin kembali boleh mengatur anggotanya.
+ * Akibatnya sama dengan dikeluarkan pengelola: jabatan dan akses dicabut, riwayat kerjanya tetap. Anggota kelompok EBM/TKI yang keluar
+ * tidak dimasukkan lagi oleh sinkronisasi otomatis. Bila ia pemegang Pengelola Kelompok terakhir, kelompok jadi tanpa Pengelola Kelompok
+ * dan Superadmin kembali boleh mengatur anggotanya.
  */
 export async function leaveGroup(u: AuthUser, groupId: string) {
   const g = await findGroup(u, groupId);
   if (!u.personId) throw badRequest("Akun ini belum dihubungkan ke data orang, jadi belum tercatat sebagai anggota kelompok.");
   const m = await prisma.groupMember.findFirst({ where: { groupId, personId: u.personId, leftAt: null }, select: { id: true } });
   if (!m) throw notFound("Keanggotaan");
-  await prisma.groupMember.update({ where: { id: m.id }, data: { leftAt: new Date() } });
-  await dropFromUpcomingMeetings(groupId, u.personId);
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.leave", entity: "MeetingGroup", entityId: groupId, payload: { personId: u.personId, group: g.name } });
+  const released = await endMembership(groupId, m.id, u.personId);
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.leave", entity: "MeetingGroup", entityId: groupId, payload: { personId: u.personId, group: g.name, positions: released } });
 }
 
 export type MembershipChip = { groupId: string; groupName: string; positions: string[] };

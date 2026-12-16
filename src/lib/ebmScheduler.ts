@@ -31,7 +31,10 @@ export async function grantEbmAdmin(db: Db, tenantId: string, personId: string, 
 
   let member = await db.groupMember.findUnique({ where: { groupId_personId: { groupId: group.id, personId } } });
   if (!member) member = await db.groupMember.create({ data: { groupId: group.id, personId } });
-  else if (member.leftAt) member = await db.groupMember.update({ where: { id: member.id }, data: { leftAt: null, joinedAt: new Date() } });
+  else if (member.leftAt) {
+    member = await db.groupMember.update({ where: { id: member.id }, data: { leftAt: null, joinedAt: new Date() } });
+    await db.groupMemberPosition.deleteMany({ where: { memberId: member.id } }); // masuk lagi = mulai bersih, tanpa jabatan lamanya
+  }
 
   const had = await db.groupMemberPosition.findUnique({ where: { memberId_positionId: { memberId: member.id, positionId: position.id } } });
   if (had) return false;

@@ -11,6 +11,8 @@ import { pairTitle } from "./announcement";
 import { meetingMemberTitle } from "./meetingLabel";
 import { openTitleSafe } from "./meetingCrypto";
 import { hm } from "./ui";
+import { activeMemberKeys } from "./groups";
+import { memberKey } from "./groupRules";
 
 /**
  * Alert pribadi: tiap orang memasang sampai dua alert (mis. 30 menit sebelum) untuk jadwalnya sendiri: ibadah, latihan, rapat kelompok,
@@ -88,9 +90,10 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
   if (kind === "MEETING") {
     const e = await prisma.event.findFirst({
       where: { id: targetId, tenantId, deletedAt: null, kind: "RAPAT", status: { not: "CANCELLED" }, participants: { some: { personId } } },
-      select: { id: true, title: true, startsAt: true, isOnline: true, room: { select: { name: true } }, group: { select: { name: true } } },
+      select: { id: true, title: true, startsAt: true, isOnline: true, groupId: true, room: { select: { name: true } }, group: { select: { name: true } } },
     });
     if (!e?.group) return null;
+    if (!(await activeMemberKeys([e.groupId])).has(memberKey(e.groupId!, personId))) return null; // sudah keluar dari kelompok: alert tidak berlaku lagi
     const label = meetingMemberTitle(e.group.name, openTitleSafe(e.id, e.title));
     return { kind, ids: [e.id], anchorId: e.id, key: e.id, startsAt: e.startsAt, label, room: e.isOnline ? "Online" : e.room.name, members: [{ id: e.id, title: label, startsAt: e.startsAt }], positions: [] };
   }
@@ -163,8 +166,9 @@ async function upcomingTargets(tenantId: string, personId: string, kind: AlertKi
     return r.filter((x) => x.event.assignments.some((a) => inScope(x.teamTypeIds, a.teamTypeId))).map((x) => x.id);
   }
   if (kind === "MEETING") {
-    const r = await prisma.event.findMany({ where: { tenantId, deletedAt: null, kind: "RAPAT", status: { not: "CANCELLED" }, startsAt: { gt: now }, participants: { some: { personId } } }, select: { id: true }, orderBy: { startsAt: "asc" }, take });
-    return r.map((x) => x.id);
+    const r = await prisma.event.findMany({ where: { tenantId, deletedAt: null, kind: "RAPAT", status: { not: "CANCELLED" }, startsAt: { gt: now }, participants: { some: { personId } } }, select: { id: true, groupId: true }, orderBy: { startsAt: "asc" }, take });
+    const active = await activeMemberKeys(r.map((x) => x.groupId));
+    return r.filter((x) => !x.groupId || active.has(memberKey(x.groupId, personId))).map((x) => x.id);
   }
   const comm = (await prisma.personCommunity.findMany({ where: { personId }, select: { communityId: true } })).map((c) => c.communityId);
   if (!comm.length) return [];
