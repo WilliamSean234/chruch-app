@@ -87,7 +87,7 @@ export async function visibleNav(user: AuthUser) {
 }
 
 /** Tab bawah di HP: hanya yang paling sering dipakai; sisanya ada di halaman Profil. */
-const TAB_KEYS: NavKey[] = ["saya", "kalender", "renungan", "rapat"];
+export const TAB_KEYS: NavKey[] = ["saya", "kalender", "renungan", "rapat"];
 
 export default async function AppShell({ active, title, subtitle, actions, back, hideTabs, children }: {
   active: NavKey; title: string; subtitle?: string; actions?: React.ReactNode;
