@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isStaffAudience, seatInAudience } from "../src/lib/notifyAudience";
+import { isLiturgos, isStaffAudience, seatInAudience } from "../src/lib/notifyAudience";
 
 test("Semua mencakup PIC dan Pembicara", () => {
   assert.equal(seatInAudience("ALL", "Penatalayan ibadah", "PIC"), true);
@@ -27,4 +27,12 @@ test("EBM dan Usher sesuai tim kursinya", () => {
 test("isStaffAudience hanya menerima pilihan yang dikenal", () => {
   assert.equal(isStaffAudience("PW"), true);
   assert.equal(isStaffAudience("SEMUA"), false);
+});
+
+test("Liturgos/WL dikenali dari nama posisi", () => {
+  assert.equal(isLiturgos("Liturgos (WL)"), true);
+  assert.equal(isLiturgos("WL"), true);
+  assert.equal(isLiturgos("  liturgos"), true);
+  assert.equal(isLiturgos("PIC"), false);
+  assert.equal(isLiturgos("Piano"), false);
 });

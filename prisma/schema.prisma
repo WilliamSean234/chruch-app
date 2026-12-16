@@ -25,6 +25,7 @@ model Tenant {
   loadHighVisits Int?
   /// Tautan folder Google Drive induk berisi semua chord (perpustakaan lagu). Hanya Penjadwal yang melihat dan mengubahnya.
   chordFolderUrl String?
+  setlistReminderDays Int? // Liturgos/WL yang belum mengajukan lagu diingatkan sekian hari sebelum acara; kosong = tanpa pengingat
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 }
@@ -452,6 +453,7 @@ model Event { // header; nomor EV-YYYYMM-0001
   participants  MeetingParticipant[]
   minutes       MeetingMinutes?
   setlist       EventSetlist?
+  setlistProposal SetlistProposal?
 
   @@unique([tenantId, number])
   @@index([tenantId, startsAt])
@@ -885,6 +887,27 @@ model EventSetlist {
   songs       EventSong[]
 
   @@index([tenantId])
+}
+
+/// Usulan daftar lagu dari Liturgos/WL. Pelayan tetap melihat daftar yang terbit (EventSetlist) sampai Penjadwal menyetujui usulan ini.
+model SetlistProposal {
+  id            String   @id @default(uuid())
+  tenantId      String
+  eventId       String   @unique // acara tempat daftar disimpan (sama dengan EventSetlist.eventId)
+  status        String   @default("DRAFT") // DRAFT = masih disusun Liturgos/WL | SUBMITTED = menunggu Penjadwal | RETURNED = dikembalikan dengan catatan
+  songs         Json // daftar lagu usulan, bentuknya sama dengan EventSong lengkap dengan chord (driveFileId)
+  reviewNote    String? // catatan Penjadwal saat mengembalikan
+  createdById   String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  editedById    String?
+  editedAt      DateTime @default(now()) @db.Timestamptz(3)
+  submittedById String?
+  submittedAt   DateTime? @db.Timestamptz(3)
+  reviewedById  String?
+  reviewedAt    DateTime? @db.Timestamptz(3)
+  event         Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
 }
 
 model EventSong {

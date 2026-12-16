@@ -40,6 +40,7 @@ export default function LibraryPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [folderEdit, setFolderEdit] = useState<string | null>(null); // null = tidak sedang mengubah
+  const [daysEdit, setDaysEdit] = useState<string | null>(null); // hari pengingat usulan lagu; null = tidak sedang mengubah
 
   const load = useCallback(async () => {
     const r = await callApi("GET", "/api/v1/library/songs");
@@ -75,6 +76,17 @@ export default function LibraryPage() {
     if (!r.ok) return showToast(errMsg(r.data), "error");
     showToast(r.data.folderUrl ? "Folder chord disimpan" : "Folder chord dihapus");
     setFolderEdit(null); void load();
+  };
+  const saveDays = async () => {
+    const text = (daysEdit ?? "").trim();
+    const days = text ? Number(text) : null;
+    if (days !== null && (!Number.isInteger(days) || days < 1 || days > 120)) return showToast("Isi jumlah hari antara 1 dan 120, atau kosongkan untuk mematikan.", "error");
+    setBusy(true);
+    const r = await callApi("PUT", "/api/v1/library/reminder", { days });
+    setBusy(false);
+    if (!r.ok) return showToast(errMsg(r.data), "error");
+    showToast(r.data.days ? `Pengingat diatur ${r.data.days} hari sebelum acara` : "Pengingat dimatikan");
+    setDaysEdit(null); void load();
   };
   const remove = async (s: LibrarySongView) => {
     if (!(await askConfirm(`Hapus "${s.title}" dari perpustakaan? Lagu yang sudah ada di daftar acara tetap ada; hanya tautannya ke perpustakaan dilepas.`, { confirmLabel: "Hapus", danger: true }))) return;
@@ -117,6 +129,26 @@ export default function LibraryPage() {
             </div>
           )}
           <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Hanya Penjadwal yang melihat tautan ini, dan hanya Superadmin yang bisa mengubahnya.{data.canEditFolder ? " Kosongkan lalu Simpan untuk menghapus." : ""}</span>
+        </div>
+      )}
+
+      {data?.canManage && (
+        <div className={`${card} flex flex-col gap-2 !p-4`}>
+          <span className={lbl}>Pengingat usulan lagu untuk Liturgos/WL</span>
+          {daysEdit === null ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 text-[13.5px] font-bold">{data.reminderDays ? `Diingatkan ${data.reminderDays} hari sebelum acara` : "Tidak ada pengingat"}</span>
+              <button type="button" onClick={() => setDaysEdit(data.reminderDays ? String(data.reminderDays) : "")} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold">Atur</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${field} !h-10 w-28`} value={daysEdit} autoFocus inputMode="numeric" aria-label="Jumlah hari sebelum acara" onChange={(e) => setDaysEdit(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="mis. 14" />
+              <span className="text-[13px] font-semibold text-[var(--ink-2)]">hari sebelum acara</span>
+              <button type="button" disabled={busy} onClick={() => void saveDays()} className={`${btnPrimary} !h-10 disabled:opacity-50`}>{busy ? "Menyimpan…" : "Simpan"}</button>
+              <button type="button" disabled={busy} onClick={() => setDaysEdit(null)} className={`${btnGhost} !h-10`}>Batal</button>
+            </div>
+          )}
+          <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Liturgos/WL yang bertugas di sebuah ibadah tetapi belum mengajukan lagu diingatkan sekali per ibadah, mulai sekian hari sebelum acara (mis. 14 = 2 minggu, 21 = 3 minggu). Kosongkan lalu Simpan untuk mematikan.</span>
         </div>
       )}
 

@@ -6,6 +6,7 @@ import { dayShort, hm } from "@/lib/ui";
 import SetlistSheet from "./SetlistSheet";
 import { CategoryChip } from "./songUi";
 import { medleyNumbering } from "@/lib/setlistRules";
+import { callApi } from "@/components/jadwal/api";
 
 const seenKey = (eventId: string) => `lagu-dilihat:${eventId}`;
 const readSeen = (eventId: string): string | null => { try { return localStorage.getItem(seenKey(eventId)); } catch { return null; } };
@@ -19,7 +20,7 @@ const fmtEdit = (iso: string) => `${dayShort(new Date(iso))} ${hm(iso)}`;
  */
 export default function SongsCard({ songs: initial, eventTitle, startsAt }: { songs: SetlistView | null | undefined; eventTitle: string; startsAt: string }) {
   const [view, setView] = useState<SetlistView | null>(initial ?? null);
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState<false | "live" | "proposal">(false);
   // penanda "Baru" atau "Diperbarui" untuk pembaca: dibandingkan dengan versi yang terakhir saya lihat, dibaca sekali saat dibuka
   const [badge] = useState(() => {
     if (!initial || initial.canWrite || !initial.version) return "";
@@ -32,10 +33,18 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
     return () => { if (v?.version) writeSeen(v.eventId, v.version); };
   }, [view]);
   if (!view) return null;
+  const refresh = async () => {
+    const r = await callApi("GET", `/api/v1/events/${view.eventId}/songs`);
+    if (r.ok && r.data.songs) setView(r.data.songs as SetlistView);
+  };
 
   const numbering = medleyNumbering(view.songs); // lanjutan medley tidak bernomor baru
   const mayEdit = view.canWrite;
-  if (!mayEdit && view.songs.length === 0) return null;
+  const prop = view.proposal;
+  // Liturgos/WL: menyusun usulan; Penjadwal: meninjau usulan yang diajukan
+  const mayPropose = view.canPropose;
+  const mayReview = view.canWrite && view.canSeeLinks && !!prop && prop.status === "SUBMITTED";
+  if (!mayEdit && !mayPropose && !prop && view.songs.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -45,14 +54,27 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
         {view.exists && view.editedAt && <span className="text-xs font-semibold text-[var(--ink-2)]">Diubah {fmtEdit(view.editedAt)}{view.editedBy ? ` · ${view.editedBy}` : ""}</span>}
         <span className="flex-1" />
         {mayEdit && (
-          <button type="button" onClick={() => setEdit(true)} className="h-9 rounded-xl bg-[var(--primary)] px-3.5 text-[13px] font-extrabold text-white hover:brightness-110">
+          <button type="button" onClick={() => setEdit("live")} className="h-9 rounded-xl bg-[var(--primary)] px-3.5 text-[13px] font-extrabold text-white hover:brightness-110">
             {view.songs.length ? "Atur lagu" : "＋ Atur lagu"}
           </button>
         )}
       </div>
 
+      {(mayPropose || prop) && (
+        <div className={`flex flex-wrap items-center gap-2.5 rounded-xl border p-3 ${prop?.status === "RETURNED" ? "border-[#EAD9AE] bg-[#FFFBF0]" : "border-[var(--line)] bg-[var(--bg)]"}`}>
+          <div className="min-w-0 flex-1 text-[13px] font-semibold leading-relaxed text-[var(--ink-2)]">
+            {!prop ? <>Anda bertugas sebagai Liturgos/WL di ibadah ini. Susun lagunya lalu ajukan ke Penjadwal; daftar baru terbit ke pelayan setelah disetujui.</>
+              : prop.status === "SUBMITTED" ? <><b className="text-[var(--ink)]">Usulan lagu menunggu persetujuan</b>{prop.submittedBy ? ` · diajukan ${prop.submittedBy}` : ""}{prop.submittedAt ? ` · ${fmtEdit(prop.submittedAt)}` : ""} ({prop.songs} lagu)</>
+              : prop.status === "RETURNED" ? <><b className="text-[#6F4304]">Usulan dikembalikan</b>{prop.reviewNote ? <>: {prop.reviewNote}</> : ". Perbaiki lalu ajukan ulang."}</>
+              : <><b className="text-[var(--ink)]">Usulan lagu masih draf</b>{mayPropose ? ". Ajukan ke Penjadwal bila sudah siap." : ": Liturgos/WL belum mengajukannya."} ({prop.songs} lagu)</>}
+          </div>
+          {mayPropose && <button type="button" onClick={() => setEdit("proposal")} className="h-9 rounded-xl bg-[var(--primary)] px-3.5 text-[13px] font-extrabold text-white hover:brightness-110">{!prop ? "Susun usulan lagu" : prop.status === "SUBMITTED" ? "Lihat usulan" : "Ubah usulan"}</button>}
+          {mayReview && <button type="button" onClick={() => setEdit("proposal")} className="h-9 rounded-xl bg-[var(--primary)] px-3.5 text-[13px] font-extrabold text-white hover:brightness-110">Tinjau usulan</button>}
+        </div>
+      )}
+
       {view.songs.length === 0 ? (
-        <p className="m-0 rounded-xl bg-[var(--bg)] p-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Belum ada lagu. Isi urutan lagu, alur, tautan YouTube, dan chord.</p>
+        <p className="m-0 rounded-xl bg-[var(--bg)] p-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">{mayEdit ? "Belum ada lagu. Isi urutan lagu, alur, tautan YouTube, dan chord." : "Belum ada daftar lagu yang terbit untuk pelayan."}</p>
       ) : (
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {view.songs.map((s, i) => {
@@ -107,7 +129,7 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
       )}
       <p className="m-0 text-[11.5px] font-medium text-[var(--ink-2)]">Hanya terlihat oleh pelayan acara ini dan Penjadwal.</p>
 
-      {edit && <SetlistSheet eventId={view.eventId} eventTitle={eventTitle} startsAt={startsAt} onSaved={(v) => setView(v)} onClose={() => setEdit(false)} />}
+      {edit && <SetlistSheet eventId={view.eventId} eventTitle={eventTitle} startsAt={startsAt} proposal={edit === "proposal"} onSaved={(v) => setView(v)} onRefresh={() => void refresh()} onClose={() => setEdit(false)} />}
     </div>
   );
 }

@@ -60,9 +60,12 @@ const field = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 
 const lbl = "text-[12px] font-bold text-[var(--ink-2)]";
 
 /** Lembar "Atur lagu": PIC acara dan Penjadwal menyusun lagu, alur, tautan YouTube, dan chord PDF (Google Drive), lalu membagikannya ke pelayan. */
-export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, onClose }: {
-  eventId: string; eventTitle: string; startsAt: string; onSaved: (v: SetlistView) => void; onClose: () => void;
+export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal = false, onSaved, onRefresh, onClose }: {
+  eventId: string; eventTitle: string; startsAt: string;
+  /** Buka usulan lagu (Liturgos/WL menyusun; Penjadwal meninjau) alih-alih daftar yang terbit. */
+  proposal?: boolean; onSaved: (v: SetlistView) => void; /** usulan berubah atau disetujui: muat ulang daftar terbit di kartu */ onRefresh?: () => void; onClose: () => void;
 }) {
+  const q = proposal ? "?mode=proposal" : "";
   const [view, setView] = useState<SetlistView | null>(null);
   const [songs, setSongs] = useState<DSong[]>([]);
   const [base, setBase] = useState("");
@@ -72,8 +75,10 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const [busy, setBusy] = useState(false);
   const [waText, setWaText] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnNote, setReturnNote] = useState("");
   const [pickOpen, setPickOpen] = useState(false);
-  const [saveLib, setSaveLib] = useState(true); // masukkan lagu baru ke perpustakaan setelah disimpan
+  const [saveLib, setSaveLib] = useState(!proposal); // masukkan lagu baru ke perpustakaan setelah disimpan
   const [match, setMatch] = useState<{ items: SyncCandidate[]; resolve: (r: SyncBody["items"] | null) => void } | null>(null);
   const [matchBusy, setMatchBusy] = useState(false);
   const [summary, setSummary] = useState<{ data: SummaryData; resolve: (ok: boolean) => void } | null>(null);
@@ -83,12 +88,12 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
   const sig = (s: DSong[]) => JSON.stringify(toBody(s.filter((x) => !isBlank(x))));
   const load = async () => {
     setLoadErr(null);
-    const r = await callApi("GET", `/api/v1/events/${eventId}/songs`);
+    const r = await callApi("GET", `/api/v1/events/${eventId}/songs${q}`);
     const v = r.ok ? (r.data.songs as SetlistView | null) : null;
-    if (!v) { setLoadErr(r.ok ? "Daftar lagu tidak bisa dibuka. Hanya PIC acara dan Penjadwal yang bisa menyusunnya." : errMsg(r.data)); return; }
+    if (!v) { setLoadErr(r.ok ? "Daftar lagu tidak bisa dibuka. Hanya PIC acara, Liturgos/WL, dan Penjadwal yang bisa menyusunnya." : errMsg(r.data)); return; }
     const s = fromView(v);
     setView(v); setSongs(s); setBase(sig(s)); setStale(false); setErr(null);
-    onSaved(v);
+    if (v.mode === "LIVE") onSaved(v); else onRefresh?.();
   };
   useEffect(() => { void load(); }, [eventId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,15 +159,15 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
       if (!(await askSummary({ title: "Periksa sebelum menyimpan", subtitle: heading, changes: shown, effects }))) return false;
     }
     setBusy(true); setErr(null);
-    const r = await callApi("PUT", `/api/v1/events/${eventId}/songs`, { baseVersion: view.version, songs: toBody(list) });
+    const r = await callApi("PUT", `/api/v1/events/${eventId}/songs${q}`, { baseVersion: view.version, songs: toBody(list) });
     setBusy(false);
     if (!r.ok) { if (r.status === 409) setStale(true); setErr(errMsg(r.data)); return false; }
     const v = r.data.songs as SetlistView;
     const s = fromView(v);
     setView(v); setSongs(s); setBase(sig(s));
-    onSaved(v);
-    showToast(r.data.changed ? "Daftar lagu disimpan." : "Tidak ada perubahan.");
-    if (saveLib) await syncLibrary();
+    if (v.mode === "LIVE") onSaved(v); else onRefresh?.();
+    showToast(r.data.changed ? (v.mode === "PROPOSAL" ? "Usulan disimpan." : "Daftar lagu disimpan.") : "Tidak ada perubahan.");
+    if (saveLib && v.mode === "LIVE") await syncLibrary();
     return true;
   };
 
@@ -198,6 +203,38 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   const openShare = async () => { if (dirty && !(await save())) return; setShareOpen(true); };
 
+  const isProp = view?.mode === "PROPOSAL";
+  const reviewing = isProp && !view!.canPropose; // Penjadwal meninjau usulan Liturgos/WL
+  const pstatus = view?.proposal?.status ?? null;
+  const locked = isProp && !reviewing && pstatus === "SUBMITTED"; // menunggu Penjadwal: tidak bisa diubah kecuali ditarik kembali
+  const proposalAction = async (body: Record<string, unknown>): Promise<boolean> => {
+    setBusy(true); setErr(null);
+    const r = await callApi("POST", `/api/v1/events/${eventId}/songs/proposal`, body);
+    setBusy(false);
+    if (!r.ok) { setErr(errMsg(r.data)); return false; }
+    return true;
+  };
+  const submit = async () => {
+    if (dirty && !(await save())) return;
+    if (songs.filter((s) => !isBlank(s)).length === 0) { setErr("Isi daftar lagu dulu sebelum diajukan."); return; }
+    if (!(await proposalAction({ action: "submit" }))) return;
+    showToast("Usulan diajukan. Penjadwal akan memberi tahu bila disetujui atau dikembalikan.");
+    await load();
+  };
+  const withdraw = async () => {
+    if (!(await proposalAction({ action: "withdraw" }))) return;
+    showToast("Usulan ditarik. Anda bisa mengubahnya lagi.");
+    await load();
+  };
+  const sendBack = async () => {
+    if (dirty && !(await save())) return;
+    if (!(await proposalAction({ action: "return", note: returnNote }))) return;
+    setReturnOpen(false); setReturnNote("");
+    showToast("Usulan dikembalikan ke Liturgos/WL.");
+    onRefresh?.(); onClose();
+  };
+  const openApprove = async () => { if (dirty && !(await save())) return; setShareOpen(true); };
+
   const heading = view ? `${pairTitle(view.services.map((s) => s.title))} · ${dayShort(new Date(view.services[0]?.startsAt ?? startsAt))}` : eventTitle;
   const openWa = () => {
     const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey, category: s.category, hymnCode: s.hymnCode.trim(), medleyGroup: groupNumbers(songs.filter((x) => x.title.trim()))[songs.filter((x) => x.title.trim()).indexOf(s)] }));
@@ -212,19 +249,40 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
   return (
     <>
-      <Modal title="Atur lagu ibadah" wide dirty={dirty} onClose={onClose}
+      <Modal title={proposal ? (reviewing ? "Tinjau usulan lagu" : "Usulan lagu ibadah") : "Atur lagu ibadah"} wide dirty={dirty} onClose={onClose}
         footer={view ? <>
           <span className="mr-auto text-xs font-semibold text-[var(--ink-2)]">{dirty ? "Ada perubahan yang belum disimpan" : view.exists ? "Tersimpan" : ""}</span>
-          <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Menyimpan…" : "Simpan"}</button>
-          <button type="button" className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50" disabled={busy || (!dirty && songs.filter((s) => !isBlank(s)).length === 0)} onClick={() => void openShare()}>
-            {view.status === "SHARED" ? "Beri tahu pelayan" : "Bagikan ke pelayan"}
-          </button>
+          {locked ? (
+            <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50" disabled={busy} onClick={() => void withdraw()}>Tarik kembali usulan</button>
+          ) : (
+            <>
+              <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Menyimpan…" : "Simpan"}</button>
+              {isProp && !reviewing && (
+                <button type="button" className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50" disabled={busy || songs.filter((s) => !isBlank(s)).length === 0} onClick={() => void submit()}>{pstatus === "RETURNED" ? "Ajukan ulang" : "Ajukan ke Penjadwal"}</button>
+              )}
+              {reviewing && pstatus === "SUBMITTED" && <>
+                <button type="button" className="h-11 rounded-xl border border-[#E7C4C4] bg-white px-4 text-sm font-bold text-[#9B1C1C] disabled:opacity-50" disabled={busy} onClick={() => setReturnOpen(true)}>Kembalikan</button>
+                <button type="button" className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50" disabled={busy || songs.filter((s) => !isBlank(s)).length === 0} onClick={() => void openApprove()}>Setujui dan bagikan</button>
+              </>}
+              {!isProp && (
+                <button type="button" className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50" disabled={busy || (!dirty && songs.filter((s) => !isBlank(s)).length === 0)} onClick={() => void openShare()}>
+                  {view.status === "SHARED" ? "Beri tahu pelayan" : "Bagikan ke pelayan"}
+                </button>
+              )}
+            </>
+          )}
         </> : undefined}>
         {loadErr ? <p role="alert" className="m-0 text-sm font-semibold text-[#9B1C1C]">{loadErr}</p> : !view ? <p className="m-0 text-sm font-semibold text-[var(--ink-2)]">Memuat…</p> : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1 rounded-xl bg-[var(--bg)] p-3 text-[12.5px] font-semibold leading-relaxed text-[var(--ink-2)]">
               <span className="text-[13px] font-extrabold text-[var(--ink)]">{view.services.length > 1 ? `${pairTitle(view.services.map((s) => s.title))} memakai satu daftar yang sama` : view.services[0]?.title}</span>
-              <span>{view.status === "SHARED" ? "Sudah dibagikan: pelayan acara ini bisa melihatnya." : "Masih draf: baru Anda, PIC, dan Penjadwal yang melihatnya."} Hanya pelayan yang bertugas di acara ini yang bisa melihat daftar.</span>
+              {isProp
+                ? <span>{reviewing
+                  ? `Usulan dari Liturgos/WL${view.proposal?.editedBy ? ` (${view.proposal.editedBy})` : ""}. Anda boleh mengubah urutan atau lagunya, lalu setujui agar langsung terbit ke pelayan, atau kembalikan dengan catatan.`
+                  : "Ini usulan Anda. Pelayan tetap melihat daftar yang sudah terbit sampai Penjadwal menyetujui usulan ini."}</span>
+                : <span>{view.status === "SHARED" ? "Sudah dibagikan: pelayan acara ini bisa melihatnya." : "Masih draf: baru Anda, PIC, dan Penjadwal yang melihatnya."} Hanya pelayan yang bertugas di acara ini yang bisa melihat daftar.</span>}
+              {isProp && pstatus && <span className="font-extrabold text-[var(--ink)]">{pstatus === "SUBMITTED" ? "Status: menunggu persetujuan Penjadwal" : pstatus === "RETURNED" ? "Status: dikembalikan, perbaiki lalu ajukan ulang" : reviewing ? "Status: belum diajukan oleh Liturgos/WL" : "Status: draf, belum diajukan"}</span>}
+              {isProp && pstatus === "RETURNED" && view.proposal?.reviewNote && <span className="rounded-lg bg-[#FFFBF0] p-2 text-[#6F4304]">Catatan Penjadwal{view.proposal.reviewedBy ? ` (${view.proposal.reviewedBy})` : ""}: {view.proposal.reviewNote}</span>}
               {view.exists && <span>Dibuat{view.createdBy ? ` oleh ${view.createdBy}` : ""}{view.createdAt ? ` · ${fmt(view.createdAt)}` : ""}</span>}
               {view.exists && view.editedAt && <span>Terakhir diubah{view.editedBy ? ` oleh ${view.editedBy}` : ""} · {fmt(view.editedAt)}</span>}
               {view.sharedAt && <span>Dibagikan{view.sharedBy ? ` oleh ${view.sharedBy}` : ""} · {fmt(view.sharedAt)}</span>}
@@ -238,6 +296,15 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
               </div>
             )}
 
+            {locked ? (
+              <div className="flex flex-col gap-2.5">
+                <p className="m-0 rounded-xl bg-[#FFFBF0] p-3 text-sm font-semibold leading-relaxed text-[#6F4304]">Usulan ini sudah diajukan dan sedang menunggu persetujuan Penjadwal, jadi tidak bisa diubah. Tarik kembali bila ada yang ingin diperbaiki.</p>
+                <ol className="m-0 flex list-none flex-col gap-1 rounded-xl bg-white p-2.5 text-[13px]">
+                  {songs.map((s, i) => <li key={s.key} className="flex flex-wrap items-baseline gap-x-2 px-1.5 py-0.5"><b className="min-w-5">{numbering.nums[i] ?? "M"}</b><span className="font-bold">{s.category === "HYMN" && s.hymnCode.trim() ? `${s.hymnCode.trim()} ` : ""}{s.title}</span>{s.artist && <span className="text-xs font-semibold text-[var(--ink-2)]">{s.artist}</span>}</li>)}
+                </ol>
+              </div>
+            ) : (
+              <>
             <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <button type="button" onClick={() => setPickOpen(true)} className="col-span-2 min-h-11 whitespace-nowrap rounded-xl sm:flex-1 border border-[var(--primary)] bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">📚 Ambil dari perpustakaan</button>
               <button type="button" onClick={openWa} className="col-span-2 min-h-11 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm">↗ <span className="sm:hidden">Bagikan ke WA</span><span className="hidden sm:inline">Bagikan ke WhatsApp</span></button>
@@ -270,10 +337,13 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
               )}
             </div>
 
-            <label className="flex items-start gap-2.5 text-[13px] font-semibold text-[#3A3F58]">
+            {!isProp && <label className="flex items-start gap-2.5 text-[13px] font-semibold text-[#3A3F58]">
               <input type="checkbox" className="mt-0.5 size-[18px] flex-none accent-[var(--primary)]" checked={saveLib} onChange={(e) => setSaveLib(e.target.checked)} />
               <span>Masukkan lagu baru dan chord ke perpustakaan setelah disimpan <span className="font-medium text-[var(--ink-2)]">(lagu yang sama atau mirip akan ditanyakan dulu; medley satu judul tidak dimasukkan)</span></span>
-            </label>
+            </label>}
+
+              </>
+            )}
 
             {err && !stale && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-3.5 py-2.5 text-sm font-semibold text-[#9B1C1C]">{err}</p>}
           </div>
@@ -282,7 +352,22 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
       {pickOpen && <LibraryPicker inList={songs.flatMap((x) => (x.libraryId ? [x.libraryId] : []))} onPick={addFromLibrary} onClose={() => setPickOpen(false)} />}
       {match && <LibraryMatchDialog items={match.items} busy={matchBusy} onApply={(items) => closeMatch(items)} onSkip={() => { closeMatch(null); }} />}
       {summary && <SaveSummary data={summary.data} onConfirm={() => closeSummary(true)} onClose={() => closeSummary(false)} />}
-      {shareOpen && view && <ShareSongs eventId={eventId} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); await load(); }} />}
+      {shareOpen && view && <ShareSongs eventId={eventId} approve={reviewing} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); if (reviewing) { onRefresh?.(); onClose(); } else await load(); }} />}
+      {returnOpen && (
+        <Modal title="Kembalikan usulan" onClose={() => setReturnOpen(false)}
+          footer={<>
+            <button type="button" disabled={busy} onClick={() => setReturnOpen(false)} className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50">Batal</button>
+            <button type="button" disabled={busy} onClick={() => void sendBack()} className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white disabled:opacity-50">{busy ? "Mengirim…" : "Kembalikan"}</button>
+          </>}>
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-[13.5px] font-semibold leading-relaxed text-[var(--ink-2)]">Liturgos/WL akan diberi tahu dan bisa memperbaiki lalu mengajukan ulang. Daftar yang terbit ke pelayan tidak berubah.</p>
+            <label className="flex flex-col gap-1"><span className={lbl}>Catatan untuk Liturgos/WL (opsional)</span>
+              <textarea value={returnNote} onChange={(e) => setReturnNote(e.target.value)} rows={4} maxLength={500} className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 text-sm font-semibold" placeholder="mis. Lagu ke-3 terlalu sering dipakai bulan ini, tolong ganti." />
+            </label>
+            {err && <p role="alert" className="m-0 text-sm font-semibold text-[#9B1C1C]">{err}</p>}
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
@@ -381,7 +466,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, others, partners, onPartne
 type ShareInfo = { songs: number; shared: boolean; published: boolean; ended: boolean; services: { title: string; status: string }[]; notifiedAt: string | null; audiences: { audience: string; people: number; reachable: number }[] };
 
 /** Dialog "Bagikan ke pelayan": selalu meminta memilih siapa yang diberi tahu (atau tanpa notifikasi). */
-function ShareSongs({ eventId, title, onClose, onDone }: { eventId: string; title: string; onClose: () => void; onDone: () => Promise<void> }) {
+function ShareSongs({ eventId, title, approve = false, onClose, onDone }: { eventId: string; title: string; /** menyetujui usulan Liturgos/WL: daftar usulan menggantikan yang terbit lalu dibagikan */ approve?: boolean; onClose: () => void; onDone: () => Promise<void> }) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [err, setErr] = useState<string | null>(null); // gagal memuat
   const [postErr, setPostErr] = useState<string | null>(null); // gagal membagikan
@@ -396,14 +481,14 @@ function ShareSongs({ eventId, title, onClose, onDone }: { eventId: string; titl
     }),
     { value: "NONE", label: "Tanpa notifikasi", hint: "Daftar langsung terlihat di aplikasi oleh pelayan acara ini, tetapi tidak ada yang dikabari. Cocok bila Anda sudah memberi tahu lewat grup WhatsApp." },
   ];
-  const blocked = err ? err : !info ? null : !info.published ? "Acara ini belum terbit. Terbitkan jadwalnya dulu; pelayan baru bisa melihat daftar lagu setelah acaranya terbit." : info.songs === 0 ? "Isi dan simpan daftar lagu dulu." : info.ended ? "Acara ini sudah selesai, jadi tidak ada yang perlu dikabari." : null;
+  const blocked = err ? err : !info ? null : !info.published ? "Acara ini belum terbit. Terbitkan jadwalnya dulu; pelayan baru bisa melihat daftar lagu setelah acaranya terbit." : info.songs === 0 && !approve ? "Isi dan simpan daftar lagu dulu." : info.ended ? "Acara ini sudah selesai, jadi tidak ada yang perlu dikabari." : null;
 
   const go = async (audience: string) => {
     setBusy(true); setPostErr(null);
-    const r = await callApi("POST", `/api/v1/events/${eventId}/songs/share`, { audience });
+    const r = await (approve ? callApi("POST", `/api/v1/events/${eventId}/songs/proposal`, { action: "approve", audience }) : callApi("POST", `/api/v1/events/${eventId}/songs/share`, { audience }));
     setBusy(false);
     if (!r.ok) { setPostErr(errMsg(r.data)); return; }
-    const d = r.data as { result: { total: number; sent: number; noAccount: number; noDevice: number; off: number; failed: number } | null };
+    const d = (approve ? { result: (r.data as { shared?: { result: unknown } }).shared?.result ?? null } : r.data) as { result: { total: number; sent: number; noAccount: number; noDevice: number; off: number; failed: number } | null };
     if (!d.result) showToast("Daftar lagu dibagikan ke pelayan acara ini, tanpa notifikasi.");
     else {
       const skipped = d.result.noAccount + d.result.noDevice + d.result.off;
@@ -413,7 +498,7 @@ function ShareSongs({ eventId, title, onClose, onDone }: { eventId: string; titl
   };
 
   return (
-    <NotifyChoice title={info?.shared ? "Beri tahu pelayan" : "Bagikan ke pelayan"} options={options} blocked={blocked} busy={busy || (!info && !err)} error={postErr}
+    <NotifyChoice title={approve ? "Setujui dan bagikan" : info?.shared ? "Beri tahu pelayan" : "Bagikan ke pelayan"} options={options} blocked={blocked} busy={busy || (!info && !err)} error={postErr}
       lead={<>
         <p className="m-0">{info?.shared ? <>Daftar lagu <b>{title}</b> sudah dibagikan. Pilih siapa yang dikabari tentang perubahannya.</> : <>Daftar lagu <b>{title}</b> akan terlihat oleh pelayan yang bertugas di acara ini. Pilih siapa yang diberi notifikasi.</>}</p>
         {info?.notifiedAt && <p className="m-0 mt-1 text-xs font-semibold">Terakhir diberi tahu: {fmt(info.notifiedAt)}</p>}

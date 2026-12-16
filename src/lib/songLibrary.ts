@@ -95,7 +95,7 @@ export type LibrarySongView = {
   id: string; category: "HYMN" | "NON_HYMN"; /** kode hymn, mis. "KPPK 326" (hanya bila Hymn) */ hymnCode: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
   chords: LibraryChordView[]; usage: UsageSummary;
 };
-export type LibraryList = { canManage: boolean; /** folder Drive induk semua chord; terlihat oleh Penjadwal */ folderUrl: string | null; /** hanya Superadmin yang boleh mengubah folder induk */ canEditFolder: boolean; songs: LibrarySongView[] };
+export type LibraryList = { canManage: boolean; /** hari sebelum acara untuk mengingatkan Liturgos/WL yang belum mengajukan lagu; kosong = mati (hanya Penjadwal) */ reminderDays: number | null; /** folder Drive induk semua chord; terlihat oleh Penjadwal */ folderUrl: string | null; /** hanya Superadmin yang boleh mengubah folder induk */ canEditFolder: boolean; songs: LibrarySongView[] };
 
 type SongRow = { id: string; category: string; hymnCode: string | null; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
 const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined): LibrarySongView => ({
@@ -111,9 +111,9 @@ export async function listLibrary(u: AuthUser): Promise<LibraryList> {
   const [songs, uses, tenant] = await Promise.all([
     prisma.librarySong.findMany({ where: { tenantId: u.tenantId }, include, orderBy: { title: "asc" } }),
     usesOf(u.tenantId),
-    a.penjadwal ? prisma.tenant.findUnique({ where: { id: u.tenantId }, select: { chordFolderUrl: true } }) : null,
+    a.penjadwal ? prisma.tenant.findUnique({ where: { id: u.tenantId }, select: { chordFolderUrl: true, setlistReminderDays: true } }) : null,
   ]);
-  return { canManage: a.penjadwal, folderUrl: tenant?.chordFolderUrl ?? null, canEditFolder: isSuperadmin(u), songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
+  return { canManage: a.penjadwal, reminderDays: tenant?.setlistReminderDays ?? null, folderUrl: tenant?.chordFolderUrl ?? null, canEditFolder: isSuperadmin(u), songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
 }
 
 export type LibraryUse = { eventId: string; title: string; startsAt: string; songKey: string; inWindow: boolean; upcoming: boolean };
@@ -144,6 +144,14 @@ export async function setLibraryFolder(u: AuthUser, raw: string | null | undefin
   if (text && !url) throw badRequest("Tautan folder harus dari Google Drive (drive.google.com/drive/folders/…).");
   await prisma.tenant.update({ where: { id: u.tenantId }, data: { chordFolderUrl: url } });
   return url;
+}
+
+/** Atur berapa hari sebelum acara Liturgos/WL yang belum mengajukan lagu diingatkan (Penjadwal). Kosong = tanpa pengingat. */
+export async function setReminderDays(u: AuthUser, days: number | null): Promise<number | null> {
+  await requireManage(u);
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > 120)) throw badRequest("Isi jumlah hari antara 1 dan 120, atau kosongkan untuk mematikan pengingat.");
+  await prisma.tenant.update({ where: { id: u.tenantId }, data: { setlistReminderDays: days } });
+  return days;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

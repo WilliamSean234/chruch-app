@@ -11,6 +11,9 @@ import type { NotifKind } from "./notificationKinds";
 import { birthdayMessage, birthdaysOn } from "./birthdays";
 import { activeMemberKeys } from "./groups";
 import { memberKey, onlyActiveMembers } from "./groupRules";
+import { findPairEvent } from "./events";
+import { isLiturgos } from "./notifyAudience";
+import { pairTitle } from "./announcement";
 
 /**
  * Pekerjaan notifikasi terjadwal (dipanggil dari cron harian dan bulanan). Prinsip: satu pesan gabungan per orang per pekerjaan,
@@ -73,6 +76,42 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
     }
   }
   return sendPerPerson(tenantId, "PELAYAN_H1", by, (lines) => ({ title: "Besok Anda bertugas", body: `${dayShort(range.gte)}: ${limitedList(lines.map((l) => l.text), 4)}.`, url: "/saya" }), `h1:pelayan:${tomorrow}`);
+}
+
+// ───────── Pengingat Liturgos/WL yang belum mengajukan lagu ─────────
+/**
+ * Liturgos/WL yang bertugas di ibadah dalam `setlistReminderDays` hari ke depan (diatur Penjadwal) dan belum mengajukan lagu diingatkan,
+ * sekali per ibadah. Tidak diingatkan bila daftarnya sudah terbit atau usulannya sudah menunggu persetujuan.
+ */
+export async function remindSetlistProposals(tenantId: string, now = new Date()) {
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { setlistReminderDays: true } });
+  const days = t?.setlistReminderDays;
+  if (!days || days < 1) return { sent: 0, skipped: 0 };
+  const today = localParts(now).date;
+  const events = await prisma.event.findMany({
+    where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: { gte: dayRange(addDaysYmd(today, 1)).gte, lt: dayRange(addDaysYmd(today, days)).lt } },
+    select: { id: true, title: true, startsAt: true, templateId: true, assignments: { where: { personId: { not: null } }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { eventId: true } } } } } } },
+    orderBy: { startsAt: "asc" },
+  });
+  const out = { sent: 0, skipped: 0 };
+  for (const e of events) {
+    const persons = [...new Set(e.assignments.filter((a) => isLiturgos(a.ministry.name) && !a.ministry.teamType.eventId).map((a) => a.personId!))];
+    if (persons.length === 0) continue;
+    const pair = await findPairEvent(tenantId, e);
+    const ids = [e.id, ...(pair ? [pair.id] : [])];
+    const [live, prop] = await Promise.all([
+      prisma.eventSetlist.findFirst({ where: { tenantId, eventId: { in: ids }, status: "SHARED", songs: { some: {} } }, select: { id: true } }),
+      prisma.setlistProposal.findFirst({ where: { tenantId, eventId: { in: ids }, status: "SUBMITTED" }, select: { id: true } }),
+    ]);
+    if (live || prop) continue;
+    const by = new Map<string, Lines[]>(persons.map((p) => [p, [{ at: e.startsAt, text: e.title }]]));
+    const r = await sendPerPerson(tenantId, "LAGU_PENGINGAT", by, () => ({
+      title: `Lagu ${pairTitle([e.title, ...(pair ? [pair.title] : [])])} belum diajukan`,
+      body: `${dayShort(e.startsAt)}: Anda bertugas sebagai Liturgos/WL. Susun lagunya lalu ajukan ke Penjadwal.`, url: `/saya?acara=${encodeURIComponent(e.id)}&tab=lagu`,
+    }), `lagu-ingat:${e.id}`);
+    out.sent += r.sent; out.skipped += r.skipped;
+  }
+  return out;
 }
 
 // ───────── Pengingat H-1 rapat kelompok ─────────
@@ -146,7 +185,7 @@ export async function remindTomorrowOnline(tenantId: string, now = new Date()) {
 
 // ───────── Penjadwal ─────────
 /** Akun yang berperan sebagai penjadwal tanpa batas tim (Superadmin dan Penjadwal). Admin Tim tidak ikut karena cakupannya terbatas. */
-async function schedulerUserIds(tenantId: string): Promise<string[]> {
+export async function schedulerUserIds(tenantId: string): Promise<string[]> {
   const users = await prisma.user.findMany({
     where: { tenantId, isActive: true, deletedAt: null, roles: { some: {} } },
     select: { id: true, personId: true, roles: { select: { teamTypeId: true, role: { select: { code: true, isSuperadmin: true, permissions: { select: { permission: { select: { code: true } } } } } } } } },
@@ -358,7 +397,7 @@ export async function remindBackup(tenantId: string, now = new Date()) {
  * Hanya jenis yang kuncinya terikat tanggal (satu pesan per hari atau bulan): setelah lewat, kunci itu tidak pernah dicek lagi.
  * Dibiarkan: pemberitahuan dan pembatalan yang terikat acara, serta "Penanda pengingat" (mencegah pengumuman ulang untuk hal yang masih berlaku).
  */
-const DATE_BOUND_KINDS: NotifKind[] = ["PELAYAN_ALERT", "CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN", "ABSEN_BELUM", "RUANGAN_H1", "RUANGAN_CATAT"];
+const DATE_BOUND_KINDS: NotifKind[] = ["PELAYAN_ALERT", "CADANGAN_BULANAN", "ULANG_TAHUN", "PELAYAN_H1", "ONLINE_H1", "KELOMPOK_H1", "PELAYAN_BULANAN", "PENJADWAL_KEHADIRAN", "PENJADWAL_ATURAN", "ABSEN_BELUM", "RUANGAN_H1", "RUANGAN_CATAT", "LAGU_PENGINGAT"];
 export async function pruneNotificationLog(tenantId: string, now = new Date()) {
   const r = await prisma.notificationLog.deleteMany({
     where: { tenantId, kind: { in: DATE_BOUND_KINDS }, createdAt: { lt: logCutoff(now) }, NOT: { title: "Penanda pengingat" } },

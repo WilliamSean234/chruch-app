@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { pruneNotificationLog, remindAttendance, remindAttendanceStaff, remindNewViolations, remindTomorrowMeetings, remindTomorrowOnline, remindTomorrowStaff, safely } from "@/lib/notifyJobs";
+import { pruneNotificationLog, remindAttendance, remindAttendanceStaff, remindNewViolations, remindSetlistProposals, remindTomorrowMeetings, remindTomorrowOnline, remindTomorrowStaff, safely } from "@/lib/notifyJobs";
 import { remindTomorrowRoomLoans } from "@/lib/notifyRoom";
 import { pruneTransientData } from "@/lib/housekeeping";
 import { cronGuard } from "../auth";
@@ -22,6 +22,7 @@ export async function GET(req: Request) {
       kehadiran: await safely("kehadiran", () => remindAttendance(t.id)),
       kehadiranPetugas: await safely("kehadiranPetugas", () => remindAttendanceStaff(t.id)),
       ruanganH1: await safely("ruanganH1", () => remindTomorrowRoomLoans(t.id)),
+      usulanLagu: await safely("usulanLagu", () => remindSetlistProposals(t.id)),
       aturan: await safely("aturan", () => remindNewViolations(t.id)),
       bersihLog: await safely("bersihLog", () => pruneNotificationLog(t.id)),
       bersihData: await safely("bersihData", () => pruneTransientData(t.id)),

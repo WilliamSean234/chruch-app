@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
@@ -8,9 +9,10 @@ import { findPairEvent } from "./events";
 import { assertNotLocked, isEditable } from "./eventStatusFlow";
 import { isPic } from "./seatRules";
 import { notifyEventStaff, staffAudienceCounts } from "./eventNotify";
+import { afterResponse, notifyUsers, userIdsForPersons } from "./notify";
 import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
-import type { StaffAudience } from "./notifyAudience";
+import { isLiturgos, type StaffAudience } from "./notifyAudience";
 import {
   CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, isLibrarySong, libraryKey, instrumentOfSeat, normalizeKey, normalizeYoutube,
 } from "./setlistRules";
@@ -74,7 +76,8 @@ async function ctxOf(tenantId: string, eventId: string) {
   });
   // yang sudah punya daftar dipakai; bila keduanya punya, yang lebih awal
   const setlist = events.map((e) => found.find((f) => f.eventId === e.id)).find((f) => !!f) ?? null;
-  return { event, events, ids, canonicalId: setlist?.eventId ?? events[0]!.id, setlist };
+  const proposal = await prisma.setlistProposal.findFirst({ where: { tenantId, eventId: { in: ids } } });
+  return { event, events, ids, canonicalId: setlist?.eventId ?? proposal?.eventId ?? events[0]!.id, setlist, proposal };
 }
 type Ctx = Awaited<ReturnType<typeof ctxOf>>;
 
@@ -85,13 +88,21 @@ async function accessOf(u: AuthUser, ctx: Ctx) {
   const penjadwal = can(u, "event.write");
   const picSeat = seats.some((s) => isPic(s.ministry.name) && !s.ministry.teamType.eventId); // PIC di tim biasa, bukan tim khusus acara
   const draftBlocked = ctx.event.status === "DRAFT" && !canSeeDrafts(u);
-  const canWrite = !draftBlocked && (penjadwal || picSeat);
+  // Liturgos/WL yang ditugaskan di acara ini mengusulkan lagu dan menunggu persetujuan Penjadwal; PIC yang juga Liturgos/WL mengikuti alur usulan
+  const liturgosSeat = seats.some((s) => isLiturgos(s.ministry.name) && !s.ministry.teamType.eventId);
+  const canPropose = !draftBlocked && !penjadwal && liturgosSeat;
+  const canWrite = !draftBlocked && (penjadwal || (picSeat && !liturgosSeat));
   const canRead = !draftBlocked && (penjadwal || seats.length > 0);
   const instruments = [...new Set(seats.map((s) => instrumentOfSeat(s.ministry.name)).filter((x): x is string => !!x))];
-  return { penjadwal, canWrite, canRead, instruments };
+  return { penjadwal, canWrite, canPropose, canRead, instruments };
 }
 
 const driveLink = (id: string) => `https://drive.google.com/file/d/${id}/view`;
+
+export type ProposalInfo = {
+  status: "DRAFT" | "SUBMITTED" | "RETURNED"; songs: number; reviewNote: string | null;
+  editedAt: string; editedBy: string | null; submittedAt: string | null; submittedBy: string | null; reviewedAt: string | null; reviewedBy: string | null;
+};
 
 export type SetlistView = {
   /** Acara tempat daftar disimpan; dipakai untuk semua pemanggilan berikutnya. */
@@ -99,6 +110,12 @@ export type SetlistView = {
   exists: boolean;
   status: "DRAFT" | "SHARED";
   canWrite: boolean;
+  /** Liturgos/WL acara ini: menyusun usulan yang harus disetujui Penjadwal sebelum terbit. */
+  canPropose: boolean;
+  /** LIVE = daftar yang terbit; PROPOSAL = isi di bawah adalah usulan (milik Liturgos/WL, atau yang sedang ditinjau Penjadwal). */
+  mode: "LIVE" | "PROPOSAL";
+  /** Ada usulan (terlihat oleh Penjadwal dan Liturgos/WL acara ini). */
+  proposal: ProposalInfo | null;
   /** Penjadwal: melihat dan mengubah tautan Google Drive. */
   canSeeLinks: boolean;
   /** Ibadah yang memakai daftar ini (Ibadah Minggu 1 dan 2 berbagi satu daftar). */
@@ -118,34 +135,64 @@ export type SetlistView = {
   unnotified: boolean;
 };
 
-async function viewOf(u: AuthUser, ctx: Ctx, acc: Awaited<ReturnType<typeof accessOf>>): Promise<SetlistView | null> {
+/** Usulan yang tersimpan sebagai JSON → lagu bertipe. */
+const storedSongs = (j: unknown): (StoredSong & { id: string; chords: (StoredChord & { id: string })[] })[] => (Array.isArray(j) ? (j as (StoredSong & { id: string; chords: (StoredChord & { id: string })[] })[]) : []);
+
+async function viewOf(u: AuthUser, ctx: Ctx, acc: Awaited<ReturnType<typeof accessOf>>, want?: { proposal?: boolean }): Promise<SetlistView | null> {
   if (!acc.canRead) return null;
-  const s = ctx.setlist;
-  if (!s && !acc.canWrite) return null;
-  if (s && s.status !== "SHARED" && !acc.canWrite) return null; // draf: belum untuk pelayan
-  const names = await creatorNames(s ? [s.createdById, s.editedById, s.sharedById, s.notifiedById] : []);
+  const live = ctx.setlist;
+  const prop = ctx.proposal;
+  const proposalMode = !!want?.proposal && (acc.canPropose || (acc.penjadwal && !!prop));
+  if (!live && !acc.canWrite && !acc.canPropose) return null;
+  if (!proposalMode && live && live.status !== "SHARED" && !acc.canWrite && !acc.canPropose) return null; // draf: belum untuk pelayan
+  const showLive = !!live && (live.status === "SHARED" || acc.canWrite);
+  const seeProposal = !!prop && (acc.penjadwal || acc.canPropose);
+  const names = await creatorNames([
+    ...(live ? [live.createdById, live.editedById, live.sharedById, live.notifiedById] : []),
+    ...(prop ? [prop.createdById, prop.editedById, prop.submittedById, prop.reviewedById] : []),
+  ]);
   const nm = (id: string | null | undefined) => (id && names.get(id)) || null;
   const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
+  const toView = (x: { id: string; title: string; artist: string | null; youtubeUrl: string | null; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string | null; songKey: string | null; category: string; hymnCode: string | null; libraryId: string | null; chords: { id: string; instrument: string; driveFileId: string }[] }, i: number, editor: boolean) => ({
+    id: x.id, position: i + 1, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "",
+    category: asCategory(x.category), hymnCode: x.hymnCode ?? "", libraryId: editor ? x.libraryId : null,
+    chords: x.chords.map((c) => ({ id: c.id, instrument: c.instrument, mine: chordIsMine(c.instrument, acc.instruments), ...(acc.penjadwal ? { url: driveLink(c.driveFileId) } : {}) })),
+  });
+  const proposalInfo: ProposalInfo | null = prop && seeProposal ? {
+    status: prop.status === "SUBMITTED" ? "SUBMITTED" : prop.status === "RETURNED" ? "RETURNED" : "DRAFT", songs: storedSongs(prop.songs).length, reviewNote: prop.reviewNote,
+    editedAt: prop.editedAt.toISOString(), editedBy: nm(prop.editedById), submittedAt: iso(prop.submittedAt), submittedBy: nm(prop.submittedById), reviewedAt: iso(prop.reviewedAt), reviewedBy: nm(prop.reviewedById),
+  } : null;
+
+  if (proposalMode) {
+    // isi usulan; belum ada usulan = mulai dari daftar yang sudah terbit (bila ada)
+    const songs = prop ? storedSongs(prop.songs).map((x, i) => toView({ ...x, artist: x.artist, chords: x.chords }, i, true))
+      : live && live.status === "SHARED" ? live.songs.map((x, i) => toView(x, i, true)) : [];
+    return {
+      eventId: ctx.canonicalId, exists: !!prop, status: live?.status === "SHARED" ? "SHARED" : "DRAFT",
+      canWrite: acc.canWrite, canPropose: acc.canPropose, mode: "PROPOSAL", proposal: proposalInfo, canSeeLinks: acc.penjadwal,
+      services: ctx.events.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt.toISOString() })),
+      songs,
+      version: iso(prop ? prop.editedAt : live?.editedAt),
+      createdBy: nm(prop?.createdById), createdAt: iso(prop?.createdAt), editedBy: nm(prop?.editedById), editedAt: iso(prop?.editedAt),
+      sharedBy: nm(live?.sharedById), sharedAt: iso(live?.sharedAt), notifiedBy: null, notifiedAt: null, unnotified: false,
+    };
+  }
   return {
-    eventId: ctx.canonicalId, exists: !!s, status: s?.status === "SHARED" ? "SHARED" : "DRAFT",
-    canWrite: acc.canWrite, canSeeLinks: acc.penjadwal,
+    eventId: ctx.canonicalId, exists: !!live, status: live?.status === "SHARED" ? "SHARED" : "DRAFT",
+    canWrite: acc.canWrite, canPropose: acc.canPropose, mode: "LIVE", proposal: proposalInfo, canSeeLinks: acc.penjadwal,
     services: ctx.events.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt.toISOString() })),
-    songs: (s?.songs ?? []).map((x) => ({
-      id: x.id, position: x.position, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "", category: asCategory(x.category), hymnCode: hymnCodeFor(x.category, x.hymnCode),
-      libraryId: acc.canWrite ? x.libraryId : null,
-      chords: x.chords.map((c) => ({ id: c.id, instrument: c.instrument, mine: chordIsMine(c.instrument, acc.instruments), ...(acc.penjadwal ? { url: driveLink(c.driveFileId) } : {}) })),
-    })),
-    version: iso(s?.editedAt),
-    createdBy: nm(s?.createdById), createdAt: iso(s?.createdAt), editedBy: nm(s?.editedById), editedAt: iso(s?.editedAt),
-    sharedBy: nm(s?.sharedById), sharedAt: iso(s?.sharedAt), notifiedBy: nm(s?.notifiedById), notifiedAt: iso(s?.notifiedAt),
-    unnotified: !!s && acc.canWrite && s.songs.length > 0 && (!s.notifiedAt || s.editedAt.getTime() > s.notifiedAt.getTime()),
+    songs: showLive ? live!.songs.map((x, i) => toView(x, i, acc.canWrite)) : [],
+    version: iso(live?.editedAt),
+    createdBy: nm(live?.createdById), createdAt: iso(live?.createdAt), editedBy: nm(live?.editedById), editedAt: iso(live?.editedAt),
+    sharedBy: nm(live?.sharedById), sharedAt: iso(live?.sharedAt), notifiedBy: nm(live?.notifiedById), notifiedAt: iso(live?.notifiedAt),
+    unnotified: !!live && acc.canWrite && live.songs.length > 0 && (!live.notifiedAt || live.editedAt.getTime() > live.notifiedAt.getTime()),
   };
 }
 
-/** Daftar lagu untuk orang ini, atau null bila ia tidak berhak melihatnya (dan untuk penyusun: daftar kosong yang siap diisi). */
-export async function getSetlist(u: AuthUser, eventId: string): Promise<SetlistView | null> {
+/** Daftar lagu untuk orang ini, atau null bila ia tidak berhak melihatnya (dan untuk penyusun: daftar kosong yang siap diisi). `proposal` = buka usulan (Liturgos/WL, atau Penjadwal yang meninjau). */
+export async function getSetlist(u: AuthUser, eventId: string, want?: { proposal?: boolean }): Promise<SetlistView | null> {
   const ctx = await ctxOf(u.tenantId, eventId);
-  return viewOf(u, ctx, await accessOf(u, ctx));
+  return viewOf(u, ctx, await accessOf(u, ctx), want);
 }
 
 const normSig = (songs: { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: string; hymnCode: string; libraryId: string | null; chords: { instrument: string; driveFileId: string }[] }[]) =>
@@ -160,21 +207,16 @@ export async function writableSetlist(u: AuthUser, eventId: string) {
   return { ctx, acc, setlist: ctx.setlist };
 }
 
-/** Simpan seluruh daftar (lagu baru, ubah, urutan, hapus). Tidak ada perubahan = tidak mengubah apa pun, jadi "diubah oleh" tetap jujur. */
-export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody): Promise<{ view: SetlistView | null; changed: { songs: number; chords: number } | null }> {
-  const ctx = await ctxOf(u.tenantId, eventId);
-  if (!isEditable(ctx.event.status)) throw conflict("Acara yang sudah dibatalkan tidak bisa diubah.");
-  assertNotLocked(ctx.event.startsAt);
-  const acc = await accessOf(u, ctx);
-  if (!acc.canWrite) throw forbidden("Daftar lagu hanya bisa diatur oleh PIC acara atau Penjadwal.");
-  const cur = ctx.setlist;
-  if (cur && raw.baseVersion !== cur.editedAt.toISOString()) {
-    const who = (await creatorNames([cur.editedById])).get(cur.editedById ?? "");
-    throw conflict(`Daftar lagu baru saja diubah${who ? ` oleh ${who}` : ""}. Muat ulang untuk melihat perubahannya, lalu ulangi perubahan Anda.`);
-  }
-  if (!cur && raw.baseVersion) throw conflict("Daftar lagu ini sudah berubah. Muat ulang dulu.");
+type StoredChord = { id?: string; instrument: string; driveFileId: string };
+export type StoredSong = {
+  id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string;
+  category: "HYMN" | "NON_HYMN"; hymnCode: string; libraryId: string | null; chords: StoredChord[];
+};
+type CurSong = { id: string; libraryId: string | null; chords: { id: string; driveFileId: string }[] };
 
-  const curSongs = new Map((cur?.songs ?? []).map((s) => [s.id, s]));
+/** Rapikan dan periksa isian lagu dari klien: tautan YouTube dan Drive, nada dasar, kategori, kode hymn, medley, dan tautan ke perpustakaan. `cur` = lagu tersimpan (daftar terbit atau usulan) untuk mempertahankan chord lama. */
+async function normalizeSongs(u: AuthUser, raw: SetlistBody, cur: CurSong[]): Promise<StoredSong[]> {
+  const curSongs = new Map(cur.map((s) => [s.id, s]));
   const wantedChords = raw.songs.flatMap((s) => s.chords.flatMap((c) => (c.libraryChordId ? [c.libraryChordId] : [])));
   const libChords = new Map((wantedChords.length ? await prisma.libraryChord.findMany({ where: { tenantId: u.tenantId, id: { in: wantedChords } }, select: { id: true, driveFileId: true } }) : []).map((c) => [c.id, c.driveFileId]));
   const wantedSongs = [...new Set(raw.songs.flatMap((s) => (s.libraryId ? [s.libraryId] : [])))];
@@ -183,7 +225,7 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
   // Judul yang persis sama dengan lagu di perpustakaan otomatis ditautkan, supaya riwayat pemakaiannya tidak hilang saat daftar ditempel ulang atau dibuat ulang.
   const keys = [...new Set(raw.songs.flatMap((s, i) => (!s.libraryId && isLibrarySong({ medley: s.medley, medleyGroup: groups[i] }) ? [libraryKey(s.title)] : [])).filter(Boolean))];
   const byKey = new Map((keys.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, titleKey: { in: keys } }, select: { id: true, titleKey: true } }) : []).map((x) => [x.titleKey, x.id]));
-  const songs = raw.songs.map((s, i) => {
+  return raw.songs.map((s, i) => {
     const old = s.id ? curSongs.get(s.id) : undefined;
     const yt = s.youtubeUrl ? normalizeYoutube(s.youtubeUrl) : "";
     if (s.youtubeUrl && !yt) throw badRequest(`Tautan YouTube lagu ${i + 1} tidak dikenali. Tempel tautan dari YouTube.`);
@@ -202,7 +244,25 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
     if (songKey === null) throw badRequest(`Nada dasar lagu ${i + 1} tidak dikenali. Pilih dari daftar, mis. G atau Am.`);
     const wantLib = s.libraryId === undefined ? old?.libraryId ?? null : s.libraryId;
     return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: wantLib && libSongs.has(wantLib) ? wantLib : isLibrarySong({ medley: s.medley, medleyGroup: groups[i] }) ? byKey.get(libraryKey(s.title)) ?? null : null, chords };
-  });
+  });;
+}
+
+/** Simpan seluruh daftar (lagu baru, ubah, urutan, hapus). Tidak ada perubahan = tidak mengubah apa pun, jadi "diubah oleh" tetap jujur. */
+export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody, opts?: { proposal?: boolean }): Promise<{ view: SetlistView | null; changed: { songs: number; chords: number } | null }> {
+  const ctx = await ctxOf(u.tenantId, eventId);
+  if (!isEditable(ctx.event.status)) throw conflict("Acara yang sudah dibatalkan tidak bisa diubah.");
+  assertNotLocked(ctx.event.startsAt);
+  const acc = await accessOf(u, ctx);
+  if (acc.canPropose || (acc.penjadwal && opts?.proposal)) return saveProposal(u, eventId, ctx, acc, raw);
+  if (!acc.canWrite) throw forbidden("Daftar lagu hanya bisa diatur oleh PIC acara, Liturgos/WL, atau Penjadwal.");
+  const cur = ctx.setlist;
+  if (cur && raw.baseVersion !== cur.editedAt.toISOString()) {
+    const who = (await creatorNames([cur.editedById])).get(cur.editedById ?? "");
+    throw conflict(`Daftar lagu baru saja diubah${who ? ` oleh ${who}` : ""}. Muat ulang untuk melihat perubahannya, lalu ulangi perubahan Anda.`);
+  }
+  if (!cur && raw.baseVersion) throw conflict("Daftar lagu ini sudah berubah. Muat ulang dulu.");
+
+  const songs = await normalizeSongs(u, raw, cur?.songs ?? []);
 
   const curGroups = canonMedleyGroups(cur?.songs ?? []);
   const before = normSig((cur?.songs ?? []).map((s, i) => ({ title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: curGroups[i]!, note: s.note ?? "", songKey: s.songKey ?? "", category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: s.libraryId, chords: s.chords })));
@@ -234,6 +294,149 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
   }
   await prisma.eventSetlist.update({ where: { id: sid }, data: { editedById: u.userId, editedAt: now } });
   return { view: await getSetlist(u, eventId), changed: { songs: songs.length, chords: songs.reduce((n, s) => n + s.chords.length, 0) } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Usulan lagu dari Liturgos/WL: disusun, diajukan, lalu disetujui (terbit) atau dikembalikan oleh Penjadwal
+
+const sameSongs = (a: StoredSong[], b: StoredSong[]) => normSig(a.map((s) => ({ ...s, chords: s.chords }))) === normSig(b.map((s) => ({ ...s, chords: s.chords })));
+const withIds = (songs: StoredSong[]): (StoredSong & { id: string; chords: (StoredChord & { id: string })[] })[] =>
+  songs.map((s) => ({ ...s, id: s.id ?? randomUUID(), chords: s.chords.map((c) => ({ ...c, id: c.id ?? randomUUID() })) }));
+
+/** Simpan usulan: Liturgos/WL menyusunnya (terkunci selama menunggu persetujuan), Penjadwal boleh mengubahnya saat meninjau. */
+async function saveProposal(u: AuthUser, eventId: string, ctx: Ctx, acc: Awaited<ReturnType<typeof accessOf>>, raw: SetlistBody): Promise<{ view: SetlistView | null; changed: { songs: number; chords: number } | null }> {
+  const prop = ctx.proposal;
+  const live = ctx.setlist;
+  if (!acc.penjadwal && prop?.status === "SUBMITTED") throw conflict("Usulan sedang menunggu persetujuan Penjadwal. Tarik kembali dulu bila ingin mengubahnya.");
+  if (acc.penjadwal && !prop) throw conflict("Belum ada usulan untuk acara ini.");
+  const expected = prop ? prop.editedAt.toISOString() : live?.editedAt.toISOString() ?? null;
+  if (raw.baseVersion !== expected) {
+    const who = prop ? (await creatorNames([prop.editedById])).get(prop.editedById ?? "") : null;
+    throw conflict(`${prop ? "Usulan" : "Daftar lagu"} baru saja diubah${who ? ` oleh ${who}` : ""}. Muat ulang untuk melihat perubahannya, lalu ulangi perubahan Anda.`);
+  }
+  const baseline = prop ? storedSongs(prop.songs) : live && live.status === "SHARED" ? live.songs : [];
+  const cur: CurSong[] = baseline.map((s) => ({ id: s.id, libraryId: s.libraryId ?? null, chords: s.chords.map((c) => ({ id: c.id!, driveFileId: c.driveFileId })) }));
+  const songs = withIds(await normalizeSongs(u, raw, cur));
+  const before = baseline.map((s, i, all) => ({ ...s, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", note: s.note ?? "", songKey: s.songKey ?? "", hymnCode: s.hymnCode ?? "", medleyGroup: canonMedleyGroups(all)[i]!, category: asCategory(s.category), libraryId: s.libraryId ?? null })) as StoredSong[];
+  if ((prop || baseline.length > 0 ? sameSongs(before, songs) : songs.length === 0)) return { view: await getSetlist(u, eventId, { proposal: true }), changed: null };
+
+  const now = new Date();
+  if (!prop) {
+    try {
+      await prisma.setlistProposal.create({ data: { tenantId: u.tenantId, eventId: ctx.canonicalId, status: "DRAFT", songs, createdById: u.userId, editedById: u.userId, editedAt: now } });
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002") throw conflict("Usulan baru saja dibuat orang lain. Muat ulang dulu.");
+      throw e;
+    }
+  } else {
+    await prisma.setlistProposal.update({ where: { id: prop.id }, data: { songs, editedById: u.userId, editedAt: now } });
+  }
+  return { view: await getSetlist(u, eventId, { proposal: true }), changed: { songs: songs.length, chords: songs.reduce((n, s) => n + s.chords.length, 0) } };
+}
+
+/** Penjadwal (semua yang punya izin event.write dan tanpa batas tim). */
+async function schedulerIds(tenantId: string): Promise<string[]> {
+  const { schedulerUserIds } = await import("./notifyJobs");
+  return schedulerUserIds(tenantId);
+}
+
+/** Akun Liturgos/WL yang bertugas di acara ini (dan pasangannya). */
+async function liturgosUserIds(tenantId: string, ids: string[]): Promise<string[]> {
+  const seats = await prisma.eventAssignment.findMany({ where: { tenantId, eventId: { in: ids }, personId: { not: null } }, select: { personId: true, ministry: { select: { name: true } } } });
+  const persons = [...new Set(seats.filter((s) => isLiturgos(s.ministry.name)).map((s) => s.personId!))];
+  return [...(await userIdsForPersons(tenantId, persons)).values()];
+}
+
+const whenOf = (ctx: Ctx) => `${pairTitle(ctx.events.map((e) => e.title))} · ${ctx.events[0]!.startsAt.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}`;
+
+async function proposerCtx(u: AuthUser, eventId: string, who: "PROPOSER" | "PENJADWAL") {
+  const ctx = await ctxOf(u.tenantId, eventId);
+  if (!isEditable(ctx.event.status)) throw conflict("Acara yang sudah dibatalkan tidak bisa diubah.");
+  assertNotLocked(ctx.event.startsAt);
+  const acc = await accessOf(u, ctx);
+  if (who === "PROPOSER" ? !acc.canPropose : !acc.penjadwal) throw forbidden(who === "PROPOSER" ? "Hanya Liturgos/WL acara ini yang bisa mengajukan lagu." : "Hanya Penjadwal yang bisa meninjau usulan lagu.");
+  const prop = ctx.proposal;
+  if (!prop) throw conflict("Belum ada usulan lagu untuk acara ini.");
+  return { ctx, acc, prop };
+}
+
+/** Liturgos/WL mengajukan usulannya ke Penjadwal. */
+export async function submitProposal(u: AuthUser, eventId: string) {
+  const { ctx, prop } = await proposerCtx(u, eventId, "PROPOSER");
+  if (prop.status === "SUBMITTED") throw conflict("Usulan ini sudah diajukan.");
+  const n = storedSongs(prop.songs).length;
+  if (n === 0) throw conflict("Isi daftar lagu dulu sebelum diajukan.");
+  await prisma.setlistProposal.update({ where: { id: prop.id }, data: { status: "SUBMITTED", submittedAt: new Date(), submittedById: u.userId, reviewNote: null } });
+  const who = (await creatorNames([u.userId])).get(u.userId) ?? "Liturgos/WL";
+  const key = `usulan:${ctx.canonicalId}:${Date.now()}`;
+  afterResponse(async () => {
+    await notifyUsers(u.tenantId, (await schedulerIds(u.tenantId)).filter((id) => id !== u.userId), {
+      kind: "LAGU_DIAJUKAN", dedupeKey: key, title: `Usulan lagu menunggu: ${whenOf(ctx)}`,
+      body: `${who} mengajukan ${n} lagu. Ketuk untuk meninjau, mengubah, lalu menyetujui atau mengembalikan.`, url: `/jadwal/${ctx.canonicalId}`,
+    });
+  });
+  return { songs: n };
+}
+
+/** Liturgos/WL menarik usulan yang sudah diajukan supaya bisa diubah lagi. */
+export async function withdrawProposal(u: AuthUser, eventId: string) {
+  const { prop } = await proposerCtx(u, eventId, "PROPOSER");
+  if (prop.status !== "SUBMITTED") throw conflict("Usulan ini belum diajukan.");
+  await prisma.setlistProposal.update({ where: { id: prop.id }, data: { status: "DRAFT", submittedAt: null, submittedById: null } });
+}
+
+/** Penjadwal mengembalikan usulan ke Liturgos/WL dengan catatan. */
+export async function returnProposal(u: AuthUser, eventId: string, note: string) {
+  const { ctx, prop } = await proposerCtx(u, eventId, "PENJADWAL");
+  if (prop.status !== "SUBMITTED") throw conflict("Usulan ini tidak sedang menunggu persetujuan.");
+  const text = note.trim().slice(0, 500);
+  await prisma.setlistProposal.update({ where: { id: prop.id }, data: { status: "RETURNED", reviewNote: text || null, reviewedAt: new Date(), reviewedById: u.userId } });
+  const key = `usulan-kembali:${ctx.canonicalId}:${Date.now()}`;
+  afterResponse(async () => {
+    await notifyUsers(u.tenantId, await liturgosUserIds(u.tenantId, ctx.ids), {
+      kind: "LAGU_DITINJAU", dedupeKey: key, title: `Usulan lagu dikembalikan: ${whenOf(ctx)}`,
+      body: text ? `Catatan Penjadwal: ${text}` : "Penjadwal meminta usulan lagu diperbaiki. Ketuk untuk melihat dan mengajukan ulang.", url: sayaEventUrl(ctx.canonicalId, "lagu"),
+    });
+  });
+}
+
+/**
+ * Penjadwal menyetujui usulan: isinya menggantikan daftar yang terbit, langsung dibagikan ke pelayan (dengan pilihan penerima notifikasi),
+ * dan usulannya selesai. Sebelum ini pelayan hanya melihat daftar lama.
+ */
+export async function approveProposal(u: AuthUser, eventId: string, audience: StaffAudience | "NONE") {
+  const { ctx, prop } = await proposerCtx(u, eventId, "PENJADWAL");
+  if (prop.status !== "SUBMITTED") throw conflict("Usulan ini tidak sedang menunggu persetujuan.");
+  const songs = storedSongs(prop.songs);
+  if (songs.length === 0) throw conflict("Usulan ini belum berisi lagu.");
+  if (!ctx.events.some((e) => e.status === "PUBLISHED")) throw conflict("Terbitkan jadwal acaranya dulu. Pelayan baru bisa melihat daftar lagu setelah acaranya terbit.");
+  const now = new Date();
+  let sid = ctx.setlist?.id;
+  if (!sid) sid = (await prisma.eventSetlist.create({ data: { tenantId: u.tenantId, eventId: ctx.canonicalId, createdById: prop.createdById, editedById: u.userId, editedAt: now } })).id;
+  await prisma.eventSong.deleteMany({ where: { setlistId: sid } });
+  for (const [i, s] of songs.entries()) {
+    await prisma.eventSong.create({ data: {
+      id: s.id, tenantId: u.tenantId, setlistId: sid, position: i + 1, title: s.title, artist: s.artist || null, youtubeUrl: s.youtubeUrl || null, arrangement: s.arrangement, medley: s.medley, medleyGroup: s.medleyGroup,
+      note: s.note || null, songKey: s.songKey || null, category: s.category, hymnCode: s.hymnCode || null, libraryId: s.libraryId,
+      chords: { create: s.chords.map((c) => ({ id: c.id, tenantId: u.tenantId, instrument: c.instrument, driveFileId: c.driveFileId, createdById: u.userId })) },
+    } });
+  }
+  await prisma.eventSetlist.update({ where: { id: sid }, data: { editedById: u.userId, editedAt: now } });
+  const shared = await shareSetlist(u, eventId, audience);
+  await prisma.setlistProposal.delete({ where: { id: prop.id } });
+  const key = `usulan-setuju:${ctx.canonicalId}:${now.getTime()}`;
+  afterResponse(async () => {
+    await notifyUsers(u.tenantId, await liturgosUserIds(u.tenantId, ctx.ids), {
+      kind: "LAGU_DITINJAU", dedupeKey: key, title: `Usulan lagu disetujui: ${whenOf(ctx)}`,
+      body: `${songs.length} lagu sudah terbit ke pelayan acara. Ketuk untuk melihatnya.`, url: sayaEventUrl(ctx.canonicalId, "lagu"),
+    });
+  });
+  return { songs: songs.length, shared };
+}
+
+/** Jumlah usulan yang menunggu persetujuan (untuk penanda di menu Penjadwal). */
+export async function pendingProposalCount(tenantId: string): Promise<number> {
+  return prisma.setlistProposal.count({ where: { tenantId, status: "SUBMITTED", event: { deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gte: new Date() } } } });
 }
 
 /** Pilihan penerima untuk dialog "Bagikan": jumlah orang per kelompok dan keadaan daftar. Hanya untuk yang boleh menyusun. */

@@ -7,7 +7,7 @@ test("setiap jenis notifikasi punya kunci unik", () => {
 });
 
 test("jenis yang ditampilkan mengikuti peran akun", () => {
-  assert.equal(kindsFor(["PELAYAN"]).length, 8);
+  assert.equal(kindsFor(["PELAYAN"]).length, 10);
   assert.ok(kindsFor(["PELAYAN"]).every((k) => k.audience === "PELAYAN"));
   assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "LATIHAN_CATATAN" || k.kind === "LAGU_DIBAGIKAN"));
   assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "PELAYAN_ALERT")); // alert yang dipasang pelayan sendiri

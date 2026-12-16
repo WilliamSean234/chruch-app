@@ -198,6 +198,8 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "event.extraTeam.remove": how = "Tim khusus acara"; break;
     case "event.songs.save": how = `${String(p.songs ?? 0)} lagu, ${String(p.chords ?? 0)} chord`; break;
     case "library.song.create": case "library.song.update": case "library.song.delete": how = String(p.title ?? ""); break;
+    case "event.songs.approve": how = p.audience === "NONE" ? "Tanpa notifikasi" : `Notifikasi ke ${String(p.audience)}`; break;
+    case "library.reminder": how = p.days ? `${String(p.days)} hari sebelum acara` : "Pengingat dimatikan"; break;
     case "library.folder": how = p.set ? "Tautan folder disimpan" : "Tautan folder dihapus"; break;
     case "library.sync": case "library.import": how = `${String(p.created ?? 0)} lagu baru, ${String(p.chordsAdded ?? 0)} chord`; break;
     case "event.songs.share": how = p.audience === "NONE" ? "Tanpa notifikasi" : `Notifikasi ke ${String(p.audience)}`; break;

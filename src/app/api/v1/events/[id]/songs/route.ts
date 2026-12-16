@@ -11,16 +11,18 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
   requirePermission(u, "calendar.read");
-  return NextResponse.json({ songs: await getSetlist(u, (await params).id) });
+  const proposal = new URL(req.url).searchParams.get("mode") === "proposal";
+  return NextResponse.json({ songs: await getSetlist(u, (await params).id, { proposal }) });
 });
 
-/** Simpan seluruh daftar lagu (PIC acara atau Penjadwal). */
+/** Simpan seluruh daftar lagu (PIC acara atau Penjadwal); `?mode=proposal` atau Liturgos/WL = simpan sebagai usulan. */
 export const PUT = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
   requirePermission(u, "calendar.read");
   const { id } = await params;
   const body = setlistBody.parse(await req.json());
-  const r = await saveSetlist(u, id, body);
-  if (r.changed) await audit({ tenantId: u.tenantId, userId: u.userId, action: "event.songs.save", entity: "Event", entityId: id, payload: r.changed });
+  const proposal = new URL(req.url).searchParams.get("mode") === "proposal";
+  const r = await saveSetlist(u, id, body, { proposal });
+  if (r.changed) await audit({ tenantId: u.tenantId, userId: u.userId, action: r.view?.mode === "PROPOSAL" ? "event.songs.propose" : "event.songs.save", entity: "Event", entityId: id, payload: r.changed });
   return NextResponse.json({ songs: r.view, changed: !!r.changed });
 });
