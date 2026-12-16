@@ -17,7 +17,7 @@ export const STAFF_AUDIENCES: { value: StaffAudience; label: string; hint: strin
 
 export const isStaffAudience = (v: string): v is StaffAudience => STAFF_AUDIENCES.some((a) => a.value === v);
 
-const isLiturgos = (ministryName: string) => /^(liturgos|wl)\b/i.test(ministryName.trim());
+export const isLiturgos = (ministryName: string) => /^(liturgos|wl)\b/i.test(ministryName.trim());
 
 export function seatInAudience(audience: StaffAudience, teamName: string, ministryName: string): boolean {
   if (audience === "ALL") return true;

@@ -5,6 +5,7 @@ import { can, isSuperadmin, type AuthUser } from "./rbac";
 import { findPairEvent } from "./events";
 import { pairTitle } from "./announcement";
 import { writableSetlist } from "./setlist";
+import { isLiturgos } from "./notifyAudience";
 import {
   CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, driveFolderUrl, hymnCodeFor, isLibrarySong, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
 } from "./setlistRules";
@@ -12,6 +13,7 @@ import {
 /**
  * Perpustakaan lagu gereja. Satu baris per lagu (medley dimasukkan satu per satu, bukan sebagai satu lagu).
  * - Dipakai: Penjadwal dan PIC (kursi PIC di tim biasa). Mereka mencari lagu dan mengambilnya ke daftar lagu acara.
+ * - Dilihat saja: Liturgos/WL (kursi Liturgos atau WL di tim biasa), supaya tahu lagu mana yang terlalu sering dipakai.
  * - Diubah atau dihapus: Penjadwal (izin event.write).
  * - Tautan Google Drive hanya terlihat oleh Penjadwal; PIC hanya melihat instrumen dan nada dasar chord yang tersedia.
  * - Mengambil lagu ke acara menyalin alur dan tautan YouTube. Chord tidak ikut otomatis: penyusun memilih chord yang mana (nada dasarnya bisa beda).
@@ -22,15 +24,21 @@ async function access(u: AuthUser) {
   const penjadwal = can(u, "event.write");
   if (penjadwal) return { penjadwal, canUse: true };
   if (!u.personId) return { penjadwal, canUse: false };
-  const pic = await prisma.eventAssignment.findFirst({
-    where: { tenantId: u.tenantId, personId: u.personId, ministry: { name: { equals: "PIC", mode: "insensitive" }, teamType: { eventId: null } } },
-    select: { id: true },
+  const seats = await prisma.eventAssignment.findMany({
+    where: { tenantId: u.tenantId, personId: u.personId, ministry: { teamType: { eventId: null } } },
+    select: { ministry: { select: { name: true } } },
+    distinct: ["ministryId"],
   });
-  return { penjadwal, canUse: !!pic };
+  const names = seats.map((s) => s.ministry.name.trim());
+  return { penjadwal, canUse: names.some((n) => n.toLowerCase() === "pic" || isLiturgos(n)) };
+}
+/** Boleh membuka perpustakaan lagu (Penjadwal, PIC, Liturgos/WL)? Dipakai menu dan halamannya. */
+export async function canOpenLibrary(u: AuthUser): Promise<boolean> {
+  return (await access(u)).canUse;
 }
 async function requireUse(u: AuthUser) {
   const a = await access(u);
-  if (!a.canUse) throw forbidden("Perpustakaan lagu hanya untuk PIC acara dan Penjadwal.");
+  if (!a.canUse) throw forbidden("Perpustakaan lagu hanya untuk PIC acara, Liturgos/WL, dan Penjadwal.");
   return a;
 }
 async function requireManage(u: AuthUser) {

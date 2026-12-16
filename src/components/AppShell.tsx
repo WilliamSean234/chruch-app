@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { liveUser } from "@/lib/liveUser";
 import { can, isSuperadmin, type AuthUser } from "@/lib/rbac";
 import { canScheduleInAnyGroup, isInAnyGroup } from "@/lib/groups";
+import { canOpenLibrary } from "@/lib/songLibrary";
 import { initials, ROLE_LABEL } from "@/lib/ui";
 import BrandMark from "@/components/ui/BrandMark";
 import RenunganPopup from "@/components/devotions/RenunganPopup";
@@ -41,12 +42,12 @@ const ICONS: Record<NavKey, React.ReactNode> = {
 };
 
 /** Menu; `ready: false` = halamannya belum dibuat, tampil redup. */
-const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u: AuthUser, inGroup: boolean, scheduler: boolean) => boolean }[] = [
+const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u: AuthUser, inGroup: boolean, scheduler: boolean, library: boolean) => boolean }[] = [
   { key: "saya", label: "Jadwal saya", href: "/saya", ready: true, show: (u) => can(u, "schedule.read-own") && !!u.personId },
   { key: "kalender", label: "Kalender", href: "/", ready: true, show: (u) => can(u, "calendar.read") },
   { key: "renungan", label: "Renungan", href: "/renungan", ready: true, show: () => true },
   { key: "jadwal", label: "Jadwal acara", href: "/jadwal", ready: true, show: (u) => can(u, "event.write") || can(u, "assignment.write") },
-  { key: "lagu", label: "Perpustakaan lagu", href: "/lagu", ready: true, show: (u) => can(u, "event.write") },
+  { key: "lagu", label: "Perpustakaan lagu", href: "/lagu", ready: true, show: (_u, _g, _s, library) => library },
   { key: "rapat", label: "Rapat", href: "/rapat", ready: true, show: (u, g) => isSuperadmin(u) || can(u, "event.write") || g },
   { key: "kelompok", label: "Kelompok", href: "/kelompok", ready: true, show: (u, g) => isSuperadmin(u) || g },
   { key: "template", label: "Template acara", href: "/template", ready: true, show: (u) => can(u, "template.write") },
@@ -74,7 +75,8 @@ export async function currentUser(): Promise<AuthUser> {
 export async function visibleNav(user: AuthUser) {
   const inGroup = isSuperadmin(user) ? true : await isInAnyGroup(user);
   const scheduler = can(user, "event.write") || can(user, "master.write") ? true : await canScheduleInAnyGroup(user);
-  const items = NAV.filter((n) => n.show(user, inGroup, scheduler));
+  const library = can(user, "event.write") ? true : await canOpenLibrary(user);
+  const items = NAV.filter((n) => n.show(user, inGroup, scheduler, library));
   // Penanda angka: Pengaturan = permintaan daftar akun yang menunggu; Jadwal acara = permintaan pengganti dari pelayan yang menunggu.
   const counts = await badgeCounts(user);
   return items.map((n) => ({

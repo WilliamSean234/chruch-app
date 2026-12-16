@@ -89,8 +89,8 @@ export default function LibraryPage() {
         <div className="flex flex-wrap items-center gap-3">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul, kode hymn, atau penyanyi" aria-label="Cari lagu" className={`${field} w-full sm:w-auto sm:max-w-[420px] sm:flex-1`} />
           <span className="hidden flex-1 sm:block" />
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>
-          <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>
+          {data?.canManage && <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>}
+          {data?.canManage && <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>}
         </div>
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
           <CategoryFilterBar value={cat} onChange={setCat} />
@@ -157,8 +157,8 @@ export default function LibraryPage() {
                 <UsageChip usage={s.usage} open={openUse === s.id} onClick={() => setOpenUse(openUse === s.id ? null : s.id)} />
                 <span className="flex-1" />
                 {s.youtubeUrl && <a href={s.youtubeUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg px-2 py-1 text-xs font-bold text-[#C4302B] hover:bg-[#FFF5F5]">▶ YouTube</a>}
-                <button type="button" onClick={() => setForm(toForm(s))} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-                <button type="button" onClick={() => void remove(s)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
+                {data?.canManage && <button type="button" onClick={() => setForm(toForm(s))} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>}
+                {data?.canManage && <button type="button" onClick={() => void remove(s)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>}
               </div>
               {openUse === s.id && <UsageList songId={s.id} />}
             </div>
