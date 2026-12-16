@@ -894,7 +894,8 @@ model EventSong {
   artist      String?
   youtubeUrl  String?
   arrangement String[] @default([]) // alur lagu berurutan: Intro, Verse, Chorus, ...
-  medley      Boolean  @default(false) // lagu gabungan (judulnya memuat beberapa lagu)
+  medley      Boolean  @default(false) // lagu medley
+  medleyGroup Int? // lagu dengan nomor yang sama (dalam satu daftar) satu medley; kosong = medley gabungan satu judul
   note        String?
   songKey     String? // nada dasar acara ini (mis. G, Am); opsional
   category    String  @default("NON_HYMN") // HYMN atau NON_HYMN

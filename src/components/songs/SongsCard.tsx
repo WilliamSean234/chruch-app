@@ -5,6 +5,7 @@ import type { SetlistView } from "@/lib/setlist";
 import { dayShort, hm } from "@/lib/ui";
 import SetlistSheet from "./SetlistSheet";
 import { CategoryChip } from "./songUi";
+import { medleyPartners } from "@/lib/setlistRules";
 
 const seenKey = (eventId: string) => `lagu-dilihat:${eventId}`;
 const readSeen = (eventId: string): string | null => { try { return localStorage.getItem(seenKey(eventId)); } catch { return null; } };
@@ -54,6 +55,7 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
       ) : (
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {view.songs.map((s, i) => {
+            const withs = medleyPartners(view.songs)[i]!;
             const mine = s.chords.filter((c) => c.mine);
             const others = s.chords.filter((c) => !c.mine);
             const pdf = (id: string) => `/api/v1/events/${view.eventId}/songs/chords/${id}`;
@@ -63,6 +65,7 @@ export default function SongsCard({ songs: initial, eventTitle, startsAt }: { so
                   <span className="mt-0.5 grid size-6 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-extrabold text-[var(--primary-ink)]">{i + 1}</span>
                   <div className="min-w-0 flex-1">
                     <p className="m-0 break-words text-sm font-extrabold leading-snug">{s.title}{s.category === "HYMN" && <span className="ml-2 align-middle"><CategoryChip value="HYMN" /></span>}{s.medley && <span className="ml-2 align-middle rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]">Medley</span>}</p>
+                    {withs.length > 0 && <p className="m-0 text-xs font-bold text-[#6F4304]">Medley dengan {withs.map((j) => `${j + 1}. ${view.songs[j]!.title}`).join(", ")}</p>}
                     {(s.artist || s.songKey) && <p className="m-0 flex flex-wrap items-center gap-x-2 text-xs font-semibold text-[var(--ink-2)]">{s.artist}{s.songKey && <span className="rounded-md bg-[var(--primary-soft)] px-1.5 py-px text-[11px] font-extrabold text-[var(--primary-ink)]">Nada {s.songKey}</span>}</p>}
                   </div>
                 </div>

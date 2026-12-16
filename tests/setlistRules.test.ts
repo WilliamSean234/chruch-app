@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORY_LABEL, KEYS, asCategory, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, medleyPartners, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -154,4 +154,18 @@ test("kategori lagu: bawaan NON_HYMN, nilai asing jadi NON_HYMN, dan memengaruhi
   const b = a.map((s, i) => (i === 0 ? { ...s, category: "HYMN" as const } : s));
   assert.notEqual(songsSignature(a), songsSignature(b));
   assert.equal(songsSignature(a), songsSignature(a.map((s) => ({ ...s, category: "NON_HYMN" as const }))));
+});
+
+test("medley berpasangan: grup dirapikan, grup sendirian dibuang, pasangan dan teks bagikan", () => {
+  const mk = (medley: boolean, g: number | null) => ({ medley, medleyGroup: g });
+  assert.deepEqual(canonMedleyGroups([mk(false, null), mk(true, 7), mk(true, 7), mk(true, 9), mk(true, null), mk(false, 7)]), [null, 1, 1, null, null, null]);
+  assert.deepEqual(medleyPartners([mk(false, null), mk(true, 4), mk(true, 4), mk(true, 4)]), [[], [2, 3], [1, 3], [1, 2]]);
+  const songs = parseSongList("1. Lagu A – Budi\n2. Lagu B – Cici\n3. Lagu C").map((s, i) => ({ ...s, medley: i < 2, medleyGroup: i < 2 ? 1 : null }));
+  const text = buildShareText("Ibadah", songs);
+  assert.match(text, /Lagu A – Budi/);
+  assert.match(text, /Medley dengan lagu no\. 2/);
+  const back = parseSongList(text);
+  assert.equal(back.length, 3);
+  assert.equal(back[0]!.note, "");
+  assert.notEqual(songsSignature(songs), songsSignature(songs.map((s) => ({ ...s, medleyGroup: null }))));
 });

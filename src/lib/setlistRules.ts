@@ -21,7 +21,27 @@ export type SongCategory = (typeof CATEGORIES)[number];
 export const CATEGORY_LABEL: Record<SongCategory, string> = { HYMN: "Hymn", NON_HYMN: "Non-hymn" };
 export const asCategory = (v: unknown): SongCategory => (v === "HYMN" ? "HYMN" : "NON_HYMN");
 
-export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string; category?: SongCategory };
+export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** lagu bernomor sama satu medley (hanya untuk teks bagikan) */ medleyGroup?: number | null; note: string; /** nada dasar, opsional (mis. "G", "Am") */ songKey: string; category?: SongCategory };
+
+/**
+ * Medley: lagu bernomor grup sama (dalam satu daftar) adalah satu medley. Grup yang anggotanya kurang dari dua, atau lagu yang
+ * bukan medley, tidak punya grup. Nomor dirapikan menurut urutan kemunculan, supaya ganti nomor saja tidak terhitung perubahan.
+ */
+export function canonMedleyGroups(list: { medley: boolean; medleyGroup?: number | null }[]): (number | null)[] {
+  const count = new Map<number, number>();
+  for (const s of list) if (s.medley && s.medleyGroup != null) count.set(s.medleyGroup, (count.get(s.medleyGroup) ?? 0) + 1);
+  const ids = new Map<number, number>();
+  return list.map((s) => {
+    if (!s.medley || s.medleyGroup == null || (count.get(s.medleyGroup) ?? 0) < 2) return null;
+    if (!ids.has(s.medleyGroup)) ids.set(s.medleyGroup, ids.size + 1);
+    return ids.get(s.medleyGroup)!;
+  });
+}
+/** Untuk tiap lagu: indeks (mulai 0) lagu lain yang satu medley dengannya. */
+export function medleyPartners(list: { medley: boolean; medleyGroup?: number | null }[]): number[][] {
+  const g = canonMedleyGroups(list);
+  return g.map((x, i) => (x == null ? [] : g.flatMap((y, j) => (j !== i && y === x ? [j] : []))));
+}
 
 export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "" });
 
@@ -226,6 +246,7 @@ export function parseSongList(text: string): SongDraft[] {
     const paren = /^\((.*)\)$/.exec(line) ?? /^\[(.*)\]$/.exec(line);
     const labelled = /^(?:alur|urutan|susunan)\s*:\s*(.+)$/i.exec(line);
     const keyed = /^(?:nada dasar|nada|kunci|key)\s*[:=]?\s*(\S{1,6})$/i.exec(line);
+    if (/^medley dengan\b/i.test(line)) continue; // keterangan pasangan medley dari teks bagikan; dipilih ulang di editor
     const bareArr = onlyUrl || paren ? null : parseArrangement(line);
     // tanpa nomor: baris pertama setelah baris kosong = lagu baru, bila jelas lagu (ada tautan, alur, atau " – " penyanyi di baris itu atau tepat di bawahnya)
     if (!numbered && wasBlank && !onlyUrl && !paren && !labelled && !bareArr && !keyed) {
@@ -256,12 +277,14 @@ const joinNote = (a: string, b: string) => (a ? `${a}; ${b}` : b).slice(0, LIMIT
 /** Teks daftar lagu untuk grup WhatsApp (format tebal WhatsApp). Chord tidak ikut: tautan Drive tidak dibagikan ke pelayan. */
 export function buildShareText(heading: string, songs: SongDraft[]): string {
   const lines = [`*${heading}*`, "Daftar lagu", ""];
+  const partners = medleyPartners(songs);
   songs.forEach((s, i) => {
-    const title = s.medley ? s.title : s.artist ? `${s.title} – ${s.artist}` : s.title;
+    const title = s.medley && s.medleyGroup == null ? s.title : s.artist ? `${s.title} – ${s.artist}` : s.title;
     lines.push(`${i + 1}. *${title}*`);
     if (s.youtubeUrl) lines.push(s.youtubeUrl);
     if (s.arrangement.length) lines.push(`(${s.arrangement.join(" – ")})`);
     if (s.songKey) lines.push(`Nada dasar: ${s.songKey}`);
+    if (partners[i]!.length) lines.push(`Medley dengan lagu no. ${partners[i]!.map((j) => j + 1).join(", ")}`);
     if (s.note) lines.push(`Catatan: ${s.note}`);
     lines.push("");
   });
@@ -270,7 +293,7 @@ export function buildShareText(heading: string, songs: SongDraft[]): string {
 
 /** Tanda isi daftar untuk memutuskan apakah ada yang berubah (tanpa tautan chord, karena tidak selalu terlihat oleh penyimpan). */
 export const songsSignature = (songs: SongDraft[]): string =>
-  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim(), s.songKey, s.category ?? "NON_HYMN"]));
+  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.medleyGroup ?? null, s.note.trim(), s.songKey, s.category ?? "NON_HYMN"]));
 
 /** Nama langkah berikutnya bila bagian yang sama diketuk lagi: "Chorus" lalu "Chorus 2", "Chorus 3". */
 export function nextStepName(current: string[], name: string): string {
