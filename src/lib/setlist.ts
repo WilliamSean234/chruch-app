@@ -12,7 +12,7 @@ import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
 import type { StaffAudience } from "./notifyAudience";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, instrumentOfSeat, normalizeKey, normalizeYoutube,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, isLibrarySong, libraryKey, instrumentOfSeat, normalizeKey, normalizeYoutube,
 } from "./setlistRules";
 
 /**
@@ -180,6 +180,9 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
   const wantedSongs = [...new Set(raw.songs.flatMap((s) => (s.libraryId ? [s.libraryId] : [])))];
   const libSongs = new Set((wantedSongs.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, id: { in: wantedSongs } }, select: { id: true } }) : []).map((x) => x.id));
   const groups = canonMedleyGroups(raw.songs);
+  // Judul yang persis sama dengan lagu di perpustakaan otomatis ditautkan, supaya riwayat pemakaiannya tidak hilang saat daftar ditempel ulang atau dibuat ulang.
+  const keys = [...new Set(raw.songs.flatMap((s, i) => (!s.libraryId && isLibrarySong({ medley: s.medley, medleyGroup: groups[i] }) ? [libraryKey(s.title)] : [])).filter(Boolean))];
+  const byKey = new Map((keys.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, titleKey: { in: keys } }, select: { id: true, titleKey: true } }) : []).map((x) => [x.titleKey, x.id]));
   const songs = raw.songs.map((s, i) => {
     const old = s.id ? curSongs.get(s.id) : undefined;
     const yt = s.youtubeUrl ? normalizeYoutube(s.youtubeUrl) : "";
@@ -198,7 +201,7 @@ export async function saveSetlist(u: AuthUser, eventId: string, raw: SetlistBody
     const songKey = s.songKey ? normalizeKey(s.songKey) : "";
     if (songKey === null) throw badRequest(`Nada dasar lagu ${i + 1} tidak dikenali. Pilih dari daftar, mis. G atau Am.`);
     const wantLib = s.libraryId === undefined ? old?.libraryId ?? null : s.libraryId;
-    return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: wantLib && libSongs.has(wantLib) ? wantLib : null, chords };
+    return { id: old?.id, title: s.title, artist: s.artist, youtubeUrl: yt ?? "", arrangement: s.arrangement, medley: s.medley, medleyGroup: groups[i]!, note: s.note, songKey, category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode), libraryId: wantLib && libSongs.has(wantLib) ? wantLib : isLibrarySong({ medley: s.medley, medleyGroup: groups[i] }) ? byKey.get(libraryKey(s.title)) ?? null : null, chords };
   });
 
   const curGroups = canonMedleyGroups(cur?.songs ?? []);

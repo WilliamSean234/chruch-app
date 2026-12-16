@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, emptySong, hymnCodeFor, medleyNumbering, medleyPartners, normalizeHymnCode, splitHymnCode, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+import { CATEGORY_LABEL, KEYS, asCategory, canonMedleyGroups, emptySong, hymnCodeFor, isLibrarySong, medleyNumbering, medleyPartners, normalizeHymnCode, splitHymnCode, buildShareText, chordIsMine, libraryKey, matchKind, normalizeKey, titleSimilarity, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
 
 const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -278,4 +278,10 @@ test("tempel dari WhatsApp: semua alur masuk ke alur, tidak ada yang jatuh ke ca
   assert.ok(s[4]!.arrangement.includes("Bait. 4"));
   assert.deepEqual([s[5]!.hymnCode, s[5]!.title], ["KPPK 326", "Jadikan Aku Saluran Berkat (Make Me a Blessing)"]);
   assert.ok(s.every((x) => x.youtubeUrl.startsWith("https://youtu.be/")));
+});
+
+test("isLibrarySong: lagu biasa dan anggota medley berpasangan masuk perpustakaan, medley satu judul tidak", () => {
+  assert.equal(isLibrarySong({ medley: false, medleyGroup: null }), true);
+  assert.equal(isLibrarySong({ medley: true, medleyGroup: 1 }), true);
+  assert.equal(isLibrarySong({ medley: true, medleyGroup: null }), false);
 });

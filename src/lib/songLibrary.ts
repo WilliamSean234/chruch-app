@@ -6,7 +6,7 @@ import { findPairEvent } from "./events";
 import { pairTitle } from "./announcement";
 import { writableSetlist } from "./setlist";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, driveFolderUrl, hymnCodeFor, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, driveFolderUrl, hymnCodeFor, isLibrarySong, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
 } from "./setlistRules";
 
 /**
@@ -264,7 +264,7 @@ export async function checkForLibrary(u: AuthUser, eventId: string): Promise<Syn
   const byId = new Map(lib.map((s) => [s.id, s]));
   const out: SyncCandidate[] = [];
   for (const s of setlist.songs) {
-    if (s.medley) continue;
+    if (!isLibrarySong(s)) continue;
     const linked = s.libraryId ? byId.get(s.libraryId) : undefined;
     const have = (m: SongRow | undefined) => new Set((m?.chords ?? []).map((c) => c.driveFileId));
     if (linked) {
@@ -310,7 +310,7 @@ export async function syncToLibrary(u: AuthUser, eventId: string, raw: SyncBody)
   const res = { created: 0, linked: 0, chordsAdded: 0 };
   for (const it of raw.items) {
     const s = songs.get(it.eventSongId);
-    if (!s || s.medley) continue;
+    if (!s || !isLibrarySong(s)) continue;
     let key = s.songKey ?? "";
     if (!key && it.songKey) {
       const k = normalizeKey(it.songKey);
@@ -355,7 +355,7 @@ export async function syncToLibrary(u: AuthUser, eventId: string, raw: SyncBody)
 export async function importFromEvents(u: AuthUser) {
   await requireManage(u);
   const rows = await prisma.eventSong.findMany({
-    where: { tenantId: u.tenantId, medley: false, libraryId: null },
+    where: { tenantId: u.tenantId, OR: [{ medley: false }, { medleyGroup: { not: null } }], libraryId: null },
     include: { chords: { select: { instrument: true, driveFileId: true } }, setlist: { select: { editedAt: true } } },
     orderBy: { setlist: { editedAt: "desc" } },
   });

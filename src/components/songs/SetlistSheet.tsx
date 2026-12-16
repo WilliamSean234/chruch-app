@@ -314,7 +314,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
 
             <label className="flex items-start gap-2.5 text-[13px] font-semibold text-[#3A3F58]">
               <input type="checkbox" className="mt-0.5 size-[18px] flex-none accent-[var(--primary)]" checked={saveLib} onChange={(e) => setSaveLib(e.target.checked)} />
-              <span>Masukkan lagu baru dan chord ke perpustakaan setelah disimpan <span className="font-medium text-[var(--ink-2)]">(lagu yang sama atau mirip akan ditanyakan dulu; medley tidak dimasukkan)</span></span>
+              <span>Masukkan lagu baru dan chord ke perpustakaan setelah disimpan <span className="font-medium text-[var(--ink-2)]">(lagu yang sama atau mirip akan ditanyakan dulu; medley satu judul tidak dimasukkan)</span></span>
             </label>
 
             {err && !stale && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-3.5 py-2.5 text-sm font-semibold text-[#9B1C1C]">{err}</p>}

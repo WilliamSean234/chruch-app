@@ -74,6 +74,12 @@ export function medleyNumbering(list: { medley: boolean; medleyGroup?: number | 
   return { nums, shown, far };
 }
 
+/**
+ * Lagu yang masuk perpustakaan: lagu biasa dan anggota medley berpasangan (tiap lagunya berdiri sendiri).
+ * Yang dilewati hanya medley satu judul (mis. "Medley KJ 99 dan KJ 100"), karena isinya beberapa lagu.
+ */
+export const isLibrarySong = (s: { medley: boolean; medleyGroup?: number | null }): boolean => !s.medley || s.medleyGroup != null;
+
 export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", songKey: "" });
 
 // ---------------------------------------------------------------------------------------------------------------------
