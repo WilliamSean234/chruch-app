@@ -9,6 +9,7 @@ import { findPairEvent } from "./events";
 import { inScope, isTwinSlot, rehearsalLimit, rehearsalTimingError, scopeKey } from "./rehearsalRules";
 import { rehearsalTeamLabels } from "./rehearsalNumbers";
 import { audit } from "./audit";
+import { afterResponse } from "./notify";
 import { isPic, judgePair } from "./seatRules";
 import { can, canSeeDraftEvents, requirePermission, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 
@@ -473,5 +474,10 @@ export async function setResultNote(u: AuthUser, rid: string, note: string | nul
     where: { id: { in: [rid, ...twins.map((t) => t.id)] } },
     data: { resultNote: text, resultNoteById: text ? u.userId : null, resultNoteAt: text ? new Date() : null },
   });
+  // catatan baru atau yang diubah: kabari peserta latihannya, setelah respons terkirim
+  if (text && text !== cur.resultNote) {
+    const ids = [rid, ...twins.map((t) => t.id)], writer = u.personId;
+    afterResponse(async () => (await import("./eventNotify")).notifyRehearsalNote(u.tenantId, ids, writer, text));
+  }
   return { id: rid, resultNote: text };
 }

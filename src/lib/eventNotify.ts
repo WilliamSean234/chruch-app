@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import { sayaEventUrl } from "./notifyLinks";
+import { excerpt } from "./devotionRules";
+import { inScope } from "./rehearsalRules";
 import { seatName } from "./seatRules";
 import { prisma } from "./prisma";
 import { conflict, notFound } from "./errors";
@@ -291,4 +294,41 @@ export async function notifyEventStaff(
     }));
   }
   return out;
+}
+
+/**
+ * Catatan hasil latihan baru: kabari peserta sesinya (kursi wajib latihan pada tim yang berlatih), kecuali penulisnya.
+ * Hanya acara terbit yang belum selesai. Kunci pesan memuat isi catatan, jadi menyimpan ulang catatan yang sama tidak mengirim lagi.
+ */
+export async function notifyRehearsalNote(tenantId: string, sessionIds: string[], writerPersonId: string | null, text: string) {
+  const sessions = await prisma.rehearsalSession.findMany({
+    where: { id: { in: sessionIds }, tenantId, deletedAt: null },
+    select: {
+      id: true, startsAt: true, teamTypeIds: true,
+      event: { select: { id: true, title: true, status: true, endsAt: true, deletedAt: true, assignments: { where: { personId: { not: null }, rehearsalRequired: true }, select: { personId: true, teamTypeId: true } } } },
+    },
+  });
+  const per = new Map<string, { sessionId: string; eventId: string; title: string; startsAt: Date }>();
+  for (const s of sessions) {
+    const e = s.event;
+    if (e.deletedAt || e.status !== "PUBLISHED" || e.endsAt.getTime() < Date.now()) continue;
+    for (const a of e.assignments) {
+      if (!a.personId || a.personId === writerPersonId || per.has(a.personId) || !inScope(s.teamTypeIds, a.teamTypeId)) continue;
+      per.set(a.personId, { sessionId: s.id, eventId: e.id, title: e.title, startsAt: s.startsAt });
+    }
+  }
+  const accounts = await userIdsForPersons(tenantId, [...per.keys()]);
+  const hash = createHash("sha1").update(text).digest("hex").slice(0, 10);
+  const entries = [...per.entries()];
+  for (let i = 0; i < entries.length; i += 5) {
+    await Promise.all(entries.slice(i, i + 5).map(async ([personId, p]) => {
+      const userId = accounts.get(personId);
+      if (!userId) return;
+      await notifyUsers(tenantId, [userId], {
+        kind: "LATIHAN_CATATAN", dedupeKey: `latihan-catatan:${p.sessionId}:${hash}`,
+        title: `Catatan hasil latihan: ${p.title}`, body: `Latihan ${dayShort(p.startsAt)}. ${excerpt(text, 110)}`,
+        url: sayaEventUrl(p.eventId),
+      });
+    }));
+  }
 }

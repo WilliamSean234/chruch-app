@@ -7,7 +7,9 @@ test("setiap jenis notifikasi punya kunci unik", () => {
 });
 
 test("jenis yang ditampilkan mengikuti peran akun", () => {
-  assert.deepEqual(kindsFor(["PELAYAN"]).map((k) => k.audience), ["PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN", "PELAYAN"]);
+  assert.equal(kindsFor(["PELAYAN"]).length, 8);
+  assert.ok(kindsFor(["PELAYAN"]).every((k) => k.audience === "PELAYAN"));
+  assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "LATIHAN_CATATAN" || k.kind === "LAGU_DIBAGIKAN"));
   assert.ok(kindsFor(["PELAYAN"]).some((k) => k.kind === "PELAYAN_ALERT")); // alert yang dipasang pelayan sendiri
   assert.ok(kindsFor(["SEMUA", "PELAYAN", "PENJADWAL", "PENGELOLA", "SUPERADMIN", "KELOMPOK", "ABSEN", "RUANGAN", "JEMAAT"]).length === NOTIF_KINDS.length);
   assert.deepEqual(kindsFor(["SEMUA"]).map((k) => k.kind), ["ULANG_TAHUN", "RENUNGAN", "ONLINE_H1"]);
