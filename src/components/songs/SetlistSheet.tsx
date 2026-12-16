@@ -252,10 +252,10 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, o
               </div>
             )}
 
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setPickOpen(true)} className="h-11 flex-1 whitespace-nowrap rounded-xl border border-[var(--primary)] bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">📚 Ambil dari perpustakaan</button>
-              <button type="button" onClick={() => setPasteOpen((v) => !v)} className={`h-11 flex-1 rounded-xl border px-4 text-sm font-extrabold ${pasteOpen ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-dashed border-[var(--primary)] text-[var(--primary-ink)]"}`}>📋 Tempel dari WhatsApp</button>
-              <button type="button" onClick={openWa} className="h-11 flex-1 rounded-xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold">↗ Bagikan ke WhatsApp</button>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <button type="button" onClick={() => setPickOpen(true)} className="col-span-2 min-h-11 whitespace-nowrap rounded-xl sm:flex-1 border border-[var(--primary)] bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">📚 Ambil dari perpustakaan</button>
+              <button type="button" onClick={() => setPasteOpen((v) => !v)} className={`min-h-11 whitespace-nowrap rounded-xl border px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm ${pasteOpen ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-dashed border-[var(--primary)] text-[var(--primary-ink)]"}`}>📋 <span className="sm:hidden">Tempel dari WA</span><span className="hidden sm:inline">Tempel dari WhatsApp</span></button>
+              <button type="button" onClick={openWa} className="min-h-11 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2 text-[13px] font-extrabold sm:flex-1 sm:px-4 sm:text-sm">↗ <span className="sm:hidden">Bagikan ke WA</span><span className="hidden sm:inline">Bagikan ke WhatsApp</span></button>
             </div>
 
             {pasteOpen && (
