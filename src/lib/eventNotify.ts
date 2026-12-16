@@ -8,6 +8,7 @@ import { dayShort, hm } from "./ui";
 import { buildAnnouncement, pairTitle, serviceTag, type AnnounceTeam } from "./announcement";
 import { findPairEvent } from "./events";
 import type { AuthUser } from "./rbac";
+import type { NotifKind } from "./notificationKinds";
 
 const PREFIX = (eventId: string) => `diberitahu:${eventId}:`;
 
@@ -237,4 +238,56 @@ export async function notifyEventCancelled(tenantId: string, eventId: string) {
       });
     }));
   }
+}
+
+
+/** Siapa yang bisa dijangkau: akun dengan notifikasi HP aktif, atau (cadangan) email terverifikasi. */
+async function reachableUsers(tenantId: string, personIds: string[]) {
+  const accounts = await userIdsForPersons(tenantId, personIds);
+  const ids = [...accounts.values()];
+  const reach = new Set<string>();
+  if (ids.length) {
+    for (const d of await prisma.pushSubscription.findMany({ where: { userId: { in: ids } }, select: { userId: true }, distinct: ["userId"] })) reach.add(d.userId);
+    if (mailConfigured()) for (const m of await prisma.user.findMany({ where: { id: { in: ids }, emailVerifiedAt: { not: null } }, select: { id: true } })) reach.add(m.id);
+  }
+  return { accounts, reach };
+}
+
+/**
+ * Berapa orang per kelompok penerima untuk acara ini (dan pasangannya), dan berapa yang bisa dijangkau lewat notifikasi.
+ * Dipakai dialog pilihan penerima setiap kali sesuatu mau dibagikan ke pelayan.
+ */
+export async function staffAudienceCounts(tenantId: string, eventId: string) {
+  const events = await loadWithPair(tenantId, eventId, true);
+  const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(events, a.value) }));
+  const { accounts, reach } = await reachableUsers(tenantId, [...new Set(per.flatMap((p) => [...p.people.keys()]))]);
+  return per.map((p) => ({ audience: p.audience, people: p.people.size, reachable: [...p.people.keys()].filter((pid) => { const uid = accounts.get(pid); return !!uid && reach.has(uid); }).length }));
+}
+
+/**
+ * Kirim satu notifikasi ke orang yang bertugas di acara ini dan pasangannya (hanya yang sudah terbit), menurut kelompok penerima.
+ * `build` menyusun isi pesan per orang dari ibadah dan posisinya. Hasilnya dihitung seperti pemberitahuan jadwal.
+ */
+export async function notifyEventStaff(
+  tenantId: string, eventId: string, audience: StaffAudience, kind: NotifKind, dedupeKey: string,
+  build: (p: { mine: { title: string; startsAt: Date }[]; positions: string }) => { title: string; body: string; url?: string },
+) {
+  const events = await loadWithPair(tenantId, eventId, true);
+  const people = peopleFor(events, audience);
+  const accounts = await userIdsForPersons(tenantId, [...people.keys()]);
+  const out = { total: people.size, sent: 0, noAccount: 0, noDevice: 0, off: 0, failed: 0 };
+  const entries = [...people.entries()];
+  for (let i = 0; i < entries.length; i += 5) {
+    await Promise.all(entries.slice(i, i + 5).map(async ([personId, info]) => {
+      const userId = accounts.get(personId);
+      if (!userId) { out.noAccount++; return; }
+      const msg = build({ mine: info.parts.map((x) => ({ title: x.event.title, startsAt: x.event.startsAt })), positions: positionsText(info.parts, events.length) });
+      const r = await notifyUsers(tenantId, [userId], { kind, dedupeKey, title: msg.title, body: msg.body, url: msg.url ?? "/saya" });
+      if (r.sent.length) out.sent++;
+      else if (r.off.length) out.off++;
+      else if (r.failed.length) out.failed++;
+      else out.noDevice++;
+    }));
+  }
+  return out;
 }

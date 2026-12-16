@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildShareText, chordIsMine, driveFileId, driveFolderUrl, instrumentOfSeat, nextStepName, normalizeYoutube, parseArrangement, parseSongList, songsSignature } from "../src/lib/setlistRules";
+
+const FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+
+test("alur: dipecah per langkah, bukan keterangan bait", () => {
+  assert.deepEqual(parseArrangement("Intro – Verse – Chorus – Interlude – Chorus 2 – Coda 2x"), ["Intro", "Verse", "Chorus", "Interlude", "Chorus 2", "Coda 2x"]);
+  assert.deepEqual(parseArrangement("Intro - Verse - Chorus x2 - Ending"), ["Intro", "Verse", "Chorus x2", "Ending"]);
+  assert.equal(parseArrangement("bait 1-2"), null);
+  assert.equal(parseArrangement("lagu pembuka yang indah"), null);
+});
+
+test("tempel dari WhatsApp: judul, link, dan alur di baris terpisah", () => {
+  const text = [
+    "Ibadah KU 20 Desember 2026",
+    "",
+    "1. Lagu Contoh Satu – Penyanyi A",
+    "https://youtu.be/AAAAAAAAAAA?si=zzz",
+    "(Intro – Verse – Chorus – Interlude – Chorus 2 – Coda 2x)",
+    "",
+    "2. *Lagu Contoh Dua* – Penyanyi B",
+    "https://www.youtube.com/watch?v=BBBBBBBBBBB",
+    "(Intro – Verse – Chorus – Ending)",
+    "",
+    "3. Medley KJ. 99 Gita Sorga Bergema (bait 1-2)",
+    "",
+    "Terima kasih",
+  ].join("\n");
+  const songs = parseSongList(text);
+  assert.equal(songs.length, 3);
+  assert.equal(songs[0]!.title, "Lagu Contoh Satu");
+  assert.equal(songs[0]!.artist, "Penyanyi A");
+  assert.match(songs[0]!.youtubeUrl, /^https:\/\/youtu\.be\/AAAAAAAAAAA/);
+  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Verse", "Chorus", "Interlude", "Chorus 2", "Coda 2x"]);
+  assert.equal(songs[1]!.title, "Lagu Contoh Dua");
+  assert.match(songs[1]!.youtubeUrl, /watch\?v=BBBBBBBBBBB/);
+  assert.equal(songs[2]!.medley, true);
+  assert.equal(songs[2]!.title, "Medley KJ. 99 Gita Sorga Bergema (bait 1-2)");
+  assert.equal(songs[2]!.note, "", "salam penutup setelah baris kosong tidak jadi catatan");
+});
+
+test("tempel dari WhatsApp: semua di satu baris dan awalan pesan WhatsApp", () => {
+  const songs = parseSongList("[12.34, 16/12/2026] Kevin: 1) Lagu X – Artis https://youtu.be/CCCCCCCCCCC (Intro – Chorus – Ending)");
+  assert.equal(songs.length, 1);
+  assert.equal(songs[0]!.title, "Lagu X");
+  assert.equal(songs[0]!.artist, "Artis");
+  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Chorus", "Ending"]);
+  assert.match(songs[0]!.youtubeUrl, /CCCCCCCCCCC/);
+});
+
+test("tempel dari WhatsApp: tanpa nomor dan catatan sebaris", () => {
+  const songs = parseSongList("Lagu A – Artis A\nhttps://youtu.be/DDDDDDDDDDD\nAlur: Intro – Verse – Chorus\nbagian akhir dipelankan\n\nLagu B\n(Intro – Ending)");
+  assert.equal(songs.length, 2);
+  assert.deepEqual(songs[0]!.arrangement, ["Intro", "Verse", "Chorus"]);
+  assert.equal(songs[0]!.note, "bagian akhir dipelankan");
+  assert.equal(songs[1]!.title, "Lagu B");
+  assert.deepEqual(songs[1]!.arrangement, ["Intro", "Ending"]);
+});
+
+test("tempel dari WhatsApp: teks kosong atau tanpa lagu", () => {
+  assert.deepEqual(parseSongList(""), []);
+  assert.deepEqual(parseSongList("Halo semua\n\nhttps://youtu.be/EEEEEEEEEEE"), []);
+});
+
+test("teks bagikan ke WhatsApp bisa dibaca kembali", () => {
+  const songs = parseSongList("1. Lagu A – Artis A\nhttps://youtu.be/FFFFFFFFFFF\n(Intro – Chorus – Ending)\n\n2. Medley KJ. 1 dan KJ. 2");
+  const text = buildShareText("Ibadah Minggu I & II · Min, 20 Des 2026", songs);
+  assert.match(text, /^\*Ibadah Minggu I & II/);
+  assert.match(text, /1\. \*Lagu A – Artis A\*/);
+  assert.match(text, /\(Intro – Chorus – Ending\)/);
+  const back = parseSongList(text);
+  assert.equal(back.length, 2);
+  assert.equal(songsSignature(back), songsSignature(songs));
+});
+
+test("tautan YouTube: hanya YouTube, dirapikan ke https", () => {
+  assert.equal(normalizeYoutube("youtu.be/AAAAAAAAAAA"), "https://youtu.be/AAAAAAAAAAA");
+  assert.equal(normalizeYoutube("http://www.youtube.com/watch?v=AAAAAAAAAAA#t=3"), "https://www.youtube.com/watch?v=AAAAAAAAAAA");
+  assert.equal(normalizeYoutube("https://evil.example/watch?v=1"), null);
+  assert.equal(normalizeYoutube("https://www.youtube.com/"), null);
+  assert.equal(normalizeYoutube("javascript:alert(1)"), null);
+});
+
+test("tautan Google Drive: hanya id berkas yang diambil", () => {
+  assert.equal(driveFileId(`https://drive.google.com/file/d/${FILE_ID}/view?usp=sharing`), FILE_ID);
+  assert.equal(driveFileId(`https://drive.google.com/open?id=${FILE_ID}`), FILE_ID);
+  assert.equal(driveFileId(`https://drive.google.com/uc?export=download&id=${FILE_ID}`), FILE_ID);
+  assert.equal(driveFileId(`https://evil.example/file/d/${FILE_ID}/view`), null);
+  assert.equal(driveFileId("https://drive.google.com/file/d/pendek/view"), null);
+  assert.equal(driveFileId("bukan tautan"), null);
+  assert.equal(driveFolderUrl(`https://drive.google.com/drive/folders/${FILE_ID}?usp=sharing`), `https://drive.google.com/drive/folders/${FILE_ID}?usp=sharing`);
+  assert.equal(driveFolderUrl(`https://drive.google.com/file/d/${FILE_ID}/view`), null);
+});
+
+test("posisi pelayan cocok dengan chord instrumennya", () => {
+  assert.equal(instrumentOfSeat("Keyboard"), "Piano");
+  assert.equal(instrumentOfSeat("Piano"), "Piano");
+  assert.equal(instrumentOfSeat("Bass"), "Bass");
+  assert.equal(instrumentOfSeat("Gitar"), "Gitar");
+  assert.equal(instrumentOfSeat("Violin"), "Violin");
+  assert.equal(instrumentOfSeat("Singer"), "Vokal");
+  assert.equal(instrumentOfSeat("Pembicara"), null);
+  assert.equal(chordIsMine("Violin", ["Violin"]), true);
+  assert.equal(chordIsMine("piano", ["Piano"]), true);
+  assert.equal(chordIsMine("Drum", ["Violin"]), false);
+  assert.equal(chordIsMine("Semua", []), true);
+});
+
+test("mengetuk bagian yang sama lagi menambah nomor", () => {
+  assert.equal(nextStepName([], "Chorus"), "Chorus");
+  assert.equal(nextStepName(["Intro", "Chorus"], "Chorus"), "Chorus 2");
+  assert.equal(nextStepName(["Chorus", "Verse", "Chorus 2"], "Chorus"), "Chorus 3");
+  assert.equal(nextStepName(["Coda 2x"], "Coda"), "Coda 2");
+});

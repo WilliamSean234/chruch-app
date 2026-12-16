@@ -7,6 +7,8 @@ import { seatSections, type SeatLite, type TeamLite } from "@/lib/seatSections";
 import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
 import AlertSection from "./AlertSection";
+import SongsCard from "@/components/songs/SongsCard";
+import type { SetlistView } from "@/lib/setlist";
 import type { AlertKind } from "@/lib/alertOptions";
 import { dayLong, hm, STATUS_LABEL } from "@/lib/ui";
 
@@ -16,6 +18,8 @@ type Detail = {
   teams: TeamLite[]; seats: SeatLite[];
   rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string }[];
   pair?: { id: string; title: string } | null;
+  /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
+  songs?: SetlistView | null;
 };
 
 export type DialogTarget = {
@@ -165,6 +169,13 @@ export default function EventDetailDialog({ target, myPersonId, onClose }: { tar
               <div className="flex flex-col gap-2">
                 {first.theme && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Tema</span><span className="whitespace-pre-line break-words text-sm font-bold">{first.theme}</span></div>}
                 {first.padus && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Padus</span><span className="break-words text-sm font-bold">{first.padus}</span></div>}
+              </div>
+            )}
+
+            {!isRehearsal && single && first.songs && first.status !== "CANCELLED" && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2.5"><span className={sectionTitle}>Lagu ibadah</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
+                <SongsCard songs={first.songs} eventTitle={first.title} startsAt={first.startsAt} />
               </div>
             )}
 

@@ -1,0 +1,214 @@
+/**
+ * Daftar lagu ibadah: aturan murni (tanpa database) supaya bisa dipakai di server dan browser, dan mudah diuji.
+ * Isinya: batas isian, pengenal tautan YouTube dan Google Drive, pembaca teks WhatsApp ("tempel dari WhatsApp"),
+ * pembuat teks untuk dibagikan ke WhatsApp, dan pencocokan posisi pelayan dengan chord instrumennya.
+ */
+
+export const MAX_SONGS = 40;
+export const MAX_ARRANGEMENT = 24;
+export const MAX_CHORDS_PER_SONG = 8;
+export const LIMIT = { title: 120, artist: 120, note: 300, step: 30, url: 300, instrument: 24 } as const;
+
+/** Bagian lagu yang bisa diketuk saat menyusun alur. Teks bebas tetap boleh (mis. "Chorus 2", "Coda 2x"). */
+export const SECTIONS = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Interlude", "Bridge", "Instrumental", "Ending"] as const;
+
+/** Pilihan instrumen untuk chord. "Semua" = berlaku untuk semua posisi (mis. partitur lengkap). Teks bebas lain tetap boleh. */
+export const INSTRUMENTS = ["Piano", "Violin", "Drum", "Bass", "Gitar", "Kajon", "Vokal", "Semua"] as const;
+
+export type SongDraft = { title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string };
+
+export const emptySong = (): SongDraft => ({ title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "" });
+
+const YT_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"]);
+
+/** Tautan YouTube yang rapi (https), atau null bila bukan tautan YouTube. Tanpa "https://" pun diterima. */
+export function normalizeYoutube(raw: string): string | null {
+  const t = raw.trim();
+  if (!t || t.length > LIMIT.url) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
+    if (!YT_HOSTS.has(u.hostname.toLowerCase())) return null;
+    if (u.hostname.toLowerCase().endsWith("youtu.be") ? u.pathname.length < 2 : !/^\/(watch|shorts|live|embed|playlist)/.test(u.pathname)) return null;
+    u.protocol = "https:";
+    u.hash = "";
+    const s = u.toString();
+    return s.length <= LIMIT.url ? s : null;
+  } catch { return null; }
+}
+
+const DRIVE_HOSTS = new Set(["drive.google.com", "docs.google.com", "drive.usercontent.google.com"]);
+const DRIVE_ID = /^[A-Za-z0-9_-]{15,80}$/;
+
+/** Id berkas Google Drive dari tautannya (…/file/d/ID/view, …open?id=ID, …uc?id=ID), atau null. Hanya id yang disimpan. */
+export function driveFileId(raw: string): string | null {
+  const t = raw.trim();
+  if (!t || t.length > 600) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
+    if (!DRIVE_HOSTS.has(u.hostname.toLowerCase())) return null;
+    const m = /\/(?:file|document|presentation|spreadsheets)\/d\/([^/?#]+)/.exec(u.pathname) ?? /\/d\/([^/?#]+)/.exec(u.pathname);
+    const id = m?.[1] ?? u.searchParams.get("id") ?? "";
+    return DRIVE_ID.test(id) ? id : null;
+  } catch { return null; }
+}
+
+/** Tautan folder Google Drive yang rapi, atau null. */
+export function driveFolderUrl(raw: string): string | null {
+  const t = raw.trim();
+  if (!t || t.length > LIMIT.url) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
+    if (u.hostname.toLowerCase() !== "drive.google.com" || !u.pathname.startsWith("/drive/")) return null;
+    u.protocol = "https:";
+    u.hash = "";
+    return u.toString();
+  } catch { return null; }
+}
+
+/** Instrumen chord yang cocok dengan nama posisi (mis. "Keyboard" → "Piano"), atau null untuk posisi tanpa chord khusus. */
+export function instrumentOfSeat(ministryName: string): string | null {
+  const n = ministryName.toLowerCase();
+  if (/piano|keyboard|keys|psr/.test(n)) return "Piano";
+  if (/violin|biola/.test(n)) return "Violin";
+  if (/drum/.test(n)) return "Drum";
+  if (/bass/.test(n)) return "Bass";
+  if (/gitar|guitar/.test(n)) return "Gitar";
+  if (/kajon|cajon/.test(n)) return "Kajon";
+  if (/singer|vokal|vocal|backing|^wl\b|liturgos/.test(n)) return "Vokal";
+  return null;
+}
+
+/** Chord ini untuk posisi saya? "Semua" berlaku untuk siapa pun. Pembanding tidak peka huruf besar-kecil. */
+export const chordIsMine = (instrument: string, myInstruments: string[]): boolean =>
+  instrument.trim().toLowerCase() === "semua" || myInstruments.some((i) => i.toLowerCase() === instrument.trim().toLowerCase());
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Membaca teks WhatsApp
+
+const SECTION_WORD = "(?:intro|verse|ayat|bait|chorus|korus|refrain|reff?|pre[- ]?chorus|prechorus|bridge|interlude|instrumental|inst|turn(?:around)?|coda|outro|ending|tag|vamp|solo|akhir|closing)";
+const SECTION_TOKEN = new RegExp(`^${SECTION_WORD}(?:\\s*\\d+)?(?:\\s*[x×]\\s*\\d+|\\s*\\d+\\s*[x×])?$`, "i");
+const STEP_SPLIT = /\s*(?:–|—|→|->|>|,|\/)\s*|\s-\s/;
+
+/** Pecah alur "Intro – Verse – Chorus" jadi langkah; null bila isinya bukan alur lagu (mis. "bait 1-2"). */
+export function parseArrangement(text: string): string[] | null {
+  const steps = text.split(STEP_SPLIT).map((s) => s.trim()).filter(Boolean);
+  if (!steps.length) return null;
+  const ok = steps.filter((s) => SECTION_TOKEN.test(s)).length;
+  if (ok !== steps.length && !(steps.length >= 3 && ok >= Math.ceil(steps.length * 0.7))) return null;
+  return steps.slice(0, MAX_ARRANGEMENT).map((s) => s.slice(0, LIMIT.step));
+}
+
+const NUMBERED = /^\s*(\d{1,2})\s*[.)]\s+(.+)$/;
+const URL_RE = /https?:\/\/[^\s<>()]+/gi;
+const isOnlyUrl = (l: string) => /^https?:\/\/\S+$/i.test(l) || /^(?:www\.)?(?:youtu\.be|youtube\.com)\/\S+$/i.test(l);
+
+function cleanLine(raw: string): string {
+  let l = raw.replace(/[‎‏‪-‮]/g, "").replace(/[*_~]/g, "").trim();
+  // "[12.34, 16/12/2026] Kevin: " di awal pesan yang disalin dari WhatsApp
+  if (l.startsWith("[")) l = l.replace(/^\[[^\]]{4,40}\]\s*[^:\n]{1,40}:\s*/, "");
+  return l;
+}
+
+/** Pisahkan judul dan penyanyi ("Judul – Artis"); medley tidak dipisah karena judulnya memuat beberapa lagu. */
+function splitTitle(text: string): { title: string; artist: string; medley: boolean } {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (/^medley\b/i.test(t)) return { title: t, artist: "", medley: true };
+  const m = /\s[–—-]\s/.exec(t);
+  if (!m) return { title: t, artist: "", medley: false };
+  return { title: t.slice(0, m.index).trim(), artist: t.slice(m.index + m[0].length).trim(), medley: false };
+}
+
+/**
+ * Baca daftar lagu dari pesan WhatsApp PIC, mis.
+ *   1. Judul – Artis
+ *   https://youtu.be/…
+ *   (Intro – Verse – Chorus – Interlude – Chorus 2 – Coda 2x)
+ * Tautan, alur, dan judul boleh di baris yang sama atau terpisah. Baris yang bukan lagu (judul pesan, salam) diabaikan.
+ */
+export function parseSongList(text: string): SongDraft[] {
+  const lines = text.replace(/\r/g, "").split("\n").map(cleanLine);
+  const numbered = lines.some((l) => NUMBERED.test(l));
+  const out: SongDraft[] = [];
+  let cur: SongDraft | null = null;
+  let gap = true; // sudah ada baris kosong sejak baris terakhir lagu ini
+  let prevBlank = true;
+
+  const start = (rest: string) => {
+    if (out.length >= MAX_SONGS) { cur = null; return; }
+    const s = emptySong();
+    const urls = rest.match(URL_RE) ?? [];
+    for (const u of urls) { const y = normalizeYoutube(u); if (y) { s.youtubeUrl = y; break; } }
+    let body = rest.replace(URL_RE, " ").replace(/\s+/g, " ").trim();
+    for (;;) { // kurung di ujung baris yang berisi alur
+      const m = /\(([^()]*)\)\s*$/.exec(body);
+      const arr = m ? parseArrangement(m[1]!) : null;
+      if (!m || !arr) break;
+      s.arrangement = arr;
+      body = body.slice(0, m.index).trim();
+    }
+    const t = splitTitle(body);
+    s.title = t.title.slice(0, LIMIT.title); s.artist = t.artist.slice(0, LIMIT.artist); s.medley = t.medley;
+    if (!s.title) { cur = null; return; }
+    out.push(s); cur = s; gap = false;
+  };
+
+  const isDetail = (l: string | undefined) => !!l && (isOnlyUrl(l) || /^[(\[].*[)\]]$/.test(l) || /^(?:alur|urutan|susunan)\s*:/i.test(l) || (!!parseArrangement(l) && !NUMBERED.test(l)));
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line) { gap = true; prevBlank = true; continue; }
+    const n = NUMBERED.exec(line);
+    if (n) { start(n[2]!); prevBlank = false; continue; }
+    const wasBlank = prevBlank;
+    prevBlank = false;
+    const onlyUrl = isOnlyUrl(line);
+    const paren = /^\((.*)\)$/.exec(line) ?? /^\[(.*)\]$/.exec(line);
+    const labelled = /^(?:alur|urutan|susunan)\s*:\s*(.+)$/i.exec(line);
+    const bareArr = onlyUrl || paren ? null : parseArrangement(line);
+    // tanpa nomor: baris pertama setelah baris kosong = lagu baru, bila jelas lagu (ada tautan, alur, atau " – " penyanyi di baris itu atau tepat di bawahnya)
+    if (!numbered && wasBlank && !onlyUrl && !paren && !labelled && !bareArr) {
+      if (/https?:\/\//i.test(line) || /\([^()]*\)\s*$/.test(line) || /\s[–—-]\s/.test(line) || isDetail(lines[i + 1])) start(line);
+      continue;
+    }
+    if (!cur) continue; // judul pesan atau salam sebelum lagu pertama
+    const song: SongDraft = cur;
+    if (onlyUrl || /https?:\/\//i.test(line)) {
+      for (const u of line.match(URL_RE) ?? [line]) { const y = normalizeYoutube(u); if (y && !song.youtubeUrl) { song.youtubeUrl = y; break; } }
+      continue;
+    }
+    if (paren) { const a = parseArrangement(paren[1]!); if (a) song.arrangement = a; else song.note = joinNote(song.note, paren[1]!); continue; }
+    if (labelled) { const a = parseArrangement(labelled[1]!); if (a) song.arrangement = a; else song.note = joinNote(song.note, labelled[1]!); continue; }
+    if (bareArr) { song.arrangement = bareArr; continue; }
+    if (!gap) song.note = joinNote(song.note, line.replace(/^catatan\s*:\s*/i, ""));
+  }
+  return out;
+}
+
+const joinNote = (a: string, b: string) => (a ? `${a}; ${b}` : b).slice(0, LIMIT.note);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Teks untuk dibagikan ke WhatsApp
+
+/** Teks daftar lagu untuk grup WhatsApp (format tebal WhatsApp). Chord tidak ikut: tautan Drive tidak dibagikan ke pelayan. */
+export function buildShareText(heading: string, songs: SongDraft[]): string {
+  const lines = [`*${heading}*`, "Daftar lagu", ""];
+  songs.forEach((s, i) => {
+    const title = s.medley ? s.title : s.artist ? `${s.title} – ${s.artist}` : s.title;
+    lines.push(`${i + 1}. *${title}*`);
+    if (s.youtubeUrl) lines.push(s.youtubeUrl);
+    if (s.arrangement.length) lines.push(`(${s.arrangement.join(" – ")})`);
+    if (s.note) lines.push(`Catatan: ${s.note}`);
+    lines.push("");
+  });
+  return lines.join("\n").trim();
+}
+
+/** Tanda isi daftar untuk memutuskan apakah ada yang berubah (tanpa tautan chord, karena tidak selalu terlihat oleh penyimpan). */
+export const songsSignature = (songs: SongDraft[]): string =>
+  JSON.stringify(songs.map((s) => [s.title.trim(), s.artist.trim(), s.youtubeUrl.trim(), s.arrangement, s.medley, s.note.trim()]));
+
+/** Nama langkah berikutnya bila bagian yang sama diketuk lagi: "Chorus" lalu "Chorus 2", "Chorus 3". */
+export function nextStepName(current: string[], name: string): string {
+  const base = (s: string) => s.replace(/\s*(?:[x×]\s*\d+|\d+\s*[x×]?)$/i, "").trim().toLowerCase();
+  const n = current.filter((s) => base(s) === base(name)).length;
+  return n === 0 ? name : `${name} ${n + 1}`;
+}

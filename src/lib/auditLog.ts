@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   "event.cancel": "Membatalkan acara", "event.reopen": "Mengaktifkan kembali acara", "event.band-mode": "Mengubah Band / No Band", "event.create": "Membuat acara", "event.publish": "Menerbitkan acara", "event.publish-bulk": "Menerbitkan jadwal satu bulan sekaligus", "event.unpublish": "Menarik acara dari terbit", "event.update": "Mengubah acara",
   "event.seat.add": "Menambah posisi acara", "event.seat.remove": "Menghapus posisi acara", "event.team.add": "Menambah tim ke acara", "event.team.remove": "Menghapus tim dari acara",
   "event.extraTeam.add": "Menambah tim khusus acara", "event.extraTeam.rename": "Mengganti nama tim khusus acara", "event.extraTeam.remove": "Menghapus tim khusus acara", "event.extraTeam.position": "Menambah posisi tim khusus acara",
+  "event.songs.save": "Mengatur daftar lagu ibadah", "event.songs.share": "Membagikan daftar lagu ibadah",
   "group.create": "Membuat kelompok", "group.update": "Mengubah kelompok", "group.delete": "Menghapus kelompok",
   "group.member.add": "Menambah anggota kelompok", "group.member.remove": "Mengeluarkan anggota kelompok", "group.member.leave": "Keluar dari kelompok", "group.member.positions": "Mengubah jabatan anggota",
   "group.position.create": "Membuat jabatan", "group.position.update": "Mengubah jabatan", "group.position.delete": "Menghapus jabatan",

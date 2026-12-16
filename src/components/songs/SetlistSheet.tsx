@@ -1,0 +1,342 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Modal from "@/components/master/Modal";
+import NotifyChoice, { type NotifyOption } from "@/components/ui/NotifyChoice";
+import { askConfirm } from "@/components/ui/Confirm";
+import { showToast } from "@/components/ui/Toast";
+import { callApi, errMsg } from "@/components/jadwal/api";
+import { pairTitle } from "@/lib/announcement";
+import { STAFF_AUDIENCES } from "@/lib/notifyAudience";
+import { dayShort, hm } from "@/lib/ui";
+import type { SetlistView } from "@/lib/setlist";
+import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, SECTIONS, buildShareText, nextStepName, parseSongList, type SongDraft } from "@/lib/setlistRules";
+
+type DChord = { key: string; id?: string; instrument: string; custom: boolean; url: string; kept: boolean };
+type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; note: string; chords: DChord[]; open: boolean };
+
+let seq = 0;
+const nk = () => `k${++seq}`;
+const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, note: "", chords: [], open: true });
+const fromDraft = (s: SongDraft): DSong => ({ ...blank(), ...s, open: false });
+const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
+  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, note: s.note, open: false,
+  // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
+  chords: s.chords.map((c) => ({ key: nk(), id: c.id, instrument: c.instrument, custom: !(INSTRUMENTS as readonly string[]).includes(c.instrument), url: c.url ?? "", kept: c.url === undefined })),
+}));
+const isBlank = (s: DSong) => !s.title.trim() && !s.artist.trim() && !s.youtubeUrl.trim() && !s.note.trim() && s.arrangement.length === 0 && s.chords.length === 0;
+const toBody = (songs: DSong[]) => songs.map((s) => ({
+  id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(),
+  chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument.trim(), url: c.url.trim() || undefined })),
+}));
+const fmt = (iso: string) => `${dayShort(new Date(iso))} ${hm(iso)}`;
+const field = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)]";
+const lbl = "text-[12px] font-bold text-[var(--ink-2)]";
+
+/** Lembar "Atur lagu": PIC acara dan Penjadwal menyusun lagu, alur, tautan YouTube, dan chord PDF (Google Drive), lalu membagikannya ke pelayan. */
+export default function SetlistSheet({ eventId, eventTitle, startsAt, onSaved, onClose }: {
+  eventId: string; eventTitle: string; startsAt: string; onSaved: (v: SetlistView) => void; onClose: () => void;
+}) {
+  const [view, setView] = useState<SetlistView | null>(null);
+  const [songs, setSongs] = useState<DSong[]>([]);
+  const [folder, setFolder] = useState("");
+  const [base, setBase] = useState("");
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [stale, setStale] = useState(false); // disimpan orang lain di sela-sela
+  const [busy, setBusy] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [waText, setWaText] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const sig = (s: DSong[], f: string) => JSON.stringify([toBody(s.filter((x) => !isBlank(x))), f.trim()]);
+  const load = async () => {
+    setLoadErr(null);
+    const r = await callApi("GET", `/api/v1/events/${eventId}/songs`);
+    const v = r.ok ? (r.data.songs as SetlistView | null) : null;
+    if (!v) { setLoadErr(r.ok ? "Daftar lagu tidak bisa dibuka. Hanya PIC acara dan Penjadwal yang bisa menyusunnya." : errMsg(r.data)); return; }
+    const s = fromView(v);
+    setView(v); setSongs(s); setFolder(v.folderUrl ?? ""); setBase(sig(s, v.folderUrl ?? "")); setStale(false); setErr(null);
+    onSaved(v);
+  };
+  useEffect(() => { void load(); }, [eventId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dirty = !!view && sig(songs, folder) !== base;
+  const parsed = useMemo(() => (pasteOpen ? parseSongList(pasteText) : []), [pasteOpen, pasteText]);
+  const patch = (key: string, p: Partial<DSong>) => setSongs((all) => all.map((s) => (s.key === key ? { ...s, ...p } : s)));
+  const move = (i: number, d: -1 | 1) => setSongs((all) => { const n = [...all]; const j = i + d; if (j < 0 || j >= n.length) return all; [n[i], n[j]] = [n[j]!, n[i]!]; return n; });
+
+  const save = async (): Promise<boolean> => {
+    if (!view) return false;
+    const list = songs.filter((s) => !isBlank(s));
+    const bad = list.findIndex((s) => !s.title.trim());
+    if (bad >= 0) { setErr(`Lagu ${bad + 1} belum diberi judul.`); patch(list[bad]!.key, { open: true }); return false; }
+    for (const [i, s] of list.entries()) for (const c of s.chords) if (!c.id && !c.url.trim()) { setErr(`Tempel tautan Google Drive untuk chord ${c.instrument || "baru"} pada lagu ${i + 1}, atau hapus barisnya.`); patch(s.key, { open: true }); return false; }
+    setBusy(true); setErr(null);
+    const r = await callApi("PUT", `/api/v1/events/${eventId}/songs`, { baseVersion: view.version, ...(view.canSeeLinks ? { folderUrl: folder.trim() || null } : {}), songs: toBody(list) });
+    setBusy(false);
+    if (!r.ok) { if (r.status === 409) setStale(true); setErr(errMsg(r.data)); return false; }
+    const v = r.data.songs as SetlistView;
+    const s = fromView(v);
+    setView(v); setSongs(s); setFolder(v.folderUrl ?? ""); setBase(sig(s, v.folderUrl ?? ""));
+    onSaved(v);
+    showToast(r.data.changed ? "Daftar lagu disimpan." : "Tidak ada perubahan.");
+    return true;
+  };
+
+  const openShare = async () => { if (dirty && !(await save())) return; setShareOpen(true); };
+
+  const applyPaste = async (mode: "add" | "replace") => {
+    if (!parsed.length) return;
+    if (mode === "replace" && songs.some((s) => !isBlank(s)) && !(await askConfirm("Ganti seluruh daftar dengan lagu dari WhatsApp? Lagu yang sudah ada akan diganti.", { confirmLabel: "Ganti semua", danger: true }))) return;
+    const add = parsed.map(fromDraft);
+    setSongs((all) => (mode === "replace" ? add : [...all.filter((s) => !isBlank(s)), ...add]).slice(0, MAX_SONGS));
+    setPasteOpen(false); setPasteText("");
+    showToast(`${add.length} lagu ditambahkan dari WhatsApp. Periksa lalu simpan.`);
+  };
+
+  const heading = view ? `${pairTitle(view.services.map((s) => s.title))} · ${dayShort(new Date(view.services[0]?.startsAt ?? startsAt))}` : eventTitle;
+  const openWa = () => {
+    const list: SongDraft[] = songs.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim() }));
+    if (!list.length) { showToast("Isi daftar lagu dulu.", "error"); return; }
+    setWaText(buildShareText(heading, list));
+  };
+  const copyWa = async () => {
+    if (waText === null) return;
+    try { await navigator.clipboard.writeText(waText); showToast("Teks disalin. Tempel di grup WhatsApp."); }
+    catch { showToast("Tidak bisa menyalin otomatis. Tekan lama pada teks lalu pilih Salin.", "error"); }
+  };
+
+  return (
+    <>
+      <Modal title="Atur lagu ibadah" wide dirty={dirty} onClose={onClose}
+        footer={view ? <>
+          <span className="mr-auto text-xs font-semibold text-[var(--ink-2)]">{dirty ? "Ada perubahan yang belum disimpan" : view.exists ? "Tersimpan" : ""}</span>
+          <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Menyimpan…" : "Simpan"}</button>
+          <button type="button" className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50" disabled={busy || (!dirty && songs.filter((s) => !isBlank(s)).length === 0)} onClick={() => void openShare()}>
+            {view.status === "SHARED" ? "Beri tahu pelayan" : "Bagikan ke pelayan"}
+          </button>
+        </> : undefined}>
+        {loadErr ? <p role="alert" className="m-0 text-sm font-semibold text-[#9B1C1C]">{loadErr}</p> : !view ? <p className="m-0 text-sm font-semibold text-[var(--ink-2)]">Memuat…</p> : (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1 rounded-xl bg-[var(--bg)] p-3 text-[12.5px] font-semibold leading-relaxed text-[var(--ink-2)]">
+              <span className="text-[13px] font-extrabold text-[var(--ink)]">{view.services.length > 1 ? `${pairTitle(view.services.map((s) => s.title))} memakai satu daftar yang sama` : view.services[0]?.title}</span>
+              <span>{view.status === "SHARED" ? "Sudah dibagikan: pelayan acara ini bisa melihatnya." : "Masih draf: baru Anda, PIC, dan Penjadwal yang melihatnya."} Hanya pelayan yang bertugas di acara ini yang bisa melihat daftar.</span>
+              {view.exists && <span>Dibuat{view.createdBy ? ` oleh ${view.createdBy}` : ""}{view.createdAt ? ` · ${fmt(view.createdAt)}` : ""}</span>}
+              {view.exists && view.editedAt && <span>Terakhir diubah{view.editedBy ? ` oleh ${view.editedBy}` : ""} · {fmt(view.editedAt)}</span>}
+              {view.sharedAt && <span>Dibagikan{view.sharedBy ? ` oleh ${view.sharedBy}` : ""} · {fmt(view.sharedAt)}</span>}
+              {view.notifiedAt && <span>Pelayan terakhir diberi tahu{view.notifiedBy ? ` oleh ${view.notifiedBy}` : ""} · {fmt(view.notifiedAt)}{view.unnotified ? " (sudah ada perubahan sesudahnya)" : ""}</span>}
+            </div>
+
+            {stale && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-[#EAD9AE] bg-[#FFFBF0] p-3">
+                <span className="min-w-0 flex-1 text-sm font-semibold text-[#6F4304]">{err}</span>
+                <button type="button" className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)]" onClick={() => void load()}>Muat ulang (perubahan di sini dibuang)</button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setPasteOpen((v) => !v)} className={`h-11 flex-1 rounded-xl border px-4 text-sm font-extrabold ${pasteOpen ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-dashed border-[var(--primary)] text-[var(--primary-ink)]"}`}>📋 Tempel dari WhatsApp</button>
+              <button type="button" onClick={openWa} className="h-11 flex-1 rounded-xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold">↗ Bagikan ke WhatsApp</button>
+            </div>
+
+            {pasteOpen && (
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--primary)] bg-[var(--primary-soft)] p-3.5">
+                <p className="m-0 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">Salin pesan daftar lagu dari grup WhatsApp, lalu tempel di sini. Judul, tautan YouTube, dan alur (yang di dalam kurung) dipisahkan otomatis.</p>
+                <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={7} spellCheck={false} placeholder={"1. Judul lagu – Penyanyi\nhttps://youtu.be/…\n(Intro – Verse – Chorus – Coda 2x)"}
+                  className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 font-mono text-[13px] leading-relaxed" />
+                {pasteText.trim() && (parsed.length === 0
+                  ? <p className="m-0 text-[12.5px] font-semibold text-[#9B1C1C]">Belum ada lagu yang terbaca. Awali tiap lagu dengan nomor, mis. "1. Judul lagu".</p>
+                  : (
+                    <ol className="m-0 flex list-none flex-col gap-1 rounded-xl bg-white p-2.5 text-[13px]">
+                      {parsed.map((s, i) => (
+                        <li key={i} className="flex flex-wrap items-baseline gap-x-2 px-1.5 py-0.5"><b className="min-w-5">{i + 1}.</b><span className="font-bold">{s.title}</span>{s.artist && <span className="text-[var(--ink-2)]">{s.artist}</span>}
+                          {s.arrangement.length > 0 && <span className="text-xs font-semibold text-[var(--ink-2)]">{s.arrangement.length} bagian alur</span>}{s.youtubeUrl && <span className="text-xs font-semibold text-[#C4302B]">▶ tautan</span>}</li>
+                      ))}
+                    </ol>
+                  ))}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={!parsed.length} onClick={() => void applyPaste("add")} className="h-10 rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white disabled:opacity-50">{parsed.length ? `Tambahkan ${parsed.length} lagu` : "Tambahkan"}</button>
+                  {songs.some((s) => !isBlank(s)) && <button type="button" disabled={!parsed.length} onClick={() => void applyPaste("replace")} className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50">Ganti seluruh daftar</button>}
+                  <button type="button" onClick={() => { setPasteOpen(false); setPasteText(""); }} className="h-10 rounded-xl px-3 text-sm font-bold text-[var(--ink-2)]">Batal</button>
+                </div>
+              </div>
+            )}
+
+            {waText !== null && (
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--line)] bg-white p-3.5">
+                <p className="m-0 text-[12.5px] font-semibold leading-relaxed text-[var(--ink-2)]">Untuk grup WhatsApp, termasuk pelayan yang belum punya akun. Teks boleh diubah dulu. Chord PDF tidak ikut terkirim; kirim PDF-nya terpisah seperti biasa.</p>
+                <textarea value={waText} onChange={(e) => setWaText(e.target.value)} rows={10} spellCheck={false} aria-label="Teks untuk WhatsApp" className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 font-mono text-[13px] leading-relaxed" />
+                {waText.length > 1800 && <p className="m-0 text-xs font-semibold text-[#6F4304]">Teksnya panjang. Bila WhatsApp tidak terbuka dengan lengkap, pakai "Salin teks" lalu tempel sendiri.</p>}
+                <div className="flex flex-wrap gap-2">
+                  <a href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-xl bg-[#1E8E4A] px-4 text-sm font-extrabold text-white hover:brightness-110">Buka WhatsApp</a>
+                  <button type="button" onClick={() => void copyWa()} className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)]">Salin teks</button>
+                  <button type="button" onClick={() => setWaText(null)} className="h-10 rounded-xl px-3 text-sm font-bold text-[var(--ink-2)]">Tutup</button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5">
+              {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Tempel dari WhatsApp, atau tambah satu per satu.</p>}
+              {songs.map((s, i) => (
+                <SongEditor key={s.key} n={i + 1} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks}
+                  onChange={(p) => patch(s.key, p)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
+                  onRemove={async () => { if (isBlank(s) || await askConfirm(`Hapus lagu ${i + 1}${s.title.trim() ? ` "${s.title.trim()}"` : ""} dari daftar?`, { confirmLabel: "Hapus", danger: true })) setSongs((all) => all.filter((x) => x.key !== s.key)); }} />
+              ))}
+              {songs.length < MAX_SONGS && (
+                <button type="button" onClick={() => setSongs((all) => [...all, blank()])} className="h-11 rounded-xl border border-dashed border-[var(--line)] bg-white text-sm font-extrabold text-[var(--primary-ink)] hover:bg-[var(--bg)]">＋ Tambah lagu</button>
+              )}
+            </div>
+
+            {view.canSeeLinks && (
+              <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--line)] p-3">
+                <label className="flex flex-col gap-1.5"><span className="text-[13px] font-bold">Folder Google Drive chord (opsional, hanya Penjadwal yang melihat)</span>
+                  <input className={field} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" inputMode="url" /></label>
+                <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Untuk Anda sendiri sebagai cadangan. Pelayan tidak melihat tautan Drive; mereka hanya membuka PDF chord yang dipasang di tiap lagu.</span>
+                {folder.trim() && <a href={folder.trim()} target="_blank" rel="noopener noreferrer" className="w-fit text-[13px] font-bold text-[var(--primary-ink)] underline">Buka folder</a>}
+              </div>
+            )}
+
+            {err && !stale && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-3.5 py-2.5 text-sm font-semibold text-[#9B1C1C]">{err}</p>}
+          </div>
+        )}
+      </Modal>
+      {shareOpen && view && <ShareSongs eventId={eventId} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); await load(); }} />}
+    </>
+  );
+}
+
+function SongEditor({ n, s, last, canSeeLinks, onChange, onUp, onDown, onRemove }: {
+  n: number; s: DSong; last: boolean; canSeeLinks: boolean; onChange: (p: Partial<DSong>) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
+}) {
+  const [custom, setCustom] = useState("");
+  const addStep = (name: string) => { const v = name.trim().slice(0, LIMIT.step); if (v && s.arrangement.length < 24) onChange({ arrangement: [...s.arrangement, nextStepName(s.arrangement, v)] }); };
+  const setChord = (key: string, p: Partial<DChord>) => onChange({ chords: s.chords.map((c) => (c.key === key ? { ...c, ...p } : c)) });
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
+      <div className="flex items-center gap-2 bg-[#F7F8FC] px-3 py-2">
+        <button type="button" aria-expanded={s.open} onClick={() => onChange({ open: !s.open })} className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 text-left">
+          <span className="grid size-7 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-extrabold text-[var(--primary-ink)]">{n}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-extrabold">{s.title.trim() || "Lagu baru"}</span>
+            {!s.open && <span className="block truncate text-xs font-semibold text-[var(--ink-2)]">{[s.arrangement.length ? `${s.arrangement.length} bagian alur` : "", s.youtubeUrl.trim() ? "YouTube" : "", s.chords.length ? `${s.chords.length} chord` : ""].filter(Boolean).join(" · ") || "Belum ada alur, tautan, atau chord"}</span>}
+          </span>
+          <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${s.open ? "rotate-180" : ""}`}>▾</span>
+        </button>
+        <button type="button" onClick={onUp} disabled={n === 1} aria-label={`Naikkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▲</button>
+        <button type="button" onClick={onDown} disabled={last} aria-label={`Turunkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▼</button>
+        <button type="button" onClick={onRemove} aria-label={`Hapus lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF5F5]">✕</button>
+      </div>
+      {s.open && (
+        <div className="flex flex-col gap-3.5 p-3.5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1"><span className={lbl}>Judul lagu</span><input className={field} value={s.title} maxLength={LIMIT.title} onChange={(e) => onChange({ title: e.target.value })} placeholder="mis. Judul lagu atau Medley KJ. 99" autoFocus={!s.title} /></label>
+            <label className="flex flex-col gap-1"><span className={lbl}>Penyanyi (opsional)</span><input className={field} value={s.artist} maxLength={LIMIT.artist} onChange={(e) => onChange({ artist: e.target.value })} /></label>
+          </div>
+          <label className="flex flex-col gap-1"><span className={lbl}>Tautan YouTube (referensi)</span><input className={field} value={s.youtubeUrl} inputMode="url" onChange={(e) => onChange({ youtubeUrl: e.target.value })} placeholder="https://youtu.be/…" /></label>
+
+          <div className="flex flex-col gap-2">
+            <span className={lbl}>Alur lagu <span className="font-medium">(ketuk bagian untuk menambah ke urutan)</span></span>
+            {s.arrangement.length > 0 && (
+              <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                {s.arrangement.map((a, k) => (
+                  <li key={k} className="flex items-center gap-1">
+                    {k > 0 && <span aria-hidden="true" className="text-xs text-[var(--ink-2)]">›</span>}
+                    <button type="button" onClick={() => onChange({ arrangement: s.arrangement.filter((_, j) => j !== k) })} aria-label={`Hapus ${a} dari alur`}
+                      className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary-soft)] pl-2.5 pr-2 text-[13px] font-extrabold text-[var(--primary-ink)]">{a}<span aria-hidden="true" className="text-[11px] opacity-60">✕</span></button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {SECTIONS.map((x) => <button key={x} type="button" onClick={() => addStep(x)} className="h-8 rounded-lg border border-[var(--line)] bg-white px-2.5 text-[12.5px] font-bold hover:bg-[var(--bg)]">＋ {x}</button>)}
+            </div>
+            <div className="flex gap-2">
+              <input className={`${field} !h-9`} value={custom} maxLength={LIMIT.step} onChange={(e) => setCustom(e.target.value)} placeholder="Bagian lain, mis. Coda 2x"
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addStep(custom); setCustom(""); } }} aria-label="Tambah bagian lain" />
+              <button type="button" disabled={!custom.trim()} onClick={() => { addStep(custom); setCustom(""); }} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold disabled:opacity-50">Tambah</button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <label className="flex items-center gap-2 text-[13px] font-bold"><input type="checkbox" className="size-[18px] accent-[var(--primary)]" checked={s.medley} onChange={(e) => onChange({ medley: e.target.checked })} />Lagu medley (gabungan beberapa lagu)</label>
+          </div>
+          <label className="flex flex-col gap-1"><span className={lbl}>Catatan untuk tim (opsional)</span><input className={field} value={s.note} maxLength={LIMIT.note} onChange={(e) => onChange({ note: e.target.value })} placeholder="mis. bait 1-2 saja, tempo pelan di akhir" /></label>
+
+          <div className="flex flex-col gap-2 rounded-xl bg-[var(--bg)] p-3">
+            <span className={lbl}>Chord PDF per instrumen</span>
+            {s.chords.map((c) => (
+              <div key={c.key} className="flex flex-wrap items-center gap-2">
+                <select className={`${field} !h-10 !w-[120px]`} aria-label="Instrumen" value={c.custom ? "__lain" : c.instrument} onChange={(e) => (e.target.value === "__lain" ? setChord(c.key, { custom: true, instrument: "" }) : setChord(c.key, { custom: false, instrument: e.target.value }))}>
+                  <option value="" disabled>Instrumen</option>
+                  {INSTRUMENTS.map((i) => <option key={i} value={i}>{i === "Semua" ? "Semua (lengkap)" : i}</option>)}
+                  <option value="__lain">Lainnya…</option>
+                </select>
+                {c.custom && <input className={`${field} !h-10 !w-[120px]`} value={c.instrument} maxLength={LIMIT.instrument} onChange={(e) => setChord(c.key, { instrument: e.target.value })} placeholder="mis. Cello" aria-label="Nama instrumen" />}
+                {c.kept ? (
+                  <>
+                    <span className="min-w-0 flex-1 rounded-xl border border-dashed border-[var(--line)] bg-white px-3 py-2.5 text-[13px] font-semibold text-[var(--ink-2)]">✓ PDF terpasang{canSeeLinks ? "" : " (tautan hanya terlihat Penjadwal)"}</span>
+                    <button type="button" onClick={() => setChord(c.key, { kept: false })} className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-[13px] font-bold">Ganti</button>
+                  </>
+                ) : (
+                  <input className={`${field} !h-10 min-w-[200px] flex-1`} value={c.url} inputMode="url" onChange={(e) => setChord(c.key, { url: e.target.value })} placeholder="Tautan PDF dari Google Drive" aria-label="Tautan PDF Google Drive" />
+                )}
+                <button type="button" onClick={() => onChange({ chords: s.chords.filter((x) => x.key !== c.key) })} aria-label="Hapus chord" className="grid size-10 place-items-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF5F5]">✕</button>
+              </div>
+            ))}
+            {s.chords.length < MAX_CHORDS_PER_SONG && (
+              <button type="button" onClick={() => onChange({ chords: [...s.chords, { key: nk(), instrument: "", custom: false, url: "", kept: false }] })} className="h-9 w-fit rounded-lg border border-dashed border-[var(--line)] bg-white px-3 text-[13px] font-bold text-[var(--primary-ink)]">＋ Chord instrumen</button>
+            )}
+            <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Di Google Drive, buka PDF-nya, pilih Bagikan, ubah akses ke "Siapa saja yang memiliki link", lalu salin tautannya. Pelayan hanya melihat PDF-nya di aplikasi, bukan tautan Drive.</span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+type ShareInfo = { songs: number; shared: boolean; published: boolean; ended: boolean; services: { title: string; status: string }[]; notifiedAt: string | null; audiences: { audience: string; people: number; reachable: number }[] };
+
+/** Dialog "Bagikan ke pelayan": selalu meminta memilih siapa yang diberi tahu (atau tanpa notifikasi). */
+function ShareSongs({ eventId, title, onClose, onDone }: { eventId: string; title: string; onClose: () => void; onDone: () => Promise<void> }) {
+  const [info, setInfo] = useState<ShareInfo | null>(null);
+  const [err, setErr] = useState<string | null>(null); // gagal memuat
+  const [postErr, setPostErr] = useState<string | null>(null); // gagal membagikan
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void callApi("GET", `/api/v1/events/${eventId}/songs/share`).then((r) => (r.ok ? setInfo(r.data as ShareInfo) : setErr(errMsg(r.data)))); }, [eventId]);
+
+  const options: NotifyOption[] = [
+    ...STAFF_AUDIENCES.map((a) => {
+      const c = info?.audiences.find((x) => x.audience === a.value);
+      const none = !c || c.people === 0;
+      return { value: a.value, label: a.label, hint: a.hint, meta: none ? "Belum ada yang terjadwal" : `${c.people} orang · ${c.reachable} sudah mengaktifkan notifikasi`, disabled: none };
+    }),
+    { value: "NONE", label: "Tanpa notifikasi", hint: "Daftar langsung terlihat di aplikasi oleh pelayan acara ini, tetapi tidak ada yang dikabari. Cocok bila Anda sudah memberi tahu lewat grup WhatsApp." },
+  ];
+  const blocked = err ? err : !info ? null : !info.published ? "Acara ini belum terbit. Terbitkan jadwalnya dulu; pelayan baru bisa melihat daftar lagu setelah acaranya terbit." : info.songs === 0 ? "Isi dan simpan daftar lagu dulu." : info.ended ? "Acara ini sudah selesai, jadi tidak ada yang perlu dikabari." : null;
+
+  const go = async (audience: string) => {
+    setBusy(true); setPostErr(null);
+    const r = await callApi("POST", `/api/v1/events/${eventId}/songs/share`, { audience });
+    setBusy(false);
+    if (!r.ok) { setPostErr(errMsg(r.data)); return; }
+    const d = r.data as { result: { total: number; sent: number; noAccount: number; noDevice: number; off: number; failed: number } | null };
+    if (!d.result) showToast("Daftar lagu dibagikan ke pelayan acara ini, tanpa notifikasi.");
+    else {
+      const skipped = d.result.noAccount + d.result.noDevice + d.result.off;
+      showToast(`Daftar lagu dibagikan. Notifikasi terkirim ke ${d.result.sent} dari ${d.result.total} orang.${skipped ? ` ${skipped} orang belum bisa dijangkau (belum punya akun, belum mengaktifkan notifikasi, atau mematikan pesan ini).` : ""}${d.result.failed ? ` ${d.result.failed} gagal terkirim.` : ""}`, d.result.sent > 0 ? "success" : "error");
+    }
+    await onDone();
+  };
+
+  return (
+    <NotifyChoice title={info?.shared ? "Beri tahu pelayan" : "Bagikan ke pelayan"} options={options} blocked={blocked} busy={busy || (!info && !err)} error={postErr}
+      lead={<>
+        <p className="m-0">{info?.shared ? <>Daftar lagu <b>{title}</b> sudah dibagikan. Pilih siapa yang dikabari tentang perubahannya.</> : <>Daftar lagu <b>{title}</b> akan terlihat oleh pelayan yang bertugas di acara ini. Pilih siapa yang diberi notifikasi.</>}</p>
+        {info?.notifiedAt && <p className="m-0 mt-1 text-xs font-semibold">Terakhir diberi tahu: {fmt(info.notifiedAt)}</p>}
+      </>}
+      confirmLabel={(v) => (v === "NONE" ? "Bagikan tanpa notifikasi" : "Bagikan dan beri tahu")}
+      onConfirm={(v) => void go(v)} onClose={onClose} />
+  );
+}

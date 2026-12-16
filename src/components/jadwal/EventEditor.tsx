@@ -14,6 +14,8 @@ import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInpu
 import { dayLong, dayShort, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
+import SongsCard from "@/components/songs/SongsCard";
+import type { SetlistView } from "@/lib/setlist";
 import PublishPair, { type PublishChoice, type PublishPreview } from "./PublishPair";
 import EventLook from "./EventLook";
 import OnlineFields from "@/components/online/OnlineFields";
@@ -27,7 +29,7 @@ type Seat = {
 };
 type Detail = {
   createdBy: string | null; createdAt: string;
-  id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
+  id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; songs?: SetlistView | null; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
   room: { id: string; name: string }; teams: { teamTypeId: string; name: string; extra?: boolean }[]; seats: Seat[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
@@ -579,6 +581,16 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 </button>
               )}
             </div>
+          )}
+
+          {d.songs && d.status !== "CANCELLED" && (
+            <section className={`${card} ${hid("info")}`}>
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <SectionTitle>Lagu ibadah</SectionTitle>
+                <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{d.songs.songs.length} lagu</span>
+              </div>
+              <SongsCard songs={d.songs} eventTitle={d.title} startsAt={d.startsAt} />
+            </section>
           )}
 
           {(d.bandMode === "NO_BAND" || d.seats.some((x) => x.bandOnly)) && (

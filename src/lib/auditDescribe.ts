@@ -196,6 +196,8 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "event.extraTeam.rename": how = `Tim ${String(p.name ?? "")}`.trim(); break;
     case "event.extraTeam.position": how = `${String(p.name ?? "")} ×${String(p.count ?? 1)}`; break;
     case "event.extraTeam.remove": how = "Tim khusus acara"; break;
+    case "event.songs.save": how = `${String(p.songs ?? 0)} lagu, ${String(p.chords ?? 0)} chord`; break;
+    case "event.songs.share": how = p.audience === "NONE" ? "Tanpa notifikasi" : `Notifikasi ke ${String(p.audience)}`; break;
     case "event.team.add": case "event.team.remove": how = `Tim ${name(refs.names.teams, p.teamTypeId) ?? ""}`.trim(); break;
     case "event.seat.add": how = `Posisi ${name(refs.names.ministries, p.ministryId) ?? ""}`.trim(); break;
     case "event.band-mode": {

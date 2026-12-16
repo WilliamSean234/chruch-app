@@ -7,6 +7,7 @@ import { canSeeDrafts } from "@/lib/calendar";
 import { attendanceBrief, eventUpdateBody, getEvent, updateEvent } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { attendanceWriteBlock } from "@/lib/eventStatusFlow";
+import { getSetlist } from "@/lib/setlist";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,7 +20,9 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   const attendance = can(u, "attendance.write") || can(u, "event.write") ? await attendanceBrief(e.id) : null;
   // attendanceOpen: boleh mengisi/mengubah kehadiran sekarang (acara terbit + aturan tanggal)
   const attendanceOpen = e.status === "PUBLISHED" && attendanceWriteBlock(new Date(e.startsAt), !!attendance) === null;
-  return NextResponse.json({ ...e, attendance, attendanceOpen });
+  // daftar lagu: hanya pelayan acara ini dan Penjadwal yang mendapatkannya (selain itu null)
+  const songs = await getSetlist(u, e.id);
+  return NextResponse.json({ ...e, attendance, attendanceOpen, songs });
 });
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {

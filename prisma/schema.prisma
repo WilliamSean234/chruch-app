@@ -449,6 +449,7 @@ model Event { // header; nomor EV-YYYYMM-0001
   links         MeetingLink[]
   participants  MeetingParticipant[]
   minutes       MeetingMinutes?
+  setlist       EventSetlist?
 
   @@unique([tenantId, number])
   @@index([tenantId, startsAt])
@@ -860,4 +861,56 @@ model ServiceAlert {
   @@unique([personId, kind, targetId, slot])
   @@index([targetId])
   @@index([tenantId, personId])
+}
+
+/// Daftar lagu satu ibadah (urutan, tautan YouTube, alur, dan chord PDF di Google Drive). Ibadah Minggu 1 dan 2 berbagi satu daftar:
+/// disimpan di acara yang lebih awal. Hanya pelayan yang bertugas di acara itu (dan Penjadwal) yang membacanya.
+model EventSetlist {
+  id          String   @id @default(uuid())
+  tenantId    String
+  eventId     String   @unique
+  status      String   @default("DRAFT") // DRAFT = baru PIC dan Penjadwal yang melihat | SHARED = sudah dibagikan ke pelayan acara
+  folderUrl   String? // tautan folder Google Drive berisi semua chord (hanya Penjadwal yang melihat)
+  sharedAt    DateTime? @db.Timestamptz(3)
+  sharedById  String?
+  notifiedAt  DateTime? @db.Timestamptz(3) // terakhir pelayan diberi notifikasi tentang daftar ini
+  notifiedById String?
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  editedById  String? // yang terakhir mengubah isi daftar (lagu, alur, atau chord)
+  editedAt    DateTime @default(now()) @db.Timestamptz(3)
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  songs       EventSong[]
+
+  @@index([tenantId])
+}
+
+model EventSong {
+  id          String   @id @default(uuid())
+  tenantId    String
+  setlistId   String
+  position    Int // urutan dalam ibadah, mulai 1
+  title       String
+  artist      String?
+  youtubeUrl  String?
+  arrangement String[] @default([]) // alur lagu berurutan: Intro, Verse, Chorus, ...
+  medley      Boolean  @default(false) // lagu gabungan (judulnya memuat beberapa lagu)
+  note        String?
+  setlist     EventSetlist @relation(fields: [setlistId], references: [id], onDelete: Cascade)
+  chords      EventSongChord[]
+
+  @@index([setlistId, position])
+}
+
+model EventSongChord { // satu berkas PDF chord di Google Drive untuk satu instrumen; yang disimpan hanya id berkasnya
+  id          String   @id @default(uuid())
+  tenantId    String
+  songId      String
+  instrument  String // Piano, Violin, Drum, Bass, Gitar, Kajon, Vokal, Semua, atau teks bebas
+  driveFileId String
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  song        EventSong @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@index([songId])
 }
