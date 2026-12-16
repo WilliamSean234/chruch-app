@@ -11,6 +11,8 @@ import ServiceSummary from "./ServiceSummary";
 import AssignDropDialog, { type DropPerms, type DropPerson } from "./AssignDropDialog";
 import PublishMonthDialog, { PublishMonthButton, type DraftItem } from "./PublishMonth";
 import AlertSection from "@/components/saya/AlertSection";
+import SongsCard from "@/components/songs/SongsCard";
+import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
 
@@ -27,6 +29,8 @@ type Detail = {
   teams: { teamTypeId: string; name: string }[];
   seats: { id: string; teamTypeId: string; label: string; ministryName: string; rehearsalRequired: boolean; person: { id: string; name: string; origin: string; originChurch: string | null } | null }[];
   rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string; resultNote?: string | null }[];
+  /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
+  songs?: SetlistView | null;
 };
 type CalMeeting = {
   id: string; number: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
@@ -117,6 +121,9 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   const [drafts, setDrafts] = useState<DraftItem[]>([]); // acara draf pada bulan yang tampil (hanya untuk yang boleh menerbitkan)
   const [publishOpen, setPublishOpen] = useState(false);
   const [detailKey, setDetailKey] = useState(0);
+  const [dTab, setDTab] = useState<"saya" | "petugas" | "lagu">("saya"); // tab rincian ibadah di panel kanan
+  const [dOpen, setDOpen] = useState<Record<string, boolean>>({}); // tim yang dibuka/dilipat manual
+  useEffect(() => { setDTab("saya"); setDOpen({}); }, [selected]);
   const [flash, setFlash] = useState("");
   useEffect(() => {
     if (!flash) return;
@@ -598,42 +605,80 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                 </div>
               )}
 
-              {sections.length === 0 && <p className="text-[13px] text-[var(--ink-2)]">Belum ada personel yang dijadwalkan.</p>}
-              {sections.map((s) => (
-                <div key={s.title} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
-                    <span className="h-px flex-1 bg-[#E8E4D6]" />
-                  </div>
-                  {s.seats.map((seat) => (
-                    <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
-                      <span className="flex items-center gap-2 text-right font-bold">
-                        {seat.person && myPersonId && seat.person.id === myPersonId && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                        {seat.person?.name}
-                        {seat.person && seat.ministryName === "Pembicara" && (
-                          <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={seat.person.originChurch ?? undefined}>{seat.person.origin === "LUAR" ? "Luar" : "Dalam"}</span>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
+              {(() => {
+                const isMe = (x: { person: { id: string } | null }) => !!myPersonId && x.person?.id === myPersonId;
+                const mine = sections.flatMap((g) => g.seats.filter(isMe).map((x) => ({ team: g.title, label: x.label })));
+                const myTeams = detail.seats.filter(isMe).map((x) => x.teamTypeId);
+                const showSongs = !!detail.songs && detail.status !== "CANCELLED";
+                const avail: ("saya" | "petugas" | "lagu")[] = [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(showSongs ? (["lagu"] as const) : [])];
+                const view = avail.includes(dTab) ? dTab : avail[0]!;
+                const rehearsals = mine.length > 0 && view === "saya" ? detail.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))) : view === "petugas" && mine.length === 0 ? detail.rehearsals : [];
+                const tabBtn = (on: boolean) => `h-9 flex-1 rounded-full text-[13px] font-bold ${on ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`;
+                return (
+                  <>
+                    {avail.length > 1 && (
+                      <div role="tablist" aria-label="Bagian rincian" className="flex gap-1 rounded-full bg-[var(--bg)] p-1">
+                        {avail.map((k) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setDTab(k)} className={tabBtn(view === k)}>{k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : "Lagu"}</button>)}
+                      </div>
+                    )}
 
-              {detail.rehearsals.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">Latihan</span>
-                    <span className="h-px flex-1 bg-[#E8E4D6]" />
-                  </div>
-                  {detail.rehearsals.map((r) => (
-                    <button key={r.id} type="button" onClick={() => setSelectedRehearsal(r.id)} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--bg)]" title="Lihat detail latihan">
-                      <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
-                      <span className="text-right font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+                    {view === "saya" && mine.length > 0 && (
+                      <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--primary-soft)] p-3.5">
+                        <span className="text-[11px] font-extrabold uppercase tracking-[0.07em] text-[var(--primary-ink)]">Posisi saya</span>
+                        {mine.map((m, i) => <span key={i} className="text-[15px] font-extrabold text-[var(--primary-ink)]">{m.label}<span className="font-semibold"> · {m.team}</span></span>)}
+                      </div>
+                    )}
+
+                    {view === "lagu" && showSongs && <SongsCard songs={detail.songs!} eventTitle={detail.title} startsAt={detail.startsAt} />}
+
+                    {view === "petugas" && (
+                      <>
+                        {sections.length === 0 && <p className="text-[13px] text-[var(--ink-2)]">Belum ada personel yang dijadwalkan.</p>}
+                        {sections.map((s) => {
+                          const open = dOpen[s.title] ?? (s.seats.some(isMe) || sections.length === 1);
+                          return (
+                            <div key={s.title} className="flex flex-col gap-2">
+                              <button type="button" aria-expanded={open} onClick={() => setDOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
+                                <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
+                                {s.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                                <span className="h-px flex-1 bg-[#E8E4D6]" />
+                                <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+                              </button>
+                              {open && s.seats.map((seat) => (
+                                <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
+                                  <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
+                                  <span className="flex items-center gap-2 text-right font-bold">
+                                    {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                                    {seat.person?.name}
+                                    {seat.person && seat.ministryName === "Pembicara" && (
+                                      <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={seat.person.originChurch ?? undefined}>{seat.person.origin === "LUAR" ? "Luar" : "Dalam"}</span>
+                                    )}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </>
+                    )}
+
+                    {rehearsals.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">Latihan</span>
+                          <span className="h-px flex-1 bg-[#E8E4D6]" />
+                        </div>
+                        {rehearsals.map((r) => (
+                          <button key={r.id} type="button" onClick={() => setSelectedRehearsal(r.id)} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--bg)]" title="Lihat detail latihan">
+                            <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
+                            <span className="text-right font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               {myPersonId && detail.status === "PUBLISHED" && sections.some((s) => s.seats.some((x) => x.person?.id === myPersonId)) && <AlertSection key={detail.id} kind="SERVICE" targetId={detail.id} />}
               {selEvent && <p className="text-xs font-semibold text-[var(--ink-2)]">{selEvent.seatsFilled} dari {selEvent.seatsTotal} kursi terisi</p>}
               {selEvent?.canAttend && !detail.attendance && <Link href={`/hadir/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl bg-[var(--primary)] text-sm font-bold text-white hover:brightness-110">Isi kehadiran</Link>}
