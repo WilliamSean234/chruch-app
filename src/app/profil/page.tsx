@@ -10,6 +10,7 @@ import { isSuperadmin } from "@/lib/rbac";
 import { getChurchProfile } from "@/lib/church";
 import { initials, ROLE_LABEL } from "@/lib/ui";
 import InstallApp from "@/components/ui/InstallApp";
+import ProfileTabs, { type ProfileTab } from "@/components/ui/ProfileTabs";
 
 /** Kelompok menu di halaman Profil (HP). Menu yang tidak berizin tidak muncul, dan kelompok yang kosong disembunyikan. */
 const MENU_GROUPS = [
@@ -17,6 +18,9 @@ const MENU_GROUPS = [
   { title: "JEMAAT", tone: "gold" as const, keys: ["orang", "kelompok"] },
   { title: "ADMINISTRASI", tone: "plain" as const, keys: ["pengaturan", "log"] },
 ];
+/** Nama tab per kelompok. */
+const LABELS: Record<string, string> = { PELAYANAN: "Pelayanan", JEMAAT: "Jemaat", ADMINISTRASI: "Admin" };
+
 /** Keterangan satu baris di bawah nama menu, supaya jelas isinya tanpa harus dibuka. */
 const HINTS: Record<string, string> = {
   jadwal: "Susun dan terbitkan jadwal pelayan",
@@ -72,6 +76,33 @@ export default async function ProfilPage() {
   const grouped = new Set<string>([...MENU_GROUPS.flatMap((g) => g.keys as string[]), "notifikasi"]); // notifikasi tampil di bagian Akun
   const rest = more.filter((n) => !grouped.has(n.key)); // menu baru yang belum dimasukkan ke kelompok tetap tampil
 
+  const card = "overflow-hidden rounded-[20px] border border-[var(--line)] bg-white";
+  const tabs: ProfileTab[] = [
+    ...[...groups, ...(rest.length ? [{ title: "LAINNYA", tone: "plain" as const, keys: [], items: rest }] : [])].map((g) => ({
+      key: g.title, label: LABELS[g.title] ?? "Lainnya", dot: g.items.some((n) => n.badge > 0),
+      content: <div className={card}>{g.items.map((n) => <NavRow key={n.key} n={n} tone={g.tone} />)}</div>,
+    })),
+    {
+      key: "AKUN", label: "Akun", dot: nav.some((n) => n.key === "notifikasi" && n.badge > 0),
+      content: (
+        <>
+          <div className={card}>
+            {nav.filter((n) => n.key === "notifikasi").map((n) => <NavRow key={n.key} n={n} tone="plain" />)}
+            {isSuperadmin(u) && <AccountRow href="/profil/keamanan" label="Keamanan akun" hint="Verifikasi dua langkah" icon={<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9.5 12l2 2 3.5-4" /></>} />}
+            <AccountRow href="/ganti-password" label="Ganti kata sandi" hint="Ubah kata sandi masuk Anda" icon={<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>} />
+          </div>
+          <InstallApp />
+          <form action={logoutAction}>
+            <button type="submit" className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#F2C9C9] bg-white text-sm font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4H6a2 2 0 00-2 2v12a2 2 0 002 2h3" /><path d="M16 8l4 4-4 4" /><path d="M20 12H9" /></svg>
+              Keluar
+            </button>
+          </form>
+        </>
+      ),
+    },
+  ];
+
   return (
     <AppShell active="profil" title="Profil" subtitle={church?.name ?? "Akun saya"}>
       <section className="flex items-center gap-4 rounded-[20px] border border-[var(--line)] bg-white p-5">
@@ -83,33 +114,7 @@ export default async function ProfilPage() {
         </div>
       </section>
 
-      {[...groups, ...(rest.length ? [{ title: "LAINNYA", tone: "plain" as const, keys: [], items: rest }] : [])].map((g) => (
-        <section key={g.title} className="flex flex-col gap-2.5">
-          <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">{g.title}</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-          <div className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
-            {g.items.map((n) => (
-              <NavRow key={n.key} n={n} tone={g.tone} />
-            ))}
-          </div>
-        </section>
-      ))}
-
-      <InstallApp />
-
-      <section className="flex flex-col gap-2.5">
-        <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">AKUN</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-        <div className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
-          {nav.filter((n) => n.key === "notifikasi").map((n) => <NavRow key={n.key} n={n} tone="plain" />)}
-          {isSuperadmin(u) && <AccountRow href="/profil/keamanan" label="Keamanan akun" hint="Verifikasi dua langkah" icon={<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9.5 12l2 2 3.5-4" /></>} />}
-          <AccountRow href="/ganti-password" label="Ganti kata sandi" hint="Ubah kata sandi masuk Anda" icon={<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>} />
-        </div>
-        <form action={logoutAction}>
-          <button type="submit" className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#F2C9C9] bg-white text-sm font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4H6a2 2 0 00-2 2v12a2 2 0 002 2h3" /><path d="M16 8l4 4-4 4" /><path d="M20 12H9" /></svg>
-            Keluar
-          </button>
-        </form>
-      </section>
+      <ProfileTabs tabs={tabs} />
     </AppShell>
   );
 }
