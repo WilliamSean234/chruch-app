@@ -39,6 +39,7 @@ export default function LibraryPage() {
   const [openUse, setOpenUse] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  const [folderEdit, setFolderEdit] = useState<string | null>(null); // null = tidak sedang mengubah
 
   const load = useCallback(async () => {
     const r = await callApi("GET", "/api/v1/library/songs");
@@ -67,6 +68,14 @@ export default function LibraryPage() {
     showToast(`${r.data.created ?? 0} lagu baru, ${r.data.chordsAdded ?? 0} chord tersimpan.`);
     void load();
   };
+  const saveFolder = async () => {
+    setBusy(true);
+    const r = await callApi("PUT", "/api/v1/library/folder", { folderUrl: (folderEdit ?? "").trim() || null });
+    setBusy(false);
+    if (!r.ok) return showToast(errMsg(r.data), "error");
+    showToast(r.data.folderUrl ? "Folder chord disimpan" : "Folder chord dihapus");
+    setFolderEdit(null); void load();
+  };
   const remove = async (s: LibrarySongView) => {
     if (!(await askConfirm(`Hapus "${s.title}" dari perpustakaan? Lagu yang sudah ada di daftar acara tetap ada; hanya tautannya ke perpustakaan dilepas.`, { confirmLabel: "Hapus", danger: true }))) return;
     const r = await callApi("DELETE", `/api/v1/library/songs/${s.id}`);
@@ -89,6 +98,27 @@ export default function LibraryPage() {
           {(cat !== "all" || filter !== "all") && <button type="button" onClick={() => { setCat("all"); setFilter("all"); }} className="h-10 rounded-lg px-2 text-[13px] font-bold text-[var(--primary-ink)] underline">Atur ulang</button>}
         </div>
       </div>
+
+      {data?.canManage && (
+        <div className={`${card} flex flex-col gap-2 !p-4`}>
+          <span className={lbl}>Folder Google Drive chord (semua lagu)</span>
+          {folderEdit === null ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {data.folderUrl
+                ? <a href={data.folderUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-[var(--primary-ink)] underline">Buka folder chord ↗</a>
+                : <span className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--ink-2)]">Belum diisi. Tempel tautan folder induk berisi semua chord supaya mudah dibuka.</span>}
+              <button type="button" onClick={() => setFolderEdit(data.folderUrl ?? "")} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold">{data.folderUrl ? "Ubah" : "Isi tautan"}</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${field} !h-10 min-w-[200px] flex-1`} value={folderEdit} autoFocus inputMode="url" aria-label="Tautan folder Google Drive chord" onChange={(e) => setFolderEdit(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+              <button type="button" disabled={busy} onClick={() => void saveFolder()} className={`${btnPrimary} !h-10 disabled:opacity-50`}>{busy ? "Menyimpan…" : "Simpan"}</button>
+              <button type="button" disabled={busy} onClick={() => setFolderEdit(null)} className={`${btnGhost} !h-10`}>Batal</button>
+            </div>
+          )}
+          <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Hanya Penjadwal yang melihat tautan ini. Kosongkan lalu Simpan untuk menghapus.</span>
+        </div>
+      )}
 
       {err && <p role="alert" className="m-0 rounded-xl bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{err}</p>}
       {!data && !err && <p className="m-0 py-8 text-center text-sm font-semibold text-[var(--ink-2)]" role="status">Memuat perpustakaan…</p>}

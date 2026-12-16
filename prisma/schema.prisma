@@ -23,6 +23,8 @@ model Tenant {
   /// Kosong = angka bawaan (4 dan 5).
   loadBusyVisits Int?
   loadHighVisits Int?
+  /// Tautan folder Google Drive induk berisi semua chord (perpustakaan lagu). Hanya Penjadwal yang melihat dan mengubahnya.
+  chordFolderUrl String?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 }

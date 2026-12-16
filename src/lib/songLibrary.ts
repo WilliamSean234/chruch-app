@@ -6,7 +6,7 @@ import { findPairEvent } from "./events";
 import { pairTitle } from "./announcement";
 import { writableSetlist } from "./setlist";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, SIMILAR_MIN, USAGE_MONTHS, asCategory, driveFileId, driveFolderUrl, libraryKey, matchKind, normalizeKey, normalizeYoutube, titleSimilarity,
 } from "./setlistRules";
 
 /**
@@ -87,7 +87,7 @@ export type LibrarySongView = {
   id: string; category: "HYMN" | "NON_HYMN"; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
   chords: LibraryChordView[]; usage: UsageSummary;
 };
-export type LibraryList = { canManage: boolean; songs: LibrarySongView[] };
+export type LibraryList = { canManage: boolean; /** folder Drive induk semua chord; hanya terlihat oleh Penjadwal */ folderUrl: string | null; songs: LibrarySongView[] };
 
 type SongRow = { id: string; category: string; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
 const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined): LibrarySongView => ({
@@ -100,11 +100,12 @@ const include = { chords: { orderBy: { createdAt: "asc" as const }, select: { id
 /** Seluruh perpustakaan (urut judul). Penyaringan dan pencarian dilakukan di layar, karena jumlahnya kecil. */
 export async function listLibrary(u: AuthUser): Promise<LibraryList> {
   const a = await requireUse(u);
-  const [songs, uses] = await Promise.all([
+  const [songs, uses, tenant] = await Promise.all([
     prisma.librarySong.findMany({ where: { tenantId: u.tenantId }, include, orderBy: { title: "asc" } }),
     usesOf(u.tenantId),
+    a.penjadwal ? prisma.tenant.findUnique({ where: { id: u.tenantId }, select: { chordFolderUrl: true } }) : null,
   ]);
-  return { canManage: a.penjadwal, songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
+  return { canManage: a.penjadwal, folderUrl: tenant?.chordFolderUrl ?? null, songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
 }
 
 export type LibraryUse = { eventId: string; title: string; startsAt: string; songKey: string; inWindow: boolean; upcoming: boolean };
@@ -125,6 +126,16 @@ export async function getLibrarySong(u: AuthUser, id: string): Promise<LibraryDe
   const { creatorNames } = await import("./creators");
   const names = await creatorNames([s.createdById, s.editedById]);
   return { song: viewOf(s, a.penjadwal, uses), canManage: a.penjadwal, uses: shown, createdBy: (s.createdById && names.get(s.createdById)) || null, editedBy: (s.editedById && names.get(s.editedById)) || null, editedAt: s.editedAt.toISOString() };
+}
+
+/** Simpan atau hapus tautan folder Drive induk semua chord (Penjadwal). Kosong = hapus. Mengembalikan tautan yang sudah dirapikan. */
+export async function setLibraryFolder(u: AuthUser, raw: string | null | undefined): Promise<string | null> {
+  await requireManage(u);
+  const text = (raw ?? "").trim();
+  const url = text ? driveFolderUrl(text) : null;
+  if (text && !url) throw badRequest("Tautan folder harus dari Google Drive (drive.google.com/drive/folders/…).");
+  await prisma.tenant.update({ where: { id: u.tenantId }, data: { chordFolderUrl: url } });
+  return url;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
