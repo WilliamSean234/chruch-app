@@ -82,12 +82,17 @@ async function ctxOf(tenantId: string, eventId: string) {
 type Ctx = Awaited<ReturnType<typeof ctxOf>>;
 
 async function accessOf(u: AuthUser, ctx: Ctx) {
-  const seats = u.personId
-    ? await prisma.eventAssignment.findMany({ where: { tenantId: u.tenantId, eventId: { in: ctx.ids }, personId: u.personId }, select: { ministry: { select: { name: true, teamType: { select: { eventId: true } } } } } })
-    : [];
   const penjadwal = can(u, "event.write");
+  const allSeats = u.personId
+    ? await prisma.eventAssignment.findMany({ where: { tenantId: u.tenantId, eventId: { in: ctx.ids }, personId: u.personId }, select: { eventId: true, ministry: { select: { name: true, teamType: { select: { eventId: true } } } } } })
+    : [];
+  // Ibadah Minggu 1 dan 2 berbagi satu daftar, jadi daftar dibuka lewat salah satunya. Yang dihitung adalah tugas di ibadah yang
+  // sudah terbit (atau semua, bila ia boleh melihat draf): ibadah pasangan yang masih draf tidak boleh menutup akses pelayan
+  // dari ibadah yang sudah terbit.
+  const statusOf = new Map(ctx.events.map((e) => [e.id, e.status]));
+  const seats = allSeats.filter((s) => canSeeDrafts(u) || statusOf.get(s.eventId) !== "DRAFT");
   const picSeat = seats.some((s) => isPic(s.ministry.name) && !s.ministry.teamType.eventId); // PIC di tim biasa, bukan tim khusus acara
-  const draftBlocked = ctx.event.status === "DRAFT" && !canSeeDrafts(u);
+  const draftBlocked = !canSeeDrafts(u) && seats.length === 0 && ctx.events.every((e) => e.status === "DRAFT");
   // Liturgos/WL yang ditugaskan di acara ini mengusulkan lagu dan menunggu persetujuan Penjadwal; PIC yang juga Liturgos/WL mengikuti alur usulan
   const liturgosSeat = seats.some((s) => isLiturgos(s.ministry.name) && !s.ministry.teamType.eventId);
   const canPropose = !draftBlocked && !penjadwal && liturgosSeat;
