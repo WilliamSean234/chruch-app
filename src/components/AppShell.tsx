@@ -1,4 +1,5 @@
 import { badgeCounts } from "@/lib/badges";
+import { sidebarGroups } from "@/lib/navGroups";
 import { PresenceBeat } from "@/components/ui/Presence";
 import SessionWatch from "@/components/ui/SessionWatch";
 import AvatarFlower from "@/components/ui/AvatarFlower";
@@ -89,6 +90,7 @@ export async function visibleNav(user: AuthUser) {
 /** Tab bawah di HP: hanya yang paling sering dipakai; sisanya ada di halaman Profil. */
 export const TAB_KEYS: NavKey[] = ["saya", "kalender", "renungan", "rapat"];
 
+
 export default async function AppShell({ active, title, subtitle, actions, back, hideTabs, children }: {
   active: NavKey; title: string; subtitle?: string; actions?: React.ReactNode;
   /** Tautan kembali kecil di atas judul (halaman anak, mis. kehadiran). */
@@ -125,16 +127,26 @@ export default async function AppShell({ active, title, subtitle, actions, back,
             <span className="text-xs font-medium text-[var(--ink-2)]">{church?.tagline ?? "Penjadwalan gereja"}</span>
           </div>
         </div>
-        <nav className="relative z-10 flex flex-col gap-1" aria-label="Menu utama">
-          {nav.map((n) => {
-            const on = n.key === active;
-            const cls = `flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] ${on ? "bg-[var(--primary-soft)] font-bold text-[var(--primary-ink)]" : "font-semibold text-[var(--ink-2)]"}`;
-            return n.ready ? (
-              <Link key={n.key} href={n.href} className={`${cls} ${on ? "" : "hover:bg-[#ecedf8]"}`} aria-current={on ? "page" : undefined}>{n.icon}{n.label}<LiveNavBadge badgeKey={n.badgeKey} initial={n.badge} className="ml-auto" /></Link>
-            ) : (
-              <span key={n.key} className={`${cls} opacity-45`} title="Segera hadir">{n.icon}{n.label}</span>
-            );
-          })}
+        <nav className="relative z-10 -mr-2 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2" aria-label="Menu utama">
+          {sidebarGroups(nav).map((g) => (
+            <div key={g.title ?? "lain"} role="group" aria-label={g.title ?? "Menu lain"} className="flex flex-col gap-0.5">
+              {g.title && (
+                <div className="flex items-center gap-2.5 px-3 pb-1">
+                  <span className="text-[11px] font-extrabold tracking-[0.12em] text-[#9a6b12]">{g.title}</span>
+                  <span className="h-px flex-1 bg-[#ece6d3]" aria-hidden="true" />
+                </div>
+              )}
+              {g.items.map((n) => {
+                const on = n.key === active;
+                const cls = `flex h-10 items-center gap-3 rounded-xl px-3 text-[14.5px] ${on ? "bg-[var(--primary-soft)] font-bold text-[var(--primary-ink)]" : "font-semibold text-[var(--ink-2)]"}`;
+                return n.ready ? (
+                  <Link key={n.key} href={n.href} className={`${cls} ${on ? "" : "hover:bg-[#ecedf8]"}`} aria-current={on ? "page" : undefined}>{n.icon}{n.label}<LiveNavBadge badgeKey={n.badgeKey} initial={n.badge} className="ml-auto" /></Link>
+                ) : (
+                  <span key={n.key} className={`${cls} opacity-45`} title="Segera hadir">{n.icon}{n.label}</span>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <svg className="pointer-events-none absolute -bottom-6 -left-[30px] opacity-90" width="300" height="230" viewBox="0 0 300 230" fill="none" aria-hidden="true">
           <path d="M40 230V120C40 66 80 30 150 30s110 36 110 90v110" stroke="#E7C27A" strokeWidth="1.4" />
