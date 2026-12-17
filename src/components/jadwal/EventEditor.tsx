@@ -48,7 +48,7 @@ const daysBefore = (ymdText: string, n: number) => {
 };
 type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string }; note: string | null; shared?: boolean; teamTypeIds: string[]; teamLabel: string; resultNote: string | null; canWriteResult: boolean };
 type Reh = { sessions: RehSession[]; participants: { assignmentId: string; teamTypeId: string; rehearsalRequired: boolean }[] };
-type TeamFull = { id: string; name: string; ministries: { id: string; name: string }[] };
+type TeamFull = { id: string; name: string; ministries: { id: string; name: string; rehearsalRequiredDefault?: boolean }[] };
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
 type Banner = { kind: "error" | "info"; title: string; message: string; override?: (reason: string) => Promise<void> };
 
@@ -353,10 +353,10 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       setBanner({ kind: "info", title: bandMode === "NO_BAND" ? "Diubah ke No Band" : "Diubah ke Band", message: r?.pairNote ? `${own} ${r.pairNote}` : own });
     });
   };
-  const addSeat = async (ministryId: string, count: number) => {
+  const addSeat = async (ministryId: string, count: number, rehearsalRequired: boolean) => {
     const name = teams.flatMap((t) => t.ministries).find((m) => m.id === ministryId)?.name ?? "ini";
     const alsoPair = !!d?.pair && (await askPair(`Tambahkan posisi ${name}${count > 1 ? ` (${count} kursi)` : ""} juga di ${d.pair.title}?`));
-    return run(() => callApi("POST", `/api/v1/events/${eventId}/seats`, { ministryId, count, alsoPair }), () => setAddSeatTeam(null));
+    return run(() => callApi("POST", `/api/v1/events/${eventId}/seats`, { ministryId, count, rehearsalRequired, alsoPair }), () => setAddSeatTeam(null));
   };
   const addNewSeat = async (teamTypeId: string, name: string, required: boolean, count: number) => {
     const known = teams.find((t) => t.id === teamTypeId)?.ministries.find((m) => m.name.toLowerCase() === name.trim().toLowerCase());
@@ -370,7 +370,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       const t = await callApi("GET", "/api/v1/teams");
       if (t.ok) setTeams(t.data.items);
     }
-    await addSeat(ministryId, count);
+    await addSeat(ministryId, count, required);
   };
   const addTeam = async (teamTypeId: string) => {
     const name = teams.find((t) => t.id === teamTypeId)?.name ?? "tim";
@@ -966,7 +966,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 const NEW_POSITION = "__new__";
 function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy, extra = false }: {
-  extra?: boolean; ministries: { id: string; name: string }[]; canCreate: boolean; onAdd: (ministryId: string, count: number) => void;
+  extra?: boolean; ministries: { id: string; name: string; rehearsalRequiredDefault?: boolean }[]; canCreate: boolean; onAdd: (ministryId: string, count: number, rehearsalRequired: boolean) => void;
   onCreate: (name: string, rehearsalRequired: boolean, count: number) => void; onClose: () => void; busy: boolean;
 }) {
   const [m, setM] = useState("");
@@ -981,16 +981,19 @@ function AddSeatForm({ ministries, canCreate, onAdd, onCreate, onClose, busy, ex
     <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] p-3.5">
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-[13px] font-bold">Posisi
-          <select className={inputCls} value={m} onChange={(e) => setM(e.target.value)}>
+          <select className={inputCls} value={m} onChange={(e) => { const v = e.target.value; setM(v); const known = ministries.find((x) => x.id === v); if (known) setReq(known.rehearsalRequiredDefault ?? extra); }}>
             <option value="">Pilih posisi…</option>
             {ministries.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             {canCreate && <option value={NEW_POSITION}>＋ Tambah posisi baru</option>}
           </select>
         </label>
         <label className="flex w-24 flex-col gap-1.5 text-[13px] font-bold">Jumlah<input inputMode="numeric" maxLength={2} aria-invalid={!nOk} className={inputCls} value={nText} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setNText(e.target.value.replace(/\D/g, ""))} /></label>
-        <button className={btnPrimary} disabled={!m || !nOk || (isNew && !name.trim()) || busy} onClick={() => (isNew ? onCreate(name, req, n) : onAdd(m, n))}>Tambah</button>
+        <button className={btnPrimary} disabled={!m || !nOk || (isNew && !name.trim()) || busy} onClick={() => (isNew ? onCreate(name, req, n) : onAdd(m, n, req))}>Tambah</button>
         <button className={btnGhost} onClick={onClose}>Batal</button>
       </div>
+      {m && !isNew && (
+        <label className="flex h-9 items-center gap-2 text-[13px] font-bold"><input type="checkbox" checked={req} onChange={(e) => setReq(e.target.checked)} /> Wajib latihan <span className="text-xs font-medium text-[var(--ink-2)]">(hanya untuk kursi yang ditambahkan ini; bawaan posisi diatur di Master)</span></label>
+      )}
       {isNew && (
         <div className="flex flex-wrap items-end gap-3 border-t border-[var(--line)] pt-3">
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-[13px] font-bold">Nama posisi baru
