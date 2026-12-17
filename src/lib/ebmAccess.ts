@@ -16,6 +16,15 @@ export async function ebmMemberTeamIds(u: AuthUser): Promise<string[]> {
   return [...new Set(mine.map((m) => m.ministry.teamTypeId))];
 }
 
+/** Tim EBM yang terkait akun ini: tempat ia punya pelayanan, atau yang ia jadi Admin Tim-nya. */
+export async function ebmRelatedTeamIds(u: AuthUser): Promise<string[]> {
+  const member = await ebmMemberTeamIds(u);
+  const adminOf = u.roles.flatMap((r) => (r.code === "ADMIN_TIM" && r.teamTypeId ? [r.teamTypeId] : []));
+  if (!adminOf.length) return member;
+  const teams = await prisma.teamType.findMany({ where: { tenantId: u.tenantId, deletedAt: null, eventId: null, id: { in: adminOf } }, select: { id: true, name: true } });
+  return [...new Set([...member, ...teams.filter((t) => teamKind(t.name) === "EBM").map((t) => t.id)])];
+}
+
 /** Tim EBM yang boleh diatur akun ini di acara: semua orang EBM (punya pelayanan di tim itu), Admin Tim EBM, dan Superadmin. Penjadwal hanya melihat. */
 export async function editableEbmTeamIds(u: AuthUser): Promise<{ all: boolean; ids: string[] }> {
   if (isSuperadmin(u) || u.roles.some((r) => r.code === "ADMIN_TIM" && r.teamTypeId === null)) return { all: true, ids: [] };

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { forbidden } from "./errors";
 import { can, teamScope, type AuthUser } from "./rbac";
-import { ebmMemberTeamIds } from "./ebmAccess";
+import { ebmMemberTeamIds, ebmRelatedTeamIds } from "./ebmAccess";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { localParts, zonedToUtc } from "./time";
 import { sundayPair } from "./seatRules";
@@ -20,7 +20,6 @@ export const loadQuery = z
     from: z.string(),
     to: z.string(),
     team: z.string().uuid().optional(), // satu tim saja; kosong = semua tim yang boleh dilihat
-    all: z.enum(["1"]).optional(), // "1" = semua orang di semua tim (hanya untuk orang EBM, di samping tim mereka sendiri)
     sort: z.enum(["beban", "sedikit", "nama", "tingkat"]).default("beban"),
     level: z.enum(["TINGGI", "SEDANG", "WAJAR", "BELUM"]).optional(), // saring menurut tingkat beban; hanya untuk daftar di layar
     search: z.string().trim().max(80).optional(), // cari nama; hanya untuk daftar di layar
@@ -42,17 +41,17 @@ const MAX_LAST_LOOKUP = 3_000;
 
 /**
  * Yang boleh melihat: yang boleh mengatur petugas (Superadmin, Penjadwal, Admin Tim) dan orang EBM.
- * Cakupan: tim yang diatur (Admin Tim) ditambah tim EBM sendiri; orang EBM juga boleh memilih melihat semua orang (`all`).
+ * Cakupan: tim yang diatur (Admin Tim) ditambah tim EBM sendiri. Orang EBM (juga Admin Tim EBM) melihat semua tim bila tidak memilih tim,
+ * dan bisa memilih tim sendiri untuk menyempitkan.
  */
-async function accessScope(u: AuthUser, all: boolean): Promise<{ own: string[] | null; scope: string[] | null; canAll: boolean }> {
-  const ebm = await ebmMemberTeamIds(u);
+async function accessScope(u: AuthUser, team: string | undefined): Promise<{ own: string[] | null; scope: string[] | null; canAll: boolean }> {
+  const ebm = await ebmRelatedTeamIds(u);
   const manager = can(u, "assignment.write");
-  if (!manager && !ebm.length) throw forbidden();
+  if (!manager && !(await ebmMemberTeamIds(u)).length) throw forbidden();
   const base = manager ? teamScope(u) : [];
   const own = base === null ? null : [...new Set([...base, ...ebm])];
   const canAll = own !== null && ebm.length > 0;
-  if (all && own !== null && !canAll) throw forbidden();
-  return { own, scope: all && canAll ? null : own, canAll };
+  return { own, scope: canAll && !team ? null : own, canAll };
 }
 
 /** Untuk rute: boleh membuka laporan ini (pengatur petugas atau orang EBM). */
@@ -115,7 +114,7 @@ async function rehearsalsOf(tenantId: string, teamFilter: string[] | null, range
  * Admin Tim hanya melihat tugas di timnya sendiri (cakupan tim), termasuk pada rincian dan jumlah total.
  */
 async function compute(u: AuthUser, q: LoadQuery) {
-  const { own, scope, canAll } = await accessScope(u, q.all === "1");
+  const { own, scope, canAll } = await accessScope(u, q.team);
   if (q.team && own !== null && !own.includes(q.team)) throw forbidden("Anda tidak punya akses untuk tim ini.");
   const teamFilter: string[] | null = q.team ? [q.team] : scope;
   const gte = zonedToUtc(q.from, "00:00");
@@ -238,7 +237,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
   }
 
   const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior, priorRehearsal, !!q.rehearsal);
-  return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, canAll, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
+  return { rows, summary, rule, teams, years, truncated, scoped: scope !== null && !canAll, canAll, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
 }
 
 /** Daftar berhalaman untuk layar. */

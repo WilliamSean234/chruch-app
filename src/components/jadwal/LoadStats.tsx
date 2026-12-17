@@ -14,8 +14,6 @@ import { DEFAULT_LOAD_RULE, dayGap, levelOfGap, loadRuleText, shiftDay, teamsTex
 import { dayShort, hm, monthRange, REHEARSAL_TONE, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 
 type Options = { teams: { id: string; name: string }[]; years: number[] };
-/** Nilai filter Tim untuk melihat semua orang di semua tim (khusus orang EBM). */
-const ALL_PEOPLE = "__all";
 type Extra = { summary: LoadSummary; rule: LoadRuleInfo; canEditRule: boolean; scoped: boolean; canAll: boolean; truncated: boolean; options: Options };
 
 /** Hari (MIN..SAB), angka tanggal, dan tanggal ISO dalam zona gereja; sama dengan rekap di bawah kalender. */
@@ -229,7 +227,7 @@ export default function LoadStats() {
     return () => ro.disconnect();
   }, []);
 
-  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team: team === ALL_PEOPLE ? "" : team, all: team === ALL_PEOPLE ? "1" : "", sort, search, level, rehearsal });
+  const list = usePagedList<LoadRow, Extra>("/api/v1/reports/load", { from, to, team, sort, search, level, rehearsal });
   const suns = sundays(from, to);
   const sum = list.data?.summary;
   const opts = list.data?.options;
@@ -241,7 +239,7 @@ export default function LoadStats() {
     setBusy(true);
     try {
       const p = new URLSearchParams({ from, to, format: "xlsx" });
-      if (team === ALL_PEOPLE) p.set("all", "1"); else if (team) p.set("team", team);
+      if (team) p.set("team", team);
       if (sort) p.set("sort", sort);
       if (rehearsal) p.set("rehearsal", rehearsal);
       const r = await fetch(`/api/v1/reports/load?${p}`, { cache: "no-store" });
@@ -271,7 +269,7 @@ export default function LoadStats() {
         <FSearch value={q} onChange={setQ} placeholder="Nama pelayan" />
         <FMonth from={from} years={opts?.years} onRange={(f, t) => { setFrom(f); setTo(t); }} />
         <FSelect label="Tim" value={team} onChange={setTeam} allLabel={list.data?.scoped ? "Semua tim saya" : "Semua tim"}
-          options={[...(opts?.teams ?? []).map((t) => ({ value: t.id, label: t.name })), ...(list.data?.canAll ? [{ value: ALL_PEOPLE, label: "Semua orang (semua tim)" }] : [])]} />
+          options={(opts?.teams ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         <FSelect label="Hitung" value={rehearsal} onChange={setRehearsal} allLabel="Ibadah saja" options={[{ value: "1", label: "Ibadah dan latihan" }]} />
         <FSelect label="Urutan" value={sort} onChange={setSort} allLabel="Paling sering bertugas"
           options={[{ value: "tingkat", label: "Paling rapat dulu" }, { value: "sedikit", label: "Paling jarang bertugas" }, { value: "nama", label: "Nama A–Z" }]} />
@@ -356,7 +354,7 @@ export default function LoadStats() {
         </p>
         <p className="m-0">Dua posisi di ibadah yang sama dihitung satu ibadah; Ibadah Minggu 1 dan 2 di hari yang sama juga dihitung satu ibadah. Jumlah per tim bisa lebih besar dari angka ibadah bila satu ibadah melibatkan orang yang sama di dua tim.</p>
         <p className="m-0">Tingkat jeda dari jarak ke tugas sebelumnya, bukan rata-rata: {loadRuleText(rule)}{rule.isDefault ? "" : " (batas ini sudah diatur, bukan angka bawaan)"}. Dua ibadah di hari yang sama tidak dianggap rapat. {rehearsal ? `Latihan tidak ikut aturan jarak itu (latihan Kamis dan Sabtu sebelum ibadah Minggu itu wajar), tetapi dinilai dari hari ke gereja: ${visitRuleText(rule)}. Hari yang sama dihitung satu kali datang; yang tampil yang terberat dari kedua aturan. ` : ""}Tugas sebelum periode ikut dilihat. Belum bertugas: tercatat bisa melayani di tim ini tetapi tidak dijadwalkan di periode ini.</p>
-        {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.{list.data?.canAll ? " Pilih \"Semua orang\" di filter Tim untuk melihat semua pelayan." : ""}</p>}
+        {list.data?.scoped && <p className="m-0">Anda melihat tugas di tim Anda saja.</p>}
         {list.data?.truncated && <p className="m-0 text-[#6F4304]">Datanya terlalu banyak sehingga dipotong. Persempit periodenya.</p>}
       </div>
       {ruleOpen && sum && (
