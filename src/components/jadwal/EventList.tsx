@@ -12,7 +12,7 @@ import { dayShort, floorText, hm, monthRange, REHEARSAL_TONE, STATUS_LABEL, tone
 type Rehearsal = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; floor: number | null }; note: string | null; teamLabel?: string };
 type Row = {
   id: string; number: string; title: string; status: string; colorKey: string | null; startsAt: string; endsAt: string; templateId: string | null; templateName: string | null;
-  room: { id: string; name: string; floor: number | null }; seatsTotal: number; seatsFilled: number; createdBy: string | null; teamTypeIds: string[]; rehearsals: Rehearsal[];
+  room: { id: string; name: string; floor: number | null }; songProposal?: boolean; seatsTotal: number; seatsFilled: number; createdBy: string | null; teamTypeIds: string[]; rehearsals: Rehearsal[];
 };
 type Options = { templates: { id: string; name: string }[]; rooms: { id: string; name: string; floor: number | null }[]; years: number[] };
 
@@ -38,6 +38,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
   const [roomId, setRoomId] = useState("");
   const [status, setStatus] = useState("");
   const [rehearsal, setRehearsal] = useState("");
+  const [songProposal, setSongProposal] = useState(""); // "PENDING" = hanya yang usulan lagunya menunggu
   const [order, setOrder] = useState("asc");
   const search = useDebounced(q.trim());
   const rows = useOpenRows(); // HP: baris acara yang dibuka
@@ -48,19 +49,21 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
   const toggleOne = (id: string) => setFlipped((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toggleAll = () => { setAllOpen((v) => !v); setFlipped(new Set()); };
 
-  const list = usePagedList<Row, { options: Options }>("/api/v1/events/list", { from, to, search, templateId, roomId, status, rehearsal, order });
+  const list = usePagedList<Row, { options: Options }>("/api/v1/events/list", { from, to, search, templateId, roomId, status, rehearsal, songProposal, order });
   const opts = list.data?.options;
-  const dirty = !!(q || templateId || roomId || status || rehearsal || order !== "asc" || from !== def.from || to !== def.to);
-  const reset = () => { setQ(""); setTemplateId(""); setRoomId(""); setStatus(""); setRehearsal(""); setOrder("asc"); setFrom(def.from); setTo(def.to); };
+  const dirty = !!(q || templateId || roomId || status || rehearsal || songProposal || order !== "asc" || from !== def.from || to !== def.to);
+  const reset = () => { setQ(""); setTemplateId(""); setRoomId(""); setStatus(""); setRehearsal(""); setSongProposal(""); setOrder("asc"); setFrom(def.from); setTo(def.to); };
 
   return (
     <div className="flex flex-col gap-4">
-      <FilterBar active={dirty} onReset={reset} moreCount={(roomId ? 1 : 0) + (rehearsal ? 1 : 0) + (order !== "asc" ? 1 : 0)}
+      <FilterBar active={dirty} onReset={reset} moreCount={(roomId ? 1 : 0) + (rehearsal ? 1 : 0) + (songProposal ? 1 : 0) + (order !== "asc" ? 1 : 0)}
         more={
           <>
             <FSelect label="Ruangan" value={roomId} onChange={setRoomId} allLabel="Semua ruangan"><RoomOptions rooms={opts?.rooms ?? []} /></FSelect>
             <FSelect label="Sesi latihan" value={rehearsal} onChange={setRehearsal} allLabel="Semua"
               options={[{ value: "YES", label: "Sudah ada latihan" }, { value: "NO", label: "Belum ada latihan" }]} />
+            <FSelect label="Usulan lagu" value={songProposal} onChange={setSongProposal} allLabel="Semua"
+              options={[{ value: "PENDING", label: "Menunggu persetujuan" }]} />
             <FSelect label="Urutan" value={order} onChange={(v) => setOrder(v || "asc")} allLabel="Terdekat dulu" options={[{ value: "desc", label: "Terjauh dulu" }]} />
           </>
         }>
@@ -95,7 +98,8 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
                 <CompactRow key={e.id} id={e.id} open={rows.open.has(e.id)} onToggle={rows.toggle}
                   title={<span className="inline-flex items-center gap-2"><span className="size-2 flex-none rounded-full" style={{ background: t.dot }} />{e.title}</span>}
                   sub={`${dayShort(e.startsAt)} · ${dot(hm(e.startsAt))}–${dot(hm(e.endsAt))} · ${e.room.name}`}
-                  trailing={<span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.text}</span>}>
+                  trailing={<span className="flex flex-col items-end gap-1"><span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.text}</span>{e.songProposal && <ProposalChip />}</span>}>
+                  {e.songProposal && <Detail label="Usulan lagu">Menunggu persetujuan Anda. Buka acara untuk meninjau.</Detail>}
                   <Detail label="Nomor">{e.number}</Detail>
                   <Detail label="Ruangan">{e.room.name}{e.room.floor !== null && ` · ${floorText(e.room.floor)}`}</Detail>
                   <Detail label="Kursi terisi">{e.seatsFilled}/{e.seatsTotal}</Detail>
@@ -131,6 +135,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-2 font-bold"><span className="size-2 rounded-full" style={{ background: t.dot }} />{e.title}</span>
                       <span className="block text-xs text-[var(--ink-2)]">{e.number}{e.createdBy ? ` · dibuat oleh ${e.createdBy}` : ""}</span>
+                      {e.songProposal && <span className="mt-1 block"><ProposalChip /></span>}
                       {e.rehearsals.length > 0 && (
                         <button type="button" onClick={() => toggleOne(e.id)} aria-expanded={open}
                           className="mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-[0.05em] hover:brightness-95"
@@ -169,4 +174,9 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
       </div>
     </div>
   );
+}
+
+/** Penanda acara yang usulan lagunya dari Liturgos/WL menunggu persetujuan Penjadwal. */
+function ProposalChip() {
+  return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#fdf1d6] px-2.5 py-[3px] text-xs font-extrabold text-[#7a4b00]"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>Usulan lagu</span>;
 }

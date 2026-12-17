@@ -151,16 +151,43 @@ export const eventListQuery = z.object({
   templateId: z.union([z.string().uuid(), z.literal("NONE")]).optional(), // NONE = acara satu kali (bukan dari template)
   roomId: z.string().uuid().optional(), // ruangan acara, atau ruangan salah satu sesi latihannya
   rehearsal: z.enum(["YES", "NO"]).optional(), // sudah / belum punya sesi latihan
+  songProposal: z.enum(["PENDING"]).optional(), // hanya acara yang usulan lagunya menunggu persetujuan (untuk Penjadwal)
   search: z.string().trim().max(80).optional(),
   order: z.enum(["asc", "desc"]).default("asc"),
   ...pagingQuery,
 });
 
-/** Daftar acara ibadah berhalaman, lengkap dengan sesi latihan yang sudah dibentuk dan pilihan filter. */
-export async function listEvents(tenantId: string, q: z.infer<typeof eventListQuery>, seeDrafts = true) {
+/**
+ * Id acara yang usulan lagunya sedang menunggu persetujuan Penjadwal (yang akan datang, sama seperti angka di menu). Ibadah Minggu 1 dan 2
+ * berbagi satu usulan, jadi keduanya ikut dihitung.
+ */
+async function proposalEventIds(tenantId: string): Promise<Set<string>> {
+  const props = await prisma.setlistProposal.findMany({
+    where: { tenantId, status: "SUBMITTED", event: { deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gte: new Date() } } },
+    select: { eventId: true, event: { select: { startsAt: true, template: { select: { name: true } } } } },
+  });
+  const ids = new Set(props.map((p) => p.eventId));
+  if (!props.length) return ids;
+  const days = [...new Set(props.map((p) => localParts(p.event.startsAt).date))];
+  const same = await prisma.event.findMany({
+    where: { tenantId, deletedAt: null, kind: "IBADAH", status: { not: "CANCELLED" }, templateId: { not: null }, OR: days.map((d) => ({ startsAt: { gte: zonedToUtc(d, "00:00"), lte: zonedToUtc(d, "23:59") } })) },
+    select: { id: true, startsAt: true, template: { select: { name: true } } },
+  });
+  for (const p of props) {
+    const day = localParts(p.event.startsAt).date;
+    if (!p.event.template) continue;
+    for (const e of same) if (e.template && localParts(e.startsAt).date === day && isSundayPair(p.event.template.name, e.template.name)) ids.add(e.id);
+  }
+  return ids;
+}
+
+/** Daftar acara ibadah berhalaman, lengkap dengan sesi latihan yang sudah dibentuk dan pilihan filter. `withProposals` (Penjadwal): tandai acara yang usulan lagunya menunggu. */
+export async function listEvents(tenantId: string, q: z.infer<typeof eventListQuery>, seeDrafts = true, withProposals = false) {
   const pg = resolvePaging(q);
   if (!seeDrafts && q.status === "DRAFT") return { ...pageOf([], 0, pg), options: { templates: [], rooms: [], years: [] } }; // draf tidak untuk Admin Tim
   const and: Prisma.EventWhereInput[] = [];
+  const pending = withProposals ? await proposalEventIds(tenantId) : null;
+  if (pending && q.songProposal === "PENDING") and.push({ id: { in: [...pending] } });
   if (q.roomId) and.push({ OR: [{ roomId: q.roomId }, { rehearsals: { some: { roomId: q.roomId, deletedAt: null } } }] });
   if (q.search) and.push({ OR: [{ title: { contains: q.search, mode: "insensitive" } }, { number: { contains: q.search, mode: "insensitive" } }] });
   const where: Prisma.EventWhereInput = {
@@ -194,6 +221,7 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
     templateId: e.templateId, templateName: e.template?.name ?? null,
     createdBy: (e.createdById && names.get(e.createdById)) || null,
     isOnline: e.isOnline,
+    songProposal: pending?.has(e.id) ?? false, // usulan lagu dari Liturgos/WL menunggu persetujuan
     teamTypeIds: e.teams.map((t) => t.teamTypeId), // dipakai daftar untuk menyembunyikan tombol buka bagi Admin Tim yang acaranya bukan untuk timnya
     room: { id: e.room.id, name: e.room.name, floor: e.room.floor },
     seatsTotal: e.assignments.length, seatsFilled: e.assignments.filter((a) => a.personId).length,
