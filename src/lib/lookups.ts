@@ -72,7 +72,7 @@ export async function deleteLookup(kind: LookupKind, tenantId: string, id: strin
   if (!row) throw notFound(LOOKUP_KINDS[kind].label);
   // data yang masih dipakai tidak boleh dihapus
   const inUse =
-    kind === "positions" ? await prisma.person.count({ where: { positionId: id, deletedAt: null } })
+    kind === "positions" ? await prisma.person.count({ where: { deletedAt: null, OR: [{ positionId: id }, { extraPositions: { some: { positionId: id } } }] } })
     : kind === "cg-groups" ? await prisma.person.count({ where: { cgGroupId: id, deletedAt: null } })
     : kind === "communities" ? await prisma.personCommunity.count({ where: { communityId: id, person: { deletedAt: null } } })
     : await prisma.event.count({ where: { roomId: id, deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gte: new Date() } } });

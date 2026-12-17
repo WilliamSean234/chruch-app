@@ -11,7 +11,7 @@ export type Opt = { id: string; name: string };
 export type Team = { id: string; name: string; ministries: Opt[] };
 export type PersonDto = {
   id: string; name: string; title: string | null; nickname?: string | null; aliases?: string[]; birthDate: string | null; age: number | null; gender: "L" | "P"; origin: "DALAM" | "LUAR"; originChurch: string | null;
-  position: Opt; cgGroup: Opt | null; communities: Opt[]; ministries: { id: string; name: string; teamTypeId: string; teamName: string }[];
+  position: Opt; /** semua posisi di gereja, yang utama lebih dulu */ positions?: Opt[]; cgGroup: Opt | null; communities: Opt[]; ministries: { id: string; name: string; teamTypeId: string; teamName: string }[];
   account: { email: string; isActive: boolean; isOwner?: boolean; online?: boolean; mustChangePassword?: boolean; roleCodes?: string[]; teamTypeId?: string | null } | null;
   /** Kelompok rapat + jabatan; hanya dikirim server untuk Superadmin. */
   memberships?: { groupId: string; groupName: string; positions: string[] }[];
@@ -33,31 +33,31 @@ export async function fetchLookups(): Promise<Lookups | null> {
 
 /** Isian data satu orang. Dipakai formulir satu orang dan panel ubah banyak orang. */
 export type PersonDraft = {
-  name: string; title: string; nickname: string; aliasText: string; gender: "L" | "P" | ""; birth: string; positionId: string; cgId: string;
+  name: string; title: string; nickname: string; aliasText: string; gender: "L" | "P" | ""; birth: string; positionIds: string[]; cgId: string;
   origin: "DALAM" | "LUAR"; church: string; comm: string[]; mins: string[];
 };
 export function draftFromPerson(person: PersonDto | null, lookups: Lookups): PersonDraft {
   return {
     name: person?.name ?? "", title: person?.title ?? "", nickname: person?.nickname ?? "", aliasText: (person?.aliases ?? []).join(", "),
     gender: person?.gender ?? "", birth: person?.birthDate ?? "",
-    positionId: person?.position.id ?? lookups.positions.find((x) => x.name === "Jemaat")?.id ?? lookups.positions[0]?.id ?? "",
+    positionIds: person ? (person.positions ?? [person.position]).map((x) => x.id) : [lookups.positions.find((x) => x.name === "Jemaat")?.id ?? lookups.positions[0]?.id].flatMap((x) => (x ? [x] : [])),
     cgId: person?.cgGroup?.id ?? "", origin: person?.origin ?? "DALAM", church: person?.originChurch ?? "",
     comm: (person?.communities.map((c) => c.id) ?? []).sort(), mins: (person?.ministries.map((m) => m.id) ?? []).sort(),
   };
 }
 /** Tanda isi isian, untuk mengetahui ada yang berubah atau tidak. */
-export const draftSig = (d: PersonDraft) => JSON.stringify([d.name, d.title, d.nickname, d.aliasText, d.gender, d.birth, d.positionId, d.cgId, d.origin, d.church, [...d.comm].sort(), [...d.mins].sort()]);
+export const draftSig = (d: PersonDraft) => JSON.stringify([d.name, d.title, d.nickname, d.aliasText, d.gender, d.birth, [...d.positionIds].sort(), d.cgId, d.origin, d.church, [...d.comm].sort(), [...d.mins].sort()]);
 /** Pesan masalah isian (null bila boleh disimpan). */
 export function draftProblem(d: PersonDraft): string | null {
   if (!d.name.trim()) return "Nama wajib diisi.";
   if (!d.gender) return "Pilih jenis kelamin.";
-  if (!d.positionId) return "Pilih posisi di gereja.";
+  if (d.positionIds.length === 0) return "Pilih sedikitnya satu posisi di gereja.";
   if (d.origin === "LUAR" && !d.church.trim()) return "Isi gereja asal untuk orang dari luar.";
   return null;
 }
 export const draftBody = (d: PersonDraft, isEdit: boolean, confirmDuplicate?: boolean) => ({
   name: d.name.trim(), title: d.title.trim() || null, nickname: d.nickname.trim() || null, aliases: isEdit ? d.aliasText.split(",").map((x) => x.trim()).filter(Boolean) : undefined,
-  gender: d.gender, birthDate: d.birth || null, positionId: d.positionId, cgGroupId: d.cgId || null,
+  gender: d.gender, birthDate: d.birth || null, positionIds: d.positionIds, cgGroupId: d.cgId || null,
   origin: d.origin, originChurch: d.origin === "LUAR" ? d.church.trim() : null, communityIds: d.comm, ministryIds: d.mins,
   confirmDuplicate: confirmDuplicate || undefined,
 });
@@ -86,11 +86,16 @@ export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact,
           </select>
         </Field>
         <Field label="Tanggal lahir"><input type="date" className={inputCls} value={draft.birth} onChange={(e) => onChange({ birth: e.target.value })} /></Field>
-        <Field label="Posisi di gereja">
-          <select className={inputCls} value={draft.positionId} onChange={(e) => onChange({ positionId: e.target.value })}>
-            {lookups.positions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-        </Field>
+        <fieldset className="col-span-full flex flex-col gap-2">
+          <legend className="mb-1 text-[13px] font-bold">Posisi di gereja <span className="font-medium text-[var(--ink-2)]">(boleh lebih dari satu, mis. Pembina dan Hamba Tuhan)</span></legend>
+          <div className="flex flex-wrap gap-2">
+            {lookups.positions.map((x) => {
+              const on = draft.positionIds.includes(x.id);
+              // minimal satu posisi tetap terpilih
+              return <Chip key={x.id} on={on} onClick={() => { if (on && draft.positionIds.length === 1) return; onChange({ positionIds: toggle(draft.positionIds, x.id) }); }}>{x.name}</Chip>;
+            })}
+          </div>
+        </fieldset>
       </div>
       <div className={`grid grid-cols-1 gap-4 ${three}`}>
         <Field label="Kelompok CG">

@@ -18,7 +18,7 @@ function changedLabels(a: PersonDraft, b: PersonDraft): string[] {
   if (a.nickname !== b.nickname || a.aliasText !== b.aliasText) out.push("panggilan");
   if (a.gender !== b.gender) out.push("jenis kelamin");
   if (a.birth !== b.birth) out.push("tanggal lahir");
-  if (a.positionId !== b.positionId) out.push("posisi");
+  if ([...a.positionIds].sort().join() !== [...b.positionIds].sort().join()) out.push("posisi");
   if (a.cgId !== b.cgId) out.push("CG");
   if (a.origin !== b.origin || a.church !== b.church) out.push("asal");
   if ([...a.comm].sort().join() !== [...b.comm].sort().join()) out.push("komunitas");
@@ -142,7 +142,7 @@ function BulkItem({ person, lookups, scope, open, onToggle, onReveal, onRemove, 
   useEffect(() => { onDirty(person.id, dirty); }, [person.id, dirty, onDirty]);
 
   const edit = (patch: Partial<PersonDraft>) => { setDraft((d) => ({ ...d, ...patch })); if (status.state !== "idle") setStatus({ state: "idle" }); setDups([]); };
-  const position = lookups.positions.find((x) => x.id === draft.positionId)?.name;
+  const position = lookups.positions.filter((x) => draft.positionIds.includes(x.id)).map((x) => x.name).join(", ");
   const tone = status.state === "error" ? "border-[#F2C9C9]" : dirty ? "border-[#EBDDB8]" : "border-[var(--line)]";
 
   return (

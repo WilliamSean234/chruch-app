@@ -18,7 +18,7 @@ const shown = (r: PersonRequestDto) => `${r.data.title ? `${r.data.title} ` : ""
 /** Draf isian dari data pengajuan. */
 function draftOf(r: PersonRequestDto, l: Lookups): PersonDraft {
   const d = draftFromPerson(null, l);
-  return { ...d, name: r.data.name, title: r.data.title ?? "", nickname: r.data.nickname ?? "", gender: r.data.gender, birth: r.data.birthDate ?? "", positionId: r.data.positionId,
+  return { ...d, name: r.data.name, title: r.data.title ?? "", nickname: r.data.nickname ?? "", gender: r.data.gender, birth: r.data.birthDate ?? "", positionIds: r.data.positionIds?.length ? r.data.positionIds : r.data.positionId ? [r.data.positionId] : d.positionIds,
     cgId: r.data.cgGroupId ?? "", origin: r.data.origin, church: r.data.originChurch ?? "", comm: [...r.data.communityIds].sort(), mins: [...r.data.ministryIds].sort() };
 }
 

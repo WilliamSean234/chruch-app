@@ -224,8 +224,20 @@ model PersonPosition { // jemaat, pembina pemuda, pendeta, ...
   sortOrder Int       @default(0)
   deletedAt DateTime?
   people    Person[]
+  extraFor  PersonExtraPosition[]
 
   @@unique([tenantId, name])
+}
+
+/// Posisi tambahan seseorang di gereja (mis. Pembina sekaligus Hamba Tuhan); posisi utamanya tetap di Person.positionId.
+model PersonExtraPosition {
+  personId   String
+  positionId String
+  person     Person         @relation(fields: [personId], references: [id])
+  position   PersonPosition @relation(fields: [positionId], references: [id])
+
+  @@id([personId, positionId])
+  @@index([positionId])
 }
 
 model CgGroup {
@@ -280,6 +292,7 @@ model Person {
   cgGroup      CgGroup?          @relation(fields: [cgGroupId], references: [id])
   user         User?
   communities  PersonCommunity[]
+  extraPositions PersonExtraPosition[]
   ministries   PersonMinistry[]
   cgLeaderOf   CgLeader[]
   assignments  EventAssignment[]

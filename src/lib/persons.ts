@@ -1,3 +1,4 @@
+import { positionIdsOf } from "./personPositions";
 import { Prisma } from "@prisma/client";
 import { onlineAmong, onlinePersonIds } from "./presence";
 import { presenceCutoff } from "./presenceRules";
@@ -23,7 +24,8 @@ export const personBody = z
     aliases: z.array(z.string().trim().min(1).max(40)).max(12).optional(), // ejaan lain untuk pencocokan upload; undefined = tidak diubah
     birthDate: dateOnly.nullish(),
     gender: z.enum(["L", "P"]),
-    positionId: z.string().uuid(),
+    positionId: z.string().uuid().optional(), // posisi utama (untuk klien lama); dipakai bila positionIds kosong
+    positionIds: z.array(z.string().uuid()).max(8).optional(), // semua posisi di gereja; yang pertama jadi posisi utama
     cgGroupId: z.string().uuid().nullish(),
     origin: z.enum(["DALAM", "LUAR"]).default("DALAM"),
     originChurch: z.string().trim().max(120).nullish(),
@@ -32,17 +34,21 @@ export const personBody = z
     confirmDuplicate: z.boolean().optional(), // tetap simpan walau ada nama mirip
   })
   .superRefine((v, ctx) => {
+    if (!v.positionIds?.length && !v.positionId) ctx.addIssue({ code: "custom", path: ["positionIds"], message: "Pilih posisi di gereja." });
     if (v.origin === "LUAR" && !v.originChurch) {
       ctx.addIssue({ code: "custom", path: ["originChurch"], message: "Isi gereja asal untuk orang dari luar." });
     }
   });
 export type PersonInput = z.infer<typeof personBody>;
 
+export { positionIdsOf };
+
 /** Ejaan lain disimpan huruf kecil, tanpa duplikat. */
 export const cleanAliases = (a: string[] | undefined) => [...new Set((a ?? []).map((x) => x.trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean))];
 
 const include = {
   position: true,
+  extraPositions: { include: { position: true } },
   cgGroup: true,
   communities: { include: { community: true } },
   ministries: { include: { ministry: { include: { teamType: true } } } },
@@ -64,6 +70,8 @@ export const toDto = (p: PersonFull, online?: Set<string>) => ({
   origin: p.origin,
   originChurch: p.originChurch,
   position: { id: p.position.id, name: p.position.name },
+  /** Semua posisi (utama lebih dulu). */
+  positions: [{ id: p.position.id, name: p.position.name }, ...p.extraPositions.map((x) => x.position).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)).map((x) => ({ id: x.id, name: x.name }))],
   cgGroup: p.cgGroup ? { id: p.cgGroup.id, name: p.cgGroup.name } : null,
   communities: p.communities.map((c) => ({ id: c.community.id, name: c.community.name })),
   ministries: p.ministries.map((m) => ({ id: m.ministry.id, name: m.ministry.name, teamTypeId: m.ministry.teamTypeId, teamName: m.ministry.teamType.name })),
@@ -81,8 +89,9 @@ export const toDto = (p: PersonFull, online?: Set<string>) => ({
 });
 
 export async function checkRefs(tenantId: string, b: PersonInput) {
-  const pos = await prisma.personPosition.count({ where: { id: b.positionId, tenantId, deletedAt: null } });
-  if (!pos) throw badRequest("Posisi tidak valid.");
+  const ids = positionIdsOf(b);
+  const pos = await prisma.personPosition.count({ where: { id: { in: ids }, tenantId, deletedAt: null } });
+  if (!ids.length || pos !== ids.length) throw badRequest("Posisi tidak valid.");
   if (b.cgGroupId && !(await prisma.cgGroup.count({ where: { id: b.cgGroupId, tenantId, deletedAt: null } }))) throw badRequest("Kelompok CG tidak valid.");
   if (b.communityIds.length) {
     const n = await prisma.community.count({ where: { id: { in: b.communityIds }, tenantId, deletedAt: null } });
@@ -151,7 +160,7 @@ export async function listPersons(u: AuthUser, q: PersonListQuery) {
     tenantId: u.tenantId,
     deletedAt: null,
     ...(q.search ? { nameKey: { contains: nameKey(q.search) } } : {}),
-    ...(q.positionId ? { positionId: q.positionId } : {}),
+    ...(q.positionId ? { OR: [{ positionId: q.positionId }, { extraPositions: { some: { positionId: q.positionId } } }] } : {}), // posisi utama atau tambahan
     ...(q.cgGroupId ? { cgGroupId: q.cgGroupId === "NONE" ? null : q.cgGroupId } : {}), // NONE = belum punya CG
     ...(q.communityId ? { communities: { some: { communityId: q.communityId } } } : {}),
     ...(q.ministryId ? { ministries: q.ministryId === "NONE" ? { none: {} } : { some: { ministryId: q.ministryId } } } : {}), // NONE = belum punya pelayanan
@@ -203,7 +212,8 @@ export async function createPerson(u: AuthUser, b: PersonInput) {
       aliases: cleanAliases(b.aliases),
       birthDate: b.birthDate ? new Date(`${b.birthDate}T00:00:00.000Z`) : null,
       gender: b.gender,
-      positionId: b.positionId,
+      positionId: positionIdsOf(b)[0]!,
+      extraPositions: { create: positionIdsOf(b).slice(1).map((positionId) => ({ positionId })) },
       cgGroupId: b.cgGroupId ?? null,
       origin: b.origin,
       originChurch: b.origin === "LUAR" ? b.originChurch! : null,
@@ -233,6 +243,7 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
 
   const p = await prisma.$transaction(async (tx) => {
     await tx.personCommunity.deleteMany({ where: { personId: id } });
+    await tx.personExtraPosition.deleteMany({ where: { personId: id } });
     await tx.personMinistry.deleteMany({ where: { personId: id, ministryId: { in: [...before].filter((x) => !after.has(x)) } } });
     const updated = await tx.person.update({
       where: { id },
@@ -244,7 +255,8 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
         ...(b.aliases !== undefined ? { aliases: cleanAliases(b.aliases) } : {}),
         birthDate: b.birthDate ? new Date(`${b.birthDate}T00:00:00.000Z`) : null,
         gender: b.gender,
-        positionId: b.positionId,
+        positionId: positionIdsOf(b)[0]!,
+        extraPositions: { create: positionIdsOf(b).slice(1).map((positionId) => ({ positionId })) },
         cgGroupId: b.cgGroupId ?? null,
         origin: b.origin,
         originChurch: b.origin === "LUAR" ? b.originChurch! : null,

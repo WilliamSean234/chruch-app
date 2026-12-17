@@ -50,6 +50,7 @@ function RoleChips({ account }: { account: PersonDto["account"] }) {
     </span>
   );
 }
+const allPositions = (p: { position: { id: string; name: string }; positions?: { id: string; name: string }[] }) => p.positions?.length ? p.positions : [p.position];
 const isPlainPosition = (name: string) => name.trim().toLowerCase() === "jemaat";
 
 export default function PeopleView({ scope, canAccount, canMaster, isSuper, canGroups, canManagePeople, createTeamIds = [] }: { scope: string[] | null; canAccount: boolean; canMaster: boolean; isSuper: boolean; canGroups: boolean; canManagePeople: boolean; createTeamIds?: string[] }) {
@@ -198,7 +199,7 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
                 <CompactRow key={p.id} id={p.id} open={rows.open.has(p.id)} onToggle={rows.toggle}
                   lead={<span className="relative"><span className={`grid size-9 place-items-center rounded-full text-xs font-bold ${p.origin === "LUAR" ? "bg-[var(--gold-soft)] text-[var(--gold-ink)]" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`} aria-hidden="true">{initials(p.name)}</span>{p.account && <OnlineDot online={isOn(p)} />}</span>}
                   title={fullName(p)}
-                  sub={[p.position.name, p.age != null ? `${p.age} th` : null, p.gender].filter(Boolean).join(" · ")}>
+                  sub={[allPositions(p).map((x) => x.name).join(", "), p.age != null ? `${p.age} th` : null, p.gender].filter(Boolean).join(" · ")}>
                   <div className="flex flex-wrap gap-1.5">
                     {p.ministries.length === 0 && <span className="text-xs font-medium text-[var(--ink-2)]">Belum ada pelayanan</span>}
                     {p.ministries.map((m) => <span key={m.id} className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--primary-ink)]">{m.name.replace(/ \(WL\)$/, "")}</span>)}
@@ -269,9 +270,11 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          {isPlainPosition(p.position.name)
-                            ? <span className="font-medium text-[var(--ink-2)]">{p.position.name}</span>
-                            : <span className="whitespace-nowrap inline-block rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ background: posColor(p.position.name)[0], color: posColor(p.position.name)[1] }}>{p.position.name}</span>}
+                          <span className="flex flex-wrap gap-1.5">
+                            {allPositions(p).map((x) => isPlainPosition(x.name)
+                              ? <span key={x.id} className="font-medium text-[var(--ink-2)]">{x.name}</span>
+                              : <span key={x.id} className="whitespace-nowrap inline-block rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ background: posColor(x.name)[0], color: posColor(x.name)[1] }}>{x.name}</span>)}
+                          </span>
                         </td>
                         <td className="px-4 py-3 font-bold">{p.age ?? "–"}</td>
                         <td className="px-4 py-3 font-bold">{p.gender}</td>
@@ -385,7 +388,7 @@ function PersonDetail({ person: p, online, bare, canAccount, teams, cgs, scope, 
         </div>
       </div>
       <div className="flex flex-col">
-        {row("Posisi", p.position.name)}
+        {row("Posisi", allPositions(p).map((x) => x.name).join(", "))}
         {row("Tanggal lahir", birthText(p.birthDate))}
         {row("Jenis kelamin", p.gender === "L" ? "Laki-laki" : "Perempuan")}
         {row("Kelompok CG", p.cgGroup?.name ?? "—")}
