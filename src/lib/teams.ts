@@ -5,7 +5,7 @@ import { badRequest, conflict, notFound } from "./errors";
 import { can, teamScope, type AuthUser } from "./rbac";
 import { teamKind } from "./seatRules";
 
-export const teamBody = z.object({ name: z.string().trim().min(1).max(80), sortOrder: z.number().int().optional() });
+export const teamBody = z.object({ name: z.string().trim().min(1).max(80), sortOrder: z.number().int().optional(), isCommittee: z.boolean().optional() }); // isCommittee: tim panitia (acara khusus)
 export const ministryBody = z.object({
   teamTypeId: z.string().uuid(),
   name: z.string().trim().min(1).max(80),
@@ -26,15 +26,15 @@ export const listTeams = (tenantId: string) =>
 export async function createTeam(tenantId: string, b: z.infer<typeof teamBody>) {
   const old = await prisma.teamType.findFirst({ where: { tenantId, name: b.name, eventId: null } });
   if (old && !old.deletedAt) throw conflict(`Tim "${b.name}" sudah ada.`);
-  if (old) return prisma.teamType.update({ where: { id: old.id }, data: { deletedAt: null, sortOrder: b.sortOrder ?? old.sortOrder } });
-  return prisma.teamType.create({ data: { tenantId, name: b.name, sortOrder: b.sortOrder ?? 100, isCore: false } });
+  if (old) return prisma.teamType.update({ where: { id: old.id }, data: { deletedAt: null, sortOrder: b.sortOrder ?? old.sortOrder, isCommittee: b.isCommittee ?? false } });
+  return prisma.teamType.create({ data: { tenantId, name: b.name, sortOrder: b.sortOrder ?? 100, isCore: false, isCommittee: b.isCommittee ?? false } });
 }
 
 export async function updateTeam(tenantId: string, id: string, b: z.infer<typeof teamBody>) {
   const t = await prisma.teamType.findFirst({ where: { id, tenantId, deletedAt: null } });
   if (!t) throw notFound("Tim");
   try {
-    return await prisma.teamType.update({ where: { id }, data: { name: b.name, sortOrder: b.sortOrder } });
+    return await prisma.teamType.update({ where: { id }, data: { name: b.name, sortOrder: b.sortOrder, isCommittee: b.isCommittee } });
   } catch (e) {
     if (dup(e)) throw conflict(`Nama tim "${b.name}" sudah dipakai.`);
     throw e;

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { handle, notFound } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { canSeeDrafts } from "@/lib/calendar";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { createRehearsal, listRehearsals, rehearsalBody } from "@/lib/rehearsals";
 import { audit } from "@/lib/audit";
@@ -10,7 +10,7 @@ import { audit } from "@/lib/audit";
 type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "calendar.read");
   const { id } = await params;
   const ev = await prisma.event.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null, kind: "IBADAH" }, select: { status: true } });
@@ -19,7 +19,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
 });
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "rehearsal.write");
   const { id } = await params;
   const r = await createRehearsal(u, id, rehearsalBody.parse(await req.json()));

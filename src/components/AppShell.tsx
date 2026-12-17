@@ -1,4 +1,5 @@
 import { ebmMemberTeamIds } from "@/lib/ebmAccess";
+import { committeeEventIds } from "@/lib/committee";
 import { badgeCounts } from "@/lib/badges";
 import { sidebarGroups } from "@/lib/navGroups";
 import { PresenceBeat } from "@/components/ui/Presence";
@@ -78,7 +79,7 @@ export async function visibleNav(user: AuthUser) {
   const inGroup = isSuperadmin(user) ? true : await isInAnyGroup(user);
   const scheduler = can(user, "event.write") || can(user, "master.write") ? true : await canScheduleInAnyGroup(user);
   const library = can(user, "event.write") ? true : await canOpenLibrary(user);
-  const ebm = (await ebmMemberTeamIds(user)).length > 0;
+  const ebm = (await ebmMemberTeamIds(user)).length > 0 || (await committeeEventIds(user)).length > 0; // orang EBM atau panitia acara
   const items = NAV.filter((n) => n.show(user, inGroup, scheduler, library, ebm));
   // Penanda angka: Pengaturan = permintaan daftar akun yang menunggu; Jadwal acara = permintaan pengganti dari pelayan yang menunggu.
   const counts = await badgeCounts(user);

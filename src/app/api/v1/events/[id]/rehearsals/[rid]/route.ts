@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { deleteRehearsal, rehearsalPatch, updateRehearsal } from "@/lib/rehearsals";
 import { audit } from "@/lib/audit";
@@ -8,7 +8,7 @@ import { audit } from "@/lib/audit";
 type Ctx = { params: Promise<{ id: string; rid: string }> };
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "rehearsal.write");
   const { id, rid } = await params;
   const r = await updateRehearsal(u, id, rid, rehearsalPatch.parse(await req.json()));
@@ -17,7 +17,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
 });
 
 export const DELETE = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "rehearsal.write");
   const { id, rid } = await params;
   const r = await deleteRehearsal(u, id, rid);

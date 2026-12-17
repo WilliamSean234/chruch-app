@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { addExtraPosition, extraPositionBody } from "@/lib/extraTeams";
 import { audit } from "@/lib/audit";
@@ -8,7 +8,7 @@ import { audit } from "@/lib/audit";
 type Ctx = { params: Promise<{ id: string; teamTypeId: string }> };
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "event.write");
   const { id, teamTypeId } = await params;
   const b = extraPositionBody.parse(await req.json());

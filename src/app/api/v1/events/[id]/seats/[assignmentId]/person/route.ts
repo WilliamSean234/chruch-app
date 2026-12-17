@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { assignBody, assignPerson } from "@/lib/assignments";
 import { audit } from "@/lib/audit";
@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string; assignmentId: string }> };
 
 /** Isi kursi dengan orang (personId) atau kosongkan (personId: null). */
 export const PUT = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di server per kursi: assignment.write, atau orang EBM untuk tim EBM
   const { id, assignmentId } = await params;
   const body = assignBody.parse(await req.json());

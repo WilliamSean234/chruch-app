@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { bulkRequiredBody, bulkSetRequired } from "@/lib/rehearsals";
 import { audit } from "@/lib/audit";
@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** Tombol massal: wajib/tidak wajib latihan untuk satu tim, satu posisi, atau seluruh acara. */
 export const PUT = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "rehearsal.write");
   const { id } = await params;
   const b = bulkRequiredBody.parse(await req.json());

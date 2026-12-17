@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ApiError, handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { bandModeBody, setBandMode } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** Ubah acara menjadi Band atau No Band. Izin seperti mengatur kursi (Admin Tim hanya bila mengurus tim pemusik). */
 export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "assignment.write");
   const { id } = await params;
   const { bandMode, alsoPair } = bandModeBody.parse(await req.json());

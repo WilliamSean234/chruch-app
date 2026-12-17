@@ -34,7 +34,7 @@ type Seat = {
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; songs?: SetlistView | null; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
-  room: { id: string; name: string; isExternal?: boolean }; teams: { teamTypeId: string; name: string; extra?: boolean }[]; seats: Seat[];
+  room: { id: string; name: string; isExternal?: boolean }; teams: { teamTypeId: string; name: string; extra?: boolean; committee?: boolean }[]; seats: Seat[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
   online?: { isOnline: boolean; url: string | null; canSeeLink: boolean; speaker: { personId: string | null; name: string } | null; communities: { id: string; name: string }[]; visibleTo: string } | null;
@@ -835,6 +835,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   ))}
                 </div>
 
+                {t.committee && <p className="m-0 mt-3 rounded-xl bg-[var(--primary-soft)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--primary-ink)]">Yang bertugas di tim panitia otomatis jadi penjadwal acara ini (semua kecuali tab EBM).</p>}
                 {viewOnlyTeam(t.teamTypeId) && <p className="m-0 mt-3 rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--ink-2)]">Tim EBM diatur oleh orang EBM. Anda hanya bisa melihatnya.</p>}
                 {seatsStructEditable(t.teamTypeId) && (
                   addSeatTeam === t.teamTypeId ? (

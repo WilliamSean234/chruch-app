@@ -27,8 +27,9 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 /** `scope`: tim yang boleh diatur akun ini (null = semua). Acara yang tidak memuat tim itu tidak punya tombol buka, karena tidak ada yang bisa diatur di sana. */
-export default function EventList({ scope = null }: { scope?: string[] | null }) {
-  const canOpen = (e: { teamTypeIds: string[] }) => scope === null || e.teamTypeIds.some((t) => scope.includes(t));
+export default function EventList({ scope = null, openIds = [] }: { scope?: string[] | null; openIds?: string[] }) {
+  // `openIds`: acara yang diurus akun ini sebagai panitia (bisa dibuka walau tidak memuat tim yang diaturnya)
+  const canOpen = (e: { id: string; teamTypeIds: string[] }) => scope === null || openIds.includes(e.id) || e.teamTypeIds.some((t) => scope.includes(t));
   const today = ymd(new Date());
   const def = monthRange(today);
   const [from, setFrom] = useState(def.from);

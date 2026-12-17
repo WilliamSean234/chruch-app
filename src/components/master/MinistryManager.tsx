@@ -7,7 +7,7 @@ import Switch from "@/components/jadwal/Switch";
 import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 
 type Min = { id: string; name: string; rehearsalRequiredDefault: boolean; bandOnly?: boolean };
-type Team = { id: string; name: string; isCore: boolean; ministries: Min[] };
+type Team = { id: string; name: string; isCore: boolean; isCommittee?: boolean; ministries: Min[] };
 
 /** Kelola tim dan posisi pelayanan (Keyboard, Drum, Angklung, …) beserta bawaan wajib latihannya. */
 export default function MinistryManager({ onClose, onChange }: { onClose: () => void; onChange: () => void }) {
@@ -68,6 +68,11 @@ export default function MinistryManager({ onClose, onChange }: { onClose: () => 
                   {!t.isCore && <button type="button" onClick={() => delTeam(t)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>}
                 </span>
               )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line-2)] py-2 text-xs font-bold text-[var(--ink-2)]" title="Orang yang bertugas di tim ini pada sebuah acara otomatis jadi penjadwal khusus acara itu, kecuali tab EBM">
+              Tim panitia (acara khusus)
+              <Switch checked={!!t.isCommittee} onChange={(v) => void call("PATCH", `/api/v1/teams/${t.id}`, { name: t.name, isCommittee: v })} label={`${t.name} tim panitia`} disabled={busy} />
+              {t.isCommittee && <span className="font-medium">Yang bertugas di sini otomatis jadi penjadwal acara itu.</span>}
             </div>
             {t.ministries.map((m) => (
               <div key={m.id} className="flex flex-wrap items-center gap-3 border-t border-[var(--line-2)] py-2">

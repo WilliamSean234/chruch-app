@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { extraTeamPatch, renameExtraTeam } from "@/lib/extraTeams";
 import { removeTeam } from "@/lib/events";
@@ -9,7 +9,7 @@ import { audit } from "@/lib/audit";
 type Ctx = { params: Promise<{ id: string; teamTypeId: string }> };
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "event.write");
   const { id, teamTypeId } = await params;
   const b = extraTeamPatch.parse(await req.json());
@@ -20,7 +20,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
 
 /** Hapus tim khusus acara beserta posisi, kursi, dan latihan khusus timnya. */
 export const DELETE = handle(async (_req: Request, { params }: Ctx) => {
-  const u = await requireUser(_req);
+  const u = await requireEventUser(_req, (await params).id);
   requirePermission(u, "event.write");
   const { id, teamTypeId } = await params;
   const r = await removeTeam(u, id, teamTypeId);

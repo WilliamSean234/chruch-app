@@ -5,12 +5,14 @@ import AppShell, { currentUser } from "@/components/AppShell";
 import JadwalTabs from "@/components/jadwal/JadwalTabs";
 import { can, teamScope } from "@/lib/rbac";
 import { editableEbmTeamIds } from "@/lib/ebmAccess";
+import { committeeEventIds } from "@/lib/committee";
 
 export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const u = await currentUser();
   const ebm = await editableEbmTeamIds(u); // orang EBM mengatur tim EBM di acara
   const manager = can(u, "assignment.write") || can(u, "event.write");
-  if (!manager && !ebm.all && !ebm.ids.length) redirect("/");
+  const panitia = await committeeEventIds(u); // acara yang diurus sebagai panitia
+  if (!manager && !ebm.all && !ebm.ids.length && !panitia.length) redirect("/");
   // acara yang bisa dibuka: tim yang diatur akun ini ditambah tim EBM-nya
   const base = teamScope(u);
   const scope = base === null || ebm.all ? null : [...new Set([...base, ...ebm.ids])];
@@ -28,7 +30,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         </>
       }
     >
-      <JadwalTabs scope={scope} canProposals={can(u, "event.write")} canSwap={can(u, "assignment.write")} initialTab={tab === "usulan" || tab === "pengganti" ? tab : "jadwal"} />
+      <JadwalTabs scope={scope} openIds={panitia} canProposals={can(u, "event.write")} canSwap={can(u, "assignment.write")} initialTab={tab === "usulan" || tab === "pengganti" ? tab : "jadwal"} />
     </AppShell>
   );
 }

@@ -320,6 +320,7 @@ model TeamType { // penatalayan ibadah (pemusik, WL, singer, PIC), EBM, usher, +
   isCore     Boolean     @default(false) // tim paten dari seed
   sortOrder  Int         @default(0)
   deletedAt  DateTime?
+  isCommittee Boolean    @default(false) // tim panitia (acara khusus): orang yang bertugas di sini pada sebuah acara otomatis jadi penjadwal khusus acara itu (kecuali tab EBM)
   eventId    String? // tim tambahan khusus SATU acara (mis. Drama di Natal): nama dan posisinya bebas, tidak muncul di master tim. Kosong = tim tetap
   ministries Ministry[]
   eventTeams EventTeam[]

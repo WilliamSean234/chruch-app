@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { diffEvent } from "@/lib/eventDiff";
 import { handle, notFound } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { can, requirePermission } from "@/lib/rbac";
 import { canSeeDrafts } from "@/lib/calendar";
 import { attendanceBrief, eventUpdateBody, getEvent, updateEvent } from "@/lib/events";
@@ -12,7 +12,7 @@ import { getSetlist } from "@/lib/setlist";
 type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "calendar.read");
   const e = await getEvent(u.tenantId, (await params).id, u);
   if (e.status === "DRAFT" && !canSeeDrafts(u)) throw notFound("Acara"); // draf belum untuk umum
@@ -26,7 +26,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
 });
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "event.write");
   const { id } = await params;
   const body = eventUpdateBody.parse(await req.json());

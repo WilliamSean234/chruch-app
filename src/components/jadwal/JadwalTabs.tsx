@@ -12,7 +12,7 @@ type Tab = "jadwal" | "usulan" | "pengganti";
  * (bulan, jenis ibadah, status, ruangan, ...) hanya menyaring isi daftar acara. Tab "Usulan lagu" khusus Penjadwal; tab "Pengganti"
  * muncul hanya bila ada permintaan. Semua panel tetap terpasang (disembunyikan) supaya angka di tab selalu mutakhir dan filter tidak hilang.
  */
-export default function JadwalTabs({ scope, canProposals, canSwap, initialTab }: { scope: React.ComponentProps<typeof EventList>["scope"]; canProposals: boolean; canSwap: boolean; initialTab: Tab }) {
+export default function JadwalTabs({ scope, openIds, canProposals, canSwap, initialTab }: { scope: React.ComponentProps<typeof EventList>["scope"]; openIds?: string[]; canProposals: boolean; canSwap: boolean; initialTab: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [nProp, setNProp] = useState(0);
   const [nSwap, setNSwap] = useState(0);
@@ -36,7 +36,7 @@ export default function JadwalTabs({ scope, canProposals, canSwap, initialTab }:
           ))}
         </div>
       )}
-      <div hidden={active !== "jadwal"}><EventList scope={scope} /></div>
+      <div hidden={active !== "jadwal"}><EventList scope={scope} openIds={openIds} /></div>
       {canProposals && <div hidden={active !== "usulan"}><SongProposalsPanel onCount={setNProp} /></div>}
       {canSwap && <div hidden={active !== "pengganti"}><SwapRequestsPanel onCount={setNSwap} /></div>}
     </div>

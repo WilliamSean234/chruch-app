@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { handle, badRequest } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { sendStaffNotice, staffNotifyInfo } from "@/lib/eventNotify";
 import { isStaffAudience } from "@/lib/notifyAudience";
@@ -11,14 +11,14 @@ type Ctx = { params: Promise<{ id: string }> };
 const body = z.object({ audience: z.string() });
 
 export const GET = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "event.publish");
   const { id } = await params;
   return NextResponse.json(await staffNotifyInfo(u, id));
 });
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "event.publish");
   const { id } = await params;
   const { audience } = body.parse(await req.json());

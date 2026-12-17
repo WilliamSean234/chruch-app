@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { handle } from "@/lib/errors";
-import { requireUser } from "@/lib/session";
+import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
 import { approveProposal, getSetlist, returnProposal, submitProposal, withdrawProposal } from "@/lib/setlist";
 import { audit } from "@/lib/audit";
@@ -20,7 +20,7 @@ const body = z.discriminatedUnion("action", [
  * Menyetujui = daftar langsung terbit ke pelayan dengan pilihan penerima notifikasi.
  */
 export const POST = handle(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser(req);
+  const u = await requireEventUser(req, (await params).id);
   requirePermission(u, "calendar.read");
   const { id } = await params;
   const b = body.parse(await req.json());

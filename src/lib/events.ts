@@ -87,7 +87,7 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
   durationMin: Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000),
   room: { id: e.room.id, name: e.room.name, isExternal: e.room.isExternal },
   templateId: e.templateId,
-  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId })), // extra = tim tambahan khusus acara ini
+  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId, committee: t.teamType.isCommittee && !t.teamType.eventId })), // extra = tim tambahan khusus acara ini; committee = tim panitia
   seats: e.assignments.map((a) => ({
     id: a.id, teamTypeId: a.teamTypeId, ministryId: a.ministryId, ministryName: a.ministry.name, slotNo: a.slotNo,
     label: a.slotNo > 1 || e.assignments.filter((x) => x.ministryId === a.ministryId).length > 1 ? `${a.ministry.name} ${a.slotNo}` : a.ministry.name,
@@ -185,16 +185,21 @@ async function proposalEventIds(tenantId: string): Promise<Set<string>> {
 }
 
 /** Daftar acara ibadah berhalaman, lengkap dengan sesi latihan yang sudah dibentuk dan pilihan filter. `withProposals` (Penjadwal): tandai acara yang usulan lagunya menunggu. */
-export async function listEvents(tenantId: string, q: z.infer<typeof eventListQuery>, seeDrafts = true, withProposals = false) {
+export async function listEvents(tenantId: string, q: z.infer<typeof eventListQuery>, seeDrafts = true, withProposals = false, committee?: { ids: string[]; only: boolean }) {
   const pg = resolvePaging(q);
-  if (!seeDrafts && q.status === "DRAFT") return { ...pageOf([], 0, pg), options: { templates: [], rooms: [], years: [] } }; // draf tidak untuk Admin Tim
+  const draftIds = !seeDrafts ? committee?.ids ?? [] : []; // panitia melihat draf acaranya sendiri
+  if (!seeDrafts && q.status === "DRAFT" && !draftIds.length) return { ...pageOf([], 0, pg), options: { templates: [], rooms: [], years: [] } }; // draf tidak untuk Admin Tim
   const and: Prisma.EventWhereInput[] = [];
   const pending = withProposals ? await proposalEventIds(tenantId) : null;
+  if (committee?.only) and.push({ id: { in: committee.ids } }); // hanya panitia: acaranya saja
   if (q.roomId) and.push({ OR: [{ roomId: q.roomId }, { rehearsals: { some: { roomId: q.roomId, deletedAt: null } } }] });
   if (q.search) and.push({ OR: [{ title: { contains: q.search, mode: "insensitive" } }, { number: { contains: q.search, mode: "insensitive" } }] });
   const where: Prisma.EventWhereInput = {
     tenantId, deletedAt: null, kind: "IBADAH",
-    ...(q.status ? { status: q.status } : seeDrafts ? {} : { status: { not: "DRAFT" } }),
+    ...(q.status === "DRAFT" && !seeDrafts ? { status: "DRAFT", id: { in: draftIds } }
+      : q.status ? { status: q.status }
+      : seeDrafts ? {}
+      : draftIds.length ? { OR: [{ status: { not: "DRAFT" } }, { id: { in: draftIds } }] } : { status: { not: "DRAFT" } }),
     ...(q.templateId ? { templateId: q.templateId === "NONE" ? null : q.templateId } : {}),
     ...(q.rehearsal === "YES" ? { rehearsals: { some: { deletedAt: null } } } : {}),
     ...(q.rehearsal === "NO" ? { rehearsals: { none: { deletedAt: null } } } : {}),
