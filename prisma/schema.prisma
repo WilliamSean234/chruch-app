@@ -350,6 +350,7 @@ model Room {
   floor      Int? // lantai (mis. 4 untuk 401A); kosong = belum diisi
   isActive   Boolean            @default(true)
   isOnline   Boolean            @default(false) // ruangan maya "Online" untuk acara online; bukan ruangan fisik, tidak muncul di daftar ruangan, tidak memakai pemesanan
+  isExternal Boolean            @default(false) // tempat di luar gedung gereja (mis. Natal di gedung lain): satu baris per nama tempat, tidak muncul di daftar ruangan, tidak memakai pemesanan
   deletedAt  DateTime?
   events     Event[]
   templates  EventTemplate[]

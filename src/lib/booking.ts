@@ -56,6 +56,7 @@ export async function assertRoomUsable(tenantId: string, roomId: string) {
   const room = await prisma.room.findFirst({ where: { id: roomId, tenantId, deletedAt: null } });
   if (!room) throw notFound("Ruangan");
   if (room.isOnline) throw badRequest("Ruangan Online khusus acara online.");
+  if (room.isExternal) throw badRequest(`${room.name} adalah tempat di luar gereja, khusus acara yang diadakan di sana.`);
   if (!room.isActive) throw badRequest(`Ruangan ${room.name} sedang dinonaktifkan.`);
   return room;
 }

@@ -19,6 +19,8 @@ import SongsCard from "@/components/songs/SongsCard";
 import type { SetlistView } from "@/lib/setlist";
 import PublishPair, { type PublishChoice, type PublishPreview } from "./PublishPair";
 import EventLook from "./EventLook";
+import VenueInput from "./VenueInput";
+import { EXTERNAL_ROOM, cleanVenue, venueProblem } from "@/lib/venueRules";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceFromIds, audienceProblem, emptyAudience, type AudienceValue } from "@/lib/audienceForm";
@@ -31,7 +33,7 @@ type Seat = {
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; songs?: SetlistView | null; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
-  room: { id: string; name: string }; teams: { teamTypeId: string; name: string; extra?: boolean }[]; seats: Seat[];
+  room: { id: string; name: string; isExternal?: boolean }; teams: { teamTypeId: string; name: string; extra?: boolean }[]; seats: Seat[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
   online?: { isOnline: boolean; url: string | null; canSeeLink: boolean; speaker: { personId: string | null; name: string } | null; communities: { id: string; name: string }[]; visibleTo: string } | null;
@@ -75,7 +77,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const topRef = useRef<HTMLDivElement>(null);
   const [cancelReason, setCancelReason] = useState("");
   // form info
-  const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; mode: string; theme: string; padus: string; colorKey: string; marker: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", mode: "COUNT", theme: "", padus: "", colorKey: "", marker: "", onl: emptyOnline, aud: emptyAudience });
+  const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; venue: string; mode: string; theme: string; padus: string; colorKey: string; marker: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", venue: "", mode: "COUNT", theme: "", padus: "", colorKey: "", marker: "", onl: emptyOnline, aud: emptyAudience });
   const [base, setBase] = useState(f); // isi form terakhir dari server, untuk mengetahui ada perubahan atau tidak
   // form latihan
   const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; note: string; teamIds: string[] }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", note: "", teamIds: [] }); // teamIds kosong = semua tim
@@ -87,7 +89,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const det = a.data as Detail;
     setD(det);
     if (b.ok) setReh(b.data);
-    const form = { title: det.title, date: ymd(det.startsAt), start: hmInput(det.startsAt), end: hmInput(det.endsAt), roomId: det.isOnline ? "" : det.room.id, mode: det.attendanceMode, theme: det.theme ?? "", padus: det.padus ?? "", colorKey: det.colorKey ?? "", marker: det.marker ?? "", onl: onlineFromDto(det.online), aud: audienceFromIds(det.audience) };
+    const form = { title: det.title, date: ymd(det.startsAt), start: hmInput(det.startsAt), end: hmInput(det.endsAt), roomId: det.isOnline ? "" : det.room.isExternal ? EXTERNAL_ROOM : det.room.id, venue: det.room.isExternal ? det.room.name : "", mode: det.attendanceMode, theme: det.theme ?? "", padus: det.padus ?? "", colorKey: det.colorKey ?? "", marker: det.marker ?? "", onl: onlineFromDto(det.online), aud: audienceFromIds(det.audience) };
     setF(form); setBase(form);
   }, [eventId]);
 
@@ -147,7 +149,8 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   /** Tampilkan "Periksa sebelum menyimpan". Hasil null = kembali mengedit; selain itu alsoPair = pilihan untuk ibadah pasangan. */
   const askSummary = (data: SummaryData) => new Promise<{ alsoPair: boolean } | null>((resolve) => setSummary({ data, resolve }));
   const closeSummary = (r: { alsoPair: boolean } | null) => setSummary((cur) => { cur?.resolve(r); return null; });
-  const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? (id === d?.room.id ? d.room.name : "");
+  const roomName = (id: string) => (id === EXTERNAL_ROOM ? `Di luar gereja: ${cleanVenue(f.venue)}` : rooms.find((r) => r.id === id)?.name ?? (id === d?.room.id ? d.room.name : ""));
+  const roomLabel = (roomId: string, venue: string) => (roomId === EXTERNAL_ROOM ? `Di luar gereja: ${cleanVenue(venue)}` : roomName(roomId));
   const dateText = (ymdText: string) => (ymdText ? dayLong(`${ymdText}T12:00:00Z`) : "");
   const colorName = (k: string) => (k && k in EVENT_COLORS ? EVENT_COLORS[k as keyof typeof EVENT_COLORS].label : "Otomatis");
   const markerName = (k: string) => (k && k in EVENT_MARKERS ? EVENT_MARKERS[k as keyof typeof EVENT_MARKERS] : "Polos");
@@ -159,7 +162,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (f.title !== base.title) out.push({ label: "Judul", from: base.title, to: f.title });
     if (f.date !== base.date) out.push({ label: "Tanggal", from: dateText(base.date), to: dateText(f.date) });
     if (f.start !== base.start || f.end !== base.end) out.push({ label: "Jam", from: `${base.start}–${base.end}`, to: `${f.start}–${f.end}` });
-    if (f.roomId !== base.roomId && !f.onl.online) out.push({ label: "Ruangan", from: roomName(base.roomId), to: roomName(f.roomId) });
+    if ((f.roomId !== base.roomId || (f.roomId === EXTERNAL_ROOM && cleanVenue(f.venue) !== cleanVenue(base.venue))) && !f.onl.online) out.push({ label: "Ruangan", from: roomLabel(base.roomId, base.venue), to: roomLabel(f.roomId, f.venue) });
     if (JSON.stringify(f.onl) !== JSON.stringify(base.onl)) out.push({ label: "Online", from: base.onl.online ? "Online" : "Tatap muka", to: f.onl.online ? "Online (tautan dan pembicara diperbarui)" : "Tatap muka" });
     if (JSON.stringify(f.aud) !== JSON.stringify(base.aud)) out.push({ label: "Tujuan acara", to: "Peserta atau komunitas tujuan diubah" });
     if (f.theme !== base.theme) out.push({ label: "Tema", from: base.theme, to: f.theme });
@@ -175,14 +178,14 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (!d) return;
     const dur = diffMin(f.start, f.end);
     if (dur <= 0) return setBanner({ kind: "error", title: "Waktu tidak valid", message: "Jam selesai harus setelah jam mulai." });
-    const problem = onlineProblem(f.onl, "IBADAH") ?? audienceProblem(f.aud) ?? (!f.onl.online && !f.roomId ? "Pilih ruangan." : null);
+    const problem = onlineProblem(f.onl, "IBADAH") ?? audienceProblem(f.aud) ?? (!f.onl.online && !f.roomId ? "Pilih ruangan." : !f.onl.online && f.roomId === EXTERNAL_ROOM ? venueProblem(f.venue) : null);
     if (problem) return setBanner({ kind: "error", title: "Belum lengkap", message: problem });
     const changes = infoChanges();
     if (changes.length === 0) return;
     const timeMoved = f.date !== base.date || f.start !== base.start || f.end !== base.end;
     const effects: SummaryEffect[] = [];
     if (timeMoved && assignedCount > 0) effects.push({ tone: "warn", text: `${assignedCount} petugas yang sudah dijadwalkan ikut pindah jam. Perubahan ditolak bila ada yang bentrok.` });
-    if (f.roomId !== base.roomId && !f.onl.online) effects.push({ tone: "info", text: "Ruangan dicek terhadap acara lain pada jam yang sama." });
+    if (f.roomId !== base.roomId && !f.onl.online) effects.push({ tone: "info", text: f.roomId === EXTERNAL_ROOM ? "Acara di luar gereja: tidak memakai ruangan, jadi tidak ada cek bentrok ruangan." : "Ruangan dicek terhadap acara lain pada jam yang sama." });
     // tema dan padus biasanya sama untuk kedua ibadah: tanyakan apakah ikut disimpan di ibadah satunya
     const sharedChanged = f.theme !== base.theme || f.padus !== base.padus;
     const res = await askSummary({
@@ -191,7 +194,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     });
     if (!res) return;
     const alsoPair = !!d.pair && sharedChanged && res.alsoPair;
-    return run(() => callApi("PATCH", `/api/v1/events/${eventId}`, { title: f.title, date: f.date, startTime: f.start, durationMin: dur, ...(f.onl.online ? {} : { roomId: f.roomId }), ...onlineBody(f.onl, "IBADAH"), audienceCommunityIds: audienceBody(f.aud), attendanceMode: f.mode, theme: f.theme, padus: f.padus, colorKey: f.colorKey || null, marker: f.marker || null, alsoPair }), () => setSaved(true));
+    return run(() => callApi("PATCH", `/api/v1/events/${eventId}`, { title: f.title, date: f.date, startTime: f.start, durationMin: dur, ...(f.onl.online ? {} : f.roomId === EXTERNAL_ROOM ? { venue: cleanVenue(f.venue) } : { roomId: f.roomId }), ...onlineBody(f.onl, "IBADAH"), audienceCommunityIds: audienceBody(f.aud), attendanceMode: f.mode, theme: f.theme, padus: f.padus, colorKey: f.colorKey || null, marker: f.marker || null, alsoPair }), () => setSaved(true));
   };
 
   /** Pilihan untuk Ibadah Minggu 1 dan 2: true = berlaku di kedua ibadah, false = hanya ibadah ini (juga bila ditutup dengan Esc). */
@@ -389,7 +392,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   // ───────── latihan
   const openRehearsal = (s?: RehSession) =>
     setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.id, note: s.note ?? "", teamIds: s.teamTypeIds }
-      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: d?.room.id ?? rooms[0]?.id ?? "", note: "", teamIds: [] }); // bawaan: 3 hari sebelum ibadah (Kamis); latihan tidak boleh sesudah ibadah
+      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: (d && !d.room.isExternal ? d.room.id : rooms[0]?.id) ?? "", note: "", teamIds: [] }); // bawaan: 3 hari sebelum ibadah (Kamis); latihan tidak boleh sesudah ibadah
   const saveRehearsal = (ov?: { reason: string }): Promise<boolean> => {
     const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, roomId: rf.roomId, note: rf.note || null, teamTypeIds: rf.teamIds, override: ov };
     return run(
@@ -469,7 +472,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const bandShown = active === "petugas" && (!bandTab || bandTab.teamTypeId === curTeam);
   const dirtyOf = (keys: (keyof typeof f)[]) => keys.some((k) => JSON.stringify(f[k]) !== JSON.stringify(base[k])) && perms.editEvent && editable;
   const subTabs = [
-    { key: "dasar", label: "Dasar", dirty: dirtyOf(["title", "date", "start", "end", "roomId"]) },
+    { key: "dasar", label: "Dasar", dirty: dirtyOf(["title", "date", "start", "end", "roomId", "venue"]) },
     { key: "ibadah", label: "Ibadah", dirty: dirtyOf(["theme", "padus", "mode"]) },
     { key: "tampilan", label: "Tampilan", dirty: dirtyOf(["colorKey", "marker"]) },
     { key: "akses", label: "Akses", dirty: dirtyOf(["onl", "aud"]) },
@@ -626,9 +629,11 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   <select className={inputCls} value={f.roomId} disabled={!perms.editEvent || !editable} onChange={(e) => setF({ ...f, roomId: e.target.value })}>
                     {!f.roomId && <option value="">Pilih ruangan…</option>}
                     <RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === f.roomId)} />
+                    <option value={EXTERNAL_ROOM}>Di luar gereja…</option>
                   </select>
                 </label>
               ) : <p className="col-span-2 m-0 self-end rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--ink-2)]">Acara online, tidak memakai ruangan. Tautan ada di bagian Akses.</p>}
+              {!f.onl.online && f.roomId === EXTERNAL_ROOM && <VenueInput className="col-span-2" value={f.venue} disabled={!perms.editEvent || !editable} onChange={(v) => setF({ ...f, venue: v })} />}
             </div>
 
             {/* Ibadah */}

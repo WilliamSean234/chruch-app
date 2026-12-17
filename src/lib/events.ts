@@ -15,6 +15,7 @@ import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { eventYears } from "./years";
 import { afterResponse } from "./notify";
 import { notifySeatChange } from "./eventNotify";
+import { ensureExternalRoom } from "./venue";
 import { ensureOnlineRoom, NOT_ONLINE, onlineFields, onlineView, prepareOnline } from "./online";
 import { openOnlineUrl, openSpeaker } from "./meetingCrypto";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
@@ -33,7 +34,8 @@ export const eventCreateBody = z.object({
   date: z.string().regex(DATE_RE),
   startTime: z.string().regex(TIME_RE),
   durationMin: z.number().int().min(15).max(720).default(120),
-  roomId: z.string().uuid().optional(), // wajib kecuali acara online
+  roomId: z.string().uuid().optional(), // wajib kecuali acara online atau di luar gereja
+  venue: z.string().trim().max(80).optional(), // nama tempat bila acaranya di luar gedung gereja (tanpa roomId)
   ...onlineFields,
   audienceCommunityIds: audienceCommunityIds.optional(), // acara khusus komunitas; kosong = umum
   attendanceMode: z.enum(["COUNT", "NAMES"]).default("COUNT"),
@@ -51,6 +53,7 @@ export const eventUpdateBody = z.object({
   startTime: z.string().regex(TIME_RE).optional(),
   durationMin: z.number().int().min(15).max(720).optional(),
   roomId: z.string().uuid().optional(),
+  venue: z.string().trim().max(80).optional(), // pindah ke tempat di luar gereja; tidak dikirim = tidak diubah
   ...onlineFields,
   audienceCommunityIds: audienceCommunityIds.optional(), // tidak dikirim = tidak diubah; [] = jadikan acara umum
   attendanceMode: z.enum(["COUNT", "NAMES"]).optional(),
@@ -81,7 +84,7 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
   isOnline: e.isOnline, theme: e.theme, padus: e.padus, colorKey: e.colorKey, marker: e.marker, bandMode: e.bandMode, locked: isLockedByAge(e.startsAt),
   startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
   durationMin: Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000),
-  room: { id: e.room.id, name: e.room.name },
+  room: { id: e.room.id, name: e.room.name, isExternal: e.room.isExternal },
   templateId: e.templateId,
   teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId })), // extra = tim tambahan khusus acara ini
   seats: e.assignments.map((a) => ({
@@ -210,7 +213,7 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
       skip: pg.skip, take: pg.take,
     }),
     prisma.eventTemplate.findMany({ where: { tenantId, deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    prisma.room.findMany({ where: { tenantId, deletedAt: null, isOnline: false }, orderBy: [{ floor: { sort: "asc", nulls: "last" } }, { name: "asc" }], select: { id: true, name: true, floor: true } }),
+    prisma.room.findMany({ where: { tenantId, deletedAt: null, isOnline: false, isExternal: false }, orderBy: [{ floor: { sort: "asc", nulls: "last" } }, { name: "asc" }], select: { id: true, name: true, floor: true } }),
     eventYears(tenantId, "IBADAH"),
   ]);
   const [names, nums, labels] = await Promise.all([creatorNames(rows.map((e) => e.createdById)), rehearsalNumbers(tenantId, rows.map((e) => e.id)), rehearsalTeamLabels(tenantId, rows.flatMap((e) => e.rehearsals))]);
@@ -246,9 +249,10 @@ export async function createEvent(u: AuthUser, b: z.infer<typeof eventCreateBody
   const endsAt = addMinutes(startsAt, b.durationMin);
   // acara online: ruangan maya, tanpa cek bentrok dan tanpa pemesanan ruangan
   const online = !!b.online;
-  if (!online && !b.roomId) throw badRequest("Pilih ruangan.");
-  const roomId = online ? await ensureOnlineRoom(prisma, u.tenantId) : b.roomId!;
-  if (!online) {
+  const external = !online && !!b.venue?.trim(); // di luar gedung gereja: tempat bernama, tanpa cek bentrok dan tanpa pemesanan
+  if (!online && !external && !b.roomId) throw badRequest("Pilih ruangan.");
+  const roomId = online ? await ensureOnlineRoom(prisma, u.tenantId) : external ? await ensureExternalRoom(prisma, u.tenantId, b.venue!) : b.roomId!;
+  if (!online && !external) {
     await assertRoomUsable(u.tenantId, roomId);
     await assertRoomFree(u.tenantId, roomId, startsAt, endsAt);
   }
@@ -270,7 +274,7 @@ export async function createEvent(u: AuthUser, b: z.infer<typeof eventCreateBody
           assignments: { create: seats.map((s, i) => ({ tenantId: u.tenantId, ...s, sortOrder: i })) },
         },
       });
-      if (!online) await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "EVENT", sourceId: e.id });
+      if (!online && !external) await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "EVENT", sourceId: e.id });
       return e;
     }),
   );
@@ -287,8 +291,10 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
   const endsAt = addMinutes(startsAt, b.durationMin ?? curDuration);
   // online/offline: online memakai ruangan maya tanpa pemesanan; kembali ke offline wajib memilih ruangan fisik
   const willBeOnline = b.online ?? cur.isOnline;
-  if (!willBeOnline && cur.isOnline && !b.roomId) throw badRequest("Acara tidak lagi online: pilih ruangannya.");
-  const roomId = willBeOnline ? await ensureOnlineRoom(prisma, u.tenantId) : (b.roomId ?? cur.roomId);
+  if (!willBeOnline && cur.isOnline && !b.roomId && !b.venue?.trim()) throw badRequest("Acara tidak lagi online: pilih ruangannya.");
+  const venueGiven = !willBeOnline && !!b.venue?.trim(); // pindah (atau tetap) di tempat luar gereja
+  const roomId = willBeOnline ? await ensureOnlineRoom(prisma, u.tenantId) : venueGiven ? await ensureExternalRoom(prisma, u.tenantId, b.venue!) : (b.roomId ?? cur.roomId);
+  const willBeExternal = !willBeOnline && (venueGiven || (!b.roomId && cur.room.isExternal));
   const timeChanged = startsAt.getTime() !== cur.startsAt.getTime() || endsAt.getTime() !== cur.endsAt.getTime();
   const roomChanged = roomId !== cur.roomId;
   // online baru, atau tautan/pembicara/penerima diubah: isian divalidasi dan disegel. Acara yang sudah online dan hanya diubah jamnya tidak perlu mengirim ulang.
@@ -311,8 +317,8 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
   }
   // acara online tanpa sesi latihan: hapus dulu sesi latihan yang sudah ada sebelum menjadikannya online
   if (willBeOnline && !cur.isOnline && (await prisma.rehearsalSession.count({ where: { eventId: id, deletedAt: null } })) > 0) throw conflict("Acara ini punya sesi latihan. Online tidak memakai latihan: hapus sesi latihannya dulu.");
-  if (roomChanged && !willBeOnline) await assertRoomUsable(u.tenantId, roomId);
-  if ((timeChanged || roomChanged) && !willBeOnline) await assertRoomFree(u.tenantId, roomId, startsAt, endsAt, id);
+  if (roomChanged && !willBeOnline && !willBeExternal) await assertRoomUsable(u.tenantId, roomId);
+  if ((timeChanged || roomChanged) && !willBeOnline && !willBeExternal) await assertRoomFree(u.tenantId, roomId, startsAt, endsAt, id);
 
   await translateOverlap(
     () =>
@@ -321,7 +327,7 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
         if (willBeOnline && !cur.isOnline) await tx.eventAssignment.updateMany({ where: { eventId: id, rehearsalRequired: true }, data: { rehearsalRequired: false } });
         if (timeChanged || roomChanged) {
           await releaseBookings(tx, { sourceType: "EVENT", sourceId: id, resourceType: "ROOM" });
-          if (!willBeOnline) await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "EVENT", sourceId: id });
+          if (!willBeOnline && !willBeExternal) await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "EVENT", sourceId: id });
         }
         if (timeChanged) {
           // orang yang sudah dijadwalkan ikut pindah jam; bila ada yang bentrok, seluruh perubahan dibatalkan

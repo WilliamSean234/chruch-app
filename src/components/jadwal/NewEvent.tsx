@@ -10,6 +10,8 @@ import RoomOptions from "@/components/ui/RoomOptions";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
 import { audienceBody, audienceProblem, emptyAudience, type AudienceValue } from "@/lib/audienceForm";
+import VenueInput from "./VenueInput";
+import { EXTERNAL_ROOM, venueProblem } from "@/lib/venueRules";
 import EventLook, { emptyLook, type EventLookValue } from "./EventLook";
 import { emptyOnline, onlineBody, onlineProblem, type OnlineValue } from "@/lib/onlineForm";
 
@@ -41,7 +43,7 @@ export default function NewEvent() {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
 
-  const [k, setK] = useState({ title: "", date: today, start: "09:00", dur: 120, roomId: "", mode: "COUNT", theme: "", padus: "" });
+  const [k, setK] = useState({ title: "", date: today, start: "09:00", dur: 120, roomId: "", venue: "", mode: "COUNT", theme: "", padus: "" });
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [look, setLook] = useState<EventLookValue>(emptyLook);
 
@@ -75,7 +77,7 @@ export default function NewEvent() {
 
   async function createOneOff() {
     setBusy(true); setError("");
-    const r = await callApi("POST", "/api/v1/events", { title: k.title, date: k.date, startTime: k.start, durationMin: k.dur, ...(onl.online ? {} : { roomId: k.roomId }), ...onlineBody(onl, "IBADAH"), audienceCommunityIds: audienceBody(aud), attendanceMode: k.mode, theme: k.theme, padus: onl.online ? "" : k.padus, colorKey: look.colorKey || null, marker: look.marker || null, teamTypeIds: teamIds });
+    const r = await callApi("POST", "/api/v1/events", { title: k.title, date: k.date, startTime: k.start, durationMin: k.dur, ...(onl.online ? {} : k.roomId === EXTERNAL_ROOM ? { venue: k.venue } : { roomId: k.roomId }), ...onlineBody(onl, "IBADAH"), audienceCommunityIds: audienceBody(aud), attendanceMode: k.mode, theme: k.theme, padus: onl.online ? "" : k.padus, colorKey: look.colorKey || null, marker: look.marker || null, teamTypeIds: teamIds });
     setBusy(false);
     if (!r.ok) return setError(errMsg(r.data));
     router.push(`/jadwal/${r.data.id}`);
@@ -92,7 +94,7 @@ export default function NewEvent() {
       <Fab quick="create" actions={tab === "template"
         ? [{ key: "create", label: busy ? "Membuat…" : range ? "Buat jadwal" : "Buat dan buka", icon: "check", disabled: busy || !tplId, busy, onClick: () => { void generate(); } }]
         : [
-          { key: "create", label: busy ? "Membuat…" : "Buat dan buka", icon: "check", disabled: busy || !k.title.trim() || (!onl.online && !k.roomId) || !!(onlineProblem(onl, "IBADAH") ?? audienceProblem(aud)), busy, onClick: () => { void createOneOff(); } },
+          { key: "create", label: busy ? "Membuat…" : "Buat dan buka", icon: "check", disabled: busy || !k.title.trim() || (!onl.online && !k.roomId) || !!(onlineProblem(onl, "IBADAH") ?? audienceProblem(aud) ?? (!onl.online && k.roomId === EXTERNAL_ROOM ? venueProblem(k.venue) : null)), busy, onClick: () => { void createOneOff(); } },
           { key: "cancel", label: "Batal", icon: "cancel", tone: "neutral", href: "/jadwal" },
         ]} />
       {error && <p role="alert" className="rounded-xl bg-[#FBE4E4] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{error}</p>}
@@ -158,9 +160,10 @@ export default function NewEvent() {
             <AudienceFields value={aud} onChange={setAud} />
             {!onl.online && (
               <label className="flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
-                <select className={inputCls} value={k.roomId} onChange={(e) => setK({ ...k, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive)} /></select>
+                <select className={inputCls} value={k.roomId} onChange={(e) => setK({ ...k, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive)} /><option value={EXTERNAL_ROOM}>Di luar gereja…</option></select>
               </label>
             )}
+            {!onl.online && k.roomId === EXTERNAL_ROOM && <VenueInput value={k.venue} onChange={(v) => setK({ ...k, venue: v })} />}
             <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2">Kehadiran dicatat
               <select className={inputCls} value={k.mode} onChange={(e) => setK({ ...k, mode: e.target.value })}><option value="COUNT">Jumlah saja</option><option value="NAMES">Per nama</option></select>
             </label>
@@ -183,7 +186,7 @@ export default function NewEvent() {
               })}
             </div>
           </fieldset>
-          <div className="mt-5 flex gap-2.5 max-md:hidden"><button className={btnPrimary} disabled={busy || !k.title.trim() || (!onl.online && !k.roomId) || !!(onlineProblem(onl, "IBADAH") ?? audienceProblem(aud))} onClick={createOneOff}>{busy ? "Membuat…" : "Buat dan buka"}</button><Link href="/jadwal" className={`${btnGhost} inline-flex items-center`}>Batal</Link></div>
+          <div className="mt-5 flex gap-2.5 max-md:hidden"><button className={btnPrimary} disabled={busy || !k.title.trim() || (!onl.online && !k.roomId) || !!(onlineProblem(onl, "IBADAH") ?? audienceProblem(aud) ?? (!onl.online && k.roomId === EXTERNAL_ROOM ? venueProblem(k.venue) : null))} onClick={createOneOff}>{busy ? "Membuat…" : "Buat dan buka"}</button><Link href="/jadwal" className={`${btnGhost} inline-flex items-center`}>Batal</Link></div>
         </section>
       )}
     </div>
