@@ -144,7 +144,7 @@ export async function ensureFormat(tenantId: string, format: TeamFormat): Promis
       ids.set(c.key, found.id);
       byName.set(nm, found.id);
     } else {
-      const m = await prisma.ministry.create({ data: { tenantId, teamTypeId: team.id, name: c.ministry, sortOrder: 100 + i, bandOnly: !!c.bandOnly } });
+      const m = await prisma.ministry.create({ data: { tenantId, teamTypeId: team.id, name: c.ministry, sortOrder: 100 + i, bandOnly: !!c.bandOnly, rehearsalRequiredDefault: !!c.rehearsalRequired } });
       ids.set(c.key, m.id);
       byName.set(nm, m.id);
     }
@@ -423,7 +423,7 @@ export async function applyDate(u: AuthUser, formatKey: string, b: z.infer<typeo
       let o = (order._max.sortOrder ?? -1) + 1;
       if (!(await prisma.eventTeam.count({ where: { eventId: ev.id, teamTypeId: st.team.id } }))) await prisma.eventTeam.create({ data: { eventId: ev.id, teamTypeId: st.team.id } });
       await prisma.eventAssignment.createMany({
-        data: toAdd.map((c) => ({ tenantId: u.tenantId, eventId: ev!.id, teamTypeId: st.team.id, ministryId: st.ministries.get(c.key)!.id, slotNo: c.slotNo ?? 1, sortOrder: o++, rehearsalRequired: false })),
+        data: toAdd.map((c) => ({ tenantId: u.tenantId, eventId: ev!.id, teamTypeId: st.team.id, ministryId: st.ministries.get(c.key)!.id, slotNo: c.slotNo ?? 1, sortOrder: o++, rehearsalRequired: !!c.rehearsalRequired })),
       });
     }
 

@@ -21,6 +21,7 @@ export type FormatColumn = {
   slotNo?: number; // nomor kursi untuk posisi yang punya beberapa kursi (default 1)
   group?: string; // format Penatalayan: judul kelompok kolom di file ("Pemusik", "Backing Vocal"); kosong = kolom berdiri sendiri
   bandOnly?: boolean; // posisi band (bass, gitar, drum): tidak dipakai di ibadah No Band
+  rehearsalRequired?: boolean; // wajib latihan secara bawaan (mis. Soundman EBM)
   base?: string; // format Penatalayan: pengenal posisi dasar (lit, keyboard, gitar, singer, …)
 };
 
@@ -53,7 +54,7 @@ export const EBM_FORMAT: TeamFormat = {
   columns: [
     { key: "pic", label: "PIC", ministry: "PIC EBM", aliases: ["PIC", "PICEBM"] },
     { key: "cameramen", label: "CAMERAMEN", ministry: "Cameramen", aliases: ["CAMERAMEN", "CAMERAMAN", "KAMERAMEN", "KAMERAMAN", "KAMERA", "CAMERA"] },
-    { key: "soundman", label: "SOUNDMAN", ministry: "Soundman", aliases: ["SOUNDMAN", "SOUND", "SOUNDMEN"] },
+    { key: "soundman", label: "SOUNDMAN", ministry: "Soundman", rehearsalRequired: true, aliases: ["SOUNDMAN", "SOUND", "SOUNDMEN"] },
     { key: "lighting", label: "LIGHTING+LED", ministry: "Lighting+LED", aliases: ["LIGHTING+LED", "LIGHTING", "LIGHT", "LIGHTINGLED"] },
     { key: "easyworship", label: "EASY WORSHIP LED", ministry: "Easy Worship LED", aliases: ["EASYWORSHIPLED", "EASYWORSHIP", "EW", "EWLED"] },
     { key: "ppt", label: "PPT PROMPTER", ministry: "PPT Prompter", aliases: ["PPTPROMPTER", "PPT", "PROMPTER"] },

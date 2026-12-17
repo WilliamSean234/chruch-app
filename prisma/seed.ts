@@ -104,7 +104,7 @@ const TEAMS: {
   },
   {
     name: "Tim EBM",
-    ministries: [{ name: "LCD" }, { name: "Sound" }, { name: "Lighting" }, { name: "Multimedia" }],
+    ministries: [{ name: "LCD" }, { name: "Sound", rehearsalRequired: true }, { name: "Lighting" }, { name: "Multimedia" }], // saat latihan Sound wajib ikut; posisi EBM lain tidak harus
   },
   { name: "Usher", ministries: [{ name: "Usher" }] },
   { name: "Tim publikasi", core: false, ministries: [{ name: "Desain e-flyer" }] },
