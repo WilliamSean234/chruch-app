@@ -1,6 +1,6 @@
 /** Aturan renungan (murni, mudah diuji). */
 
-export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000, reflection: 600, prayer: 2000, shareLine: 300, option: 80, options: 4, answer: 500 } as const;
+export const DEVOTION_LIMITS = { title: 120, reference: 80, verse: 3000, body: 10000, reflection: 600, prayer: 2000, shareLine: 300, videoUrl: 300, videoNote: 500, option: 80, options: 4, answer: 500 } as const;
 
 /** Satu baris: spasi berlebih dirapikan. */
 export const tidyLine = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -46,12 +46,13 @@ export function dueForNotice(d: { status: string; publishAt: Date | null; notify
 }
 
 /**
- * Layar mode baca, berurutan. Ayat dan Renungan selalu ada; Refleksi, Doa, dan Bagikan hanya bila penulis mengisinya;
+ * Layar mode baca, berurutan. Ayat dan Renungan selalu ada; Video (setelah Renungan), Refleksi, Doa, dan Bagikan hanya bila penulis mengisinya;
  * Selesai selalu terakhir (di sini renungan ditandai sudah dibaca). Tanpa teks ayat, layar Ayat tetap memuat rujukannya.
  */
-export type ReaderStep = "ayat" | "isi" | "refleksi" | "doa" | "bagikan" | "selesai";
-export function readerSteps(d: { reflection: string; prayer: string; shareLine: string }): ReaderStep[] {
+export type ReaderStep = "ayat" | "isi" | "video" | "refleksi" | "doa" | "bagikan" | "selesai";
+export function readerSteps(d: { reflection: string; prayer: string; shareLine: string; videoUrl?: string }): ReaderStep[] {
   const steps: ReaderStep[] = ["ayat", "isi"];
+  if (d.videoUrl?.trim()) steps.push("video");
   if (d.reflection.trim()) steps.push("refleksi");
   if (d.prayer.trim()) steps.push("doa");
   if (d.shareLine.trim()) steps.push("bagikan");
@@ -135,3 +136,24 @@ export function pageTarget(tops: number[], heights: number[], viewport: number, 
   return progress >= threshold ? ends[o - 1]! : tops[o]!;
 }
 
+
+/**
+ * Tautan video: kosong = tanpa video. Alamat tanpa skema (mis. "youtu.be/abc") dilengkapi https://. Hanya http dan https yang diterima
+ * (bukan javascript: dan sejenisnya), harus punya nama situs bertitik, dan paling banyak DEVOTION_LIMITS.videoUrl. Tidak valid = null.
+ */
+export function cleanVideoUrl(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return "";
+  if (/\s/.test(s) || s.length > DEVOTION_LIMITS.videoUrl) return null;
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(javascript|data|vbscript|file|mailto|blob):/i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(full);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname.includes(".")) return null;
+    return u.toString();
+  } catch { return null; }
+}
+
+/** Nama situs untuk label tombol, mis. "youtube.com". */
+export function videoHost(url: string): string {
+  try { return new URL(url).hostname.replace(/^(www|m)\./i, ""); } catch { return ""; }
+}

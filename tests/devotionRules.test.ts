@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, firstVerse, stepPosition, pageTarget } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, firstVerse, stepPosition, pageTarget, cleanVideoUrl, videoHost } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -114,4 +114,29 @@ test("ayat pertama: judul perikop dan nomor ayat dibuang", () => {
   assert.equal(firstVerse("Kelahiran Yesus Kristus\n\n(18) Ayat satu. (19) Ayat dua."), "Ayat satu.");
   assert.equal(firstVerse("18 Ayat satu.\n19 Ayat dua."), "Ayat satu.");
   assert.equal(firstVerse("Ada 12 murid bersama-Nya."), "Ada 12 murid bersama-Nya.");
+});
+
+test("readerSteps: layar Video muncul sesudah Renungan hanya bila ada tautan", () => {
+  assert.deepEqual(readerSteps({ reflection: "", prayer: "", shareLine: "", videoUrl: "https://youtu.be/abc" }), ["ayat", "isi", "video", "selesai"]);
+  assert.deepEqual(readerSteps({ reflection: "a", prayer: "b", shareLine: "c", videoUrl: "  " }), ["ayat", "isi", "refleksi", "doa", "bagikan", "selesai"]);
+  assert.deepEqual(readerSteps({ reflection: "a", prayer: "", shareLine: "", videoUrl: "https://x.id/v" }), ["ayat", "isi", "video", "refleksi", "selesai"]);
+});
+
+test("cleanVideoUrl: kosong, dilengkapi https, dan menolak skema berbahaya", () => {
+  assert.equal(cleanVideoUrl("   "), "");
+  assert.equal(cleanVideoUrl("https://www.youtube.com/watch?v=abc"), "https://www.youtube.com/watch?v=abc");
+  assert.equal(cleanVideoUrl(" youtu.be/abc "), "https://youtu.be/abc");
+  assert.equal(cleanVideoUrl("http://example.com/v.mp4"), "http://example.com/v.mp4");
+  assert.equal(cleanVideoUrl("javascript:alert(1)"), null);
+  assert.equal(cleanVideoUrl("data:text/html,hi"), null);
+  assert.equal(cleanVideoUrl("ftp://example.com/v"), null);
+  assert.equal(cleanVideoUrl("bukan tautan"), null);
+  assert.equal(cleanVideoUrl("localhost"), null);
+  assert.equal(cleanVideoUrl(`https://example.com/${"a".repeat(300)}`), null);
+});
+
+test("videoHost: nama situs tanpa www", () => {
+  assert.equal(videoHost("https://www.youtube.com/watch?v=abc"), "youtube.com");
+  assert.equal(videoHost("https://youtu.be/abc"), "youtu.be");
+  assert.equal(videoHost("rusak"), "");
 });

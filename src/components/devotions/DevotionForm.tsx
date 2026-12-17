@@ -8,6 +8,7 @@ import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import Link from "next/link";
 import { themeColor } from "@/lib/devotionThemeColors";
+import { cleanVideoUrl } from "@/lib/devotionRules";
 import { dayLabel, timeLabel, type DevotionItem, type ThemeItem } from "./devotionUi";
 import DevotionReader from "./DevotionReader";
 import { useDraftGuard } from "./useDraftGuard";
@@ -45,6 +46,8 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const [options, setOptions] = useState<string[]>(initial?.reflectionOptions ?? []);
   const [prayer, setPrayer] = useState(initial?.prayer ?? "");
   const [shareLine, setShareLine] = useState(initial?.shareLine ?? "");
+  const [videoUrl, setVideoUrl] = useState(initial?.videoUrl ?? "");
+  const [videoNote, setVideoNote] = useState(initial?.videoNote ?? "");
   const [preview, setPreview] = useState(false);
   const [date, setDate] = useState(initial?.date ?? today);
   const [time, setTime] = useState(initial?.time ?? "07:00");
@@ -54,13 +57,13 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const [error, setError] = useState<string | null>(null);
 
   // Tulisan disimpan otomatis di perangkat ini dan gerakan kembali (geser dari tepi layar) ditanyakan dulu.
-  const guard = useDraftGuard(`renungan:${initial?.id ?? "baru"}`, { title, reference, verseText, body, reflection, options, prayer, shareLine, date, time, notify, themeId });
+  const guard = useDraftGuard(`renungan:${initial?.id ?? "baru"}`, { title, reference, verseText, body, reflection, options, prayer, shareLine, videoUrl, videoNote, date, time, notify, themeId });
   const leaveTo = (url: string) => { guard.release(); if (guard.hasExtraEntry()) router.replace(url); else router.push(url); };
   const applyDraft = () => {
     const r = guard.restore;
     if (!r) return;
     setTitle(r.title); setReference(r.reference); setVerseText(r.verseText); setBody(r.body); setReflection(r.reflection); setOptions(r.options);
-    setPrayer(r.prayer); setShareLine(r.shareLine); setDate(r.date); setTime(r.time); setNotify(r.notify); setThemeId(r.themeId);
+    setPrayer(r.prayer); setShareLine(r.shareLine); setVideoUrl(r.videoUrl ?? ""); setVideoNote(r.videoNote ?? ""); setDate(r.date); setTime(r.time); setNotify(r.notify); setThemeId(r.themeId);
     guard.discardRestore();
   };
   const cancel = async () => {
@@ -71,7 +74,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
   const save = async (mode: "DRAFT" | "SCHEDULE") => {
     setError(null);
     setBusy(true);
-    const payload = { title, reference, verseText, body, reflection, reflectionOptions: reflection.trim() ? options : [], prayer, shareLine, mode, date: mode === "SCHEDULE" ? date : null, time: mode === "SCHEDULE" ? time : null, notify, themeId };
+    const payload = { title, reference, verseText, body, reflection, reflectionOptions: reflection.trim() ? options : [], prayer, shareLine, videoUrl, videoNote: videoUrl.trim() ? videoNote : "", mode, date: mode === "SCHEDULE" ? date : null, time: mode === "SCHEDULE" ? time : null, notify, themeId };
     const r = initial ? await callApi("PUT", `/api/v1/devotions/${initial.id}`, payload) : await callApi("POST", "/api/v1/devotions", payload);
     setBusy(false);
     if (!r.ok) { setError(errMsg(r.data)); return; }
@@ -140,12 +143,22 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
         <textarea aria-label="Isi renungan" value={body} onChange={(e) => setBody(e.target.value)} maxLength={10000} rows={9} className={`${area} lg:min-h-[300px]`} />
         <span className="text-right text-xs font-semibold text-[var(--ink-2)]">{body.length}/10000</span>
       </Part>
+
+      <Part n={3} title="Video" optional hint="Tautan video pendamping (mis. YouTube). Muncul sebagai layar sesudah Renungan. Kosong = layar ini tidak ditampilkan.">
+        <label className="flex flex-col gap-1.5"><span className={label}>Tautan video</span>
+          <input type="url" inputMode="url" aria-label="Tautan video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} maxLength={300} placeholder="https://www.youtube.com/watch?v=…" className={inputCls} /></label>
+        {videoUrl.trim() && (
+          <label className="flex flex-col gap-1.5"><span className={label}>Tentang video ini</span>
+            <textarea aria-label="Penjelasan video" value={videoNote} onChange={(e) => setVideoNote(e.target.value)} maxLength={500} rows={3} placeholder="Mis. Kesaksian singkat Pdt. Budi tentang percaya di tengah badai (5 menit)." className={area} />
+            <span className="text-right text-xs font-semibold text-[var(--ink-2)]">{videoNote.length}/500</span></label>
+        )}
+      </Part>
       </div>
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
 
-      <Part n={3} title="Refleksi" optional hint="Satu pertanyaan untuk direnungkan pembaca. Kosong = layar ini tidak ditampilkan. Pembaca bisa mengetuk salah satu pilihan jawaban (bila Anda menambahkannya) atau menulis jawaban sendiri; jawabannya hanya bisa dilihat pembacanya sendiri.">
+      <Part n={4} title="Refleksi" optional hint="Satu pertanyaan untuk direnungkan pembaca. Kosong = layar ini tidak ditampilkan. Pembaca bisa mengetuk salah satu pilihan jawaban (bila Anda menambahkannya) atau menulis jawaban sendiri; jawabannya hanya bisa dilihat pembacanya sendiri.">
         <textarea aria-label="Refleksi" value={reflection} onChange={(e) => setReflection(e.target.value)} maxLength={600} rows={3} placeholder="Mis. Di bagian hidup mana Anda perlu mempercayakan badai itu kepada Tuhan hari ini?" className={area} />
       
         <div className="flex flex-col gap-2">
@@ -161,11 +174,11 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
         </div>
       </Part>
 
-      <Part n={4} title="Doa" optional hint="Doa penutup. Kosong = layar ini tidak ditampilkan.">
+      <Part n={5} title="Doa" optional hint="Doa penutup. Kosong = layar ini tidak ditampilkan.">
         <textarea aria-label="Doa" value={prayer} onChange={(e) => setPrayer(e.target.value)} maxLength={2000} rows={4} placeholder="Mis. Tuhan, ajar kami tenang di tengah badai…" className={area} />
       </Part>
 
-      <Part n={5} title="Bagikan imanmu" optional hint="Satu kalimat yang pas dibagikan ke teman; pembaca membagikannya lewat tombol bagikan di kanan atas. Kosong = layar ini tidak ditampilkan.">
+      <Part n={6} title="Bagikan imanmu" optional hint="Satu kalimat yang pas dibagikan ke teman; pembaca membagikannya lewat tombol bagikan di kanan atas. Kosong = layar ini tidak ditampilkan.">
         <textarea aria-label="Bagikan imanmu" value={shareLine} onChange={(e) => setShareLine(e.target.value)} maxLength={300} rows={2} placeholder="Mis. Badai boleh datang, tetapi Tuhan tetap di perahu bersama kita." className={area} />
       </Part>
 
@@ -205,7 +218,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
       </div>
       {preview && (
         <DevotionReader preview onClose={() => setPreview(false)}
-          d={{ id: initial?.id ?? "pratinjau", title: title.trim() || "Judul renungan", reference: reference.trim(), verseText: verseText.trim(), body: body.trim(), reflection: reflection.trim(), reflectionOptions: options.map((o) => o.trim()).filter(Boolean), answer: null, prayer: prayer.trim(), shareLine: shareLine.trim(), state: "LIVE", publishAt: new Date().toISOString(), author: initial?.author ?? "Anda", theme: themes.find((t) => t.id === themeId) ?? null }} />
+          d={{ id: initial?.id ?? "pratinjau", title: title.trim() || "Judul renungan", reference: reference.trim(), verseText: verseText.trim(), body: body.trim(), reflection: reflection.trim(), reflectionOptions: options.map((o) => o.trim()).filter(Boolean), answer: null, prayer: prayer.trim(), shareLine: shareLine.trim(), videoUrl: cleanVideoUrl(videoUrl) ?? "", videoNote: videoNote.trim(), state: "LIVE", publishAt: new Date().toISOString(), author: initial?.author ?? "Anda", theme: themes.find((t) => t.id === themeId) ?? null }} />
       )}
     </form>
   );

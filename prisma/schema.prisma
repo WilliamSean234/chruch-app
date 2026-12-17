@@ -613,6 +613,8 @@ model Devotion {
   reflectionOptions String[] @default([]) // pilihan jawaban refleksi (0-4); pembaca juga boleh menjawab sendiri
   prayer      String    @default("") // doa (opsional)
   shareLine   String    @default("") // kalimat "Bagikan imanmu" (opsional)
+  videoUrl    String    @default("") // tautan video pendamping (opsional; http/https)
+  videoNote   String    @default("") // penjelasan singkat isi video (opsional; hanya dipakai bila ada tautan)
   body        String // isi renungan
   status      String    @default("DRAFT") // DRAFT | SCHEDULED
   publishAt   DateTime? @db.Timestamptz(3) // wajib bila SCHEDULED

@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { showToast } from "@/components/ui/Toast";
 import { themeColor } from "@/lib/devotionThemeColors";
-import { activeStep, pageTarget, readerSteps, stepPosition, type ReaderStep } from "@/lib/devotionRules";
+import { activeStep, cleanVideoUrl, pageTarget, readerSteps, stepPosition, videoHost, type ReaderStep } from "@/lib/devotionRules";
 import { drawCard, IMG_H, IMG_W, mixHex, type ShareContent } from "@/lib/devotionShareImage";
 import { dayLabel, sameDay, timeLabel, type DevotionItem } from "./devotionUi";
 
-export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "reflectionOptions" | "answer" | "prayer" | "shareLine" | "state" | "publishAt" | "author" | "theme" | "read">;
+export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "verseText" | "body" | "reflection" | "reflectionOptions" | "answer" | "prayer" | "shareLine" | "videoUrl" | "videoNote" | "state" | "publishAt" | "author" | "theme" | "read">;
 export type NextItem = { id: string; title: string; reference: string; theme: { id: string; name: string; color: string } | null } | null;
 
 const DARK = "#0b0d16";
@@ -19,7 +19,7 @@ const ANGLES = [160, 200, 150, 190, 170, 210];
 
 const mix = (color: string, pct: number, base = DARK) => `color-mix(in srgb, ${color} ${pct}%, ${base})`;
 
-const LABEL: Record<ReaderStep, string> = { ayat: "Ayat", isi: "Renungan", refleksi: "Refleksi", doa: "Doa", bagikan: "Bagikan imanmu", selesai: "Selesai" };
+const LABEL: Record<ReaderStep, string> = { ayat: "Ayat", isi: "Renungan", video: "Video", refleksi: "Refleksi", doa: "Doa", bagikan: "Bagikan imanmu", selesai: "Selesai" };
 
 /**
  * Mode baca renungan layar penuh ala cerita: geser ke atas untuk pindah layar (Ayat, Renungan, Refleksi, Doa, Bagikan imanmu, Selesai).
@@ -30,7 +30,8 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   const router = useRouter();
   const live = d.state === "LIVE" && !preview;
   const c = themeColor(d.theme ? d.theme.color : "gold");
-  const steps = useMemo(() => readerSteps(d), [d]);
+  const videoHref = cleanVideoUrl(d.videoUrl ?? "") || ""; // hanya http/https yang valid yang jadi layar Video
+  const steps = useMemo(() => readerSteps({ ...d, videoUrl: videoHref }), [d, videoHref]);
   const box = useRef<HTMLDivElement>(null);
   const refs = useRef<(HTMLElement | null)[]>([]);
   const segs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -138,7 +139,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
   // Gambar layar yang sedang tampil, dibuat ulang di kanvas (1080 x 1920). Layar Selesai membagikan layar Ayat.
   const cards = useRef(new Map<string, File>());
   const makeImage = useCallback(async (step: ReaderStep): Promise<File | null> => {
-    const key = step === "selesai" ? "ayat" : step;
+    const key = step === "selesai" || step === "video" ? "ayat" : step; // layar Video dan Selesai membagikan layar Ayat
     const hit = cards.current.get(key);
     if (hit) return hit;
     const when = d.publishAt ? dayLabel(d.publishAt) : "";
@@ -257,6 +258,22 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
                   <span className={kicker} style={{ color: accent }}>Renungan</span>
                   <h2 className="m-0 text-[26px] font-extrabold leading-tight tracking-tight">{d.title}</h2>
                   <div className="whitespace-pre-line text-[17px] font-medium leading-[1.75] text-white/90">{d.body}</div>
+                </div>
+              )}
+
+              {s === "video" && videoHref && (
+                <div className="flex flex-col gap-5">
+                  <span className={kicker} style={{ color: accent }}>Video</span>
+                  {d.videoNote && <p className="m-0 whitespace-pre-line text-[18px] font-medium leading-[1.7] text-white/90">{d.videoNote}</p>}
+                  <a href={videoHref} target="_blank" rel="noopener noreferrer" className="flex items-center gap-4 rounded-2xl border border-white/25 bg-white/10 p-4 hover:bg-white/15">
+                    <span className="grid size-14 flex-none place-items-center rounded-full bg-white text-[#161a33]" aria-hidden="true">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+                    </span>
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-[17px] font-extrabold leading-snug">Tonton video</span>
+                      <span className="truncate text-[13px] font-semibold text-white/70">{videoHost(videoHref)} · dibuka di tab baru</span>
+                    </span>
+                  </a>
                 </div>
               )}
 
