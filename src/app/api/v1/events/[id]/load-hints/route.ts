@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { handle, notFound } from "@/lib/errors";
+import { forbidden, handle, notFound } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
-import { canSeeDraftEvents, requirePermission } from "@/lib/rbac";
+import { can, canSeeDraftEvents } from "@/lib/rbac";
+import { ebmMemberTeamIds } from "@/lib/ebmAccess";
 import { eventLoadHints } from "@/lib/loadHints";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /** Petunjuk beban (tinggi/sedang/wajar) untuk orang-orang yang sudah dijadwalkan di acara ini; untuk ikon info di editor acara. */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
-  requirePermission(u, "assignment.write");
+  if (!can(u, "assignment.write") && !(await ebmMemberTeamIds(u)).length) throw forbidden(); // pengatur petugas, atau orang EBM
   const out = await eventLoadHints(u, (await params).id, canSeeDraftEvents(u));
   if (!out) throw notFound("Acara");
   return NextResponse.json(out);

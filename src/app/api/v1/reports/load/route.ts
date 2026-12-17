@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { forbidden, handle } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
-import { can } from "@/lib/rbac";
 import { audit } from "@/lib/audit";
 import { LIMITS, rateLimit } from "@/lib/rateLimit";
-import { listLoad, loadQuery, loadWorkbook } from "@/lib/loadReport";
+import { canViewLoad, listLoad, loadQuery, loadWorkbook } from "@/lib/loadReport";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -15,7 +14,7 @@ export const maxDuration = 30;
  */
 export const GET = handle(async (req: Request) => {
   const u = await requireUser(req);
-  if (!can(u, "assignment.write")) throw forbidden();
+  if (!(await canViewLoad(u))) throw forbidden();
   const q = loadQuery.parse(Object.fromEntries(new URL(req.url).searchParams));
   if (q.format !== "xlsx") return NextResponse.json(await listLoad(u, q));
 

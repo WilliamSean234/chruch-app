@@ -11,7 +11,7 @@ const query = z.object({ search: z.string().optional(), includeOthers: z.enum(["
 
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
-  requirePermission(u, "assignment.write");
+  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di server per kursi: assignment.write, atau orang EBM untuk tim EBM
   const { id, assignmentId } = await params;
   const q = query.parse(Object.fromEntries(new URL(req.url).searchParams));
   return NextResponse.json(await suggestForSeat(u, id, assignmentId, { search: q.search, includeOthers: q.includeOthers === "true" }));

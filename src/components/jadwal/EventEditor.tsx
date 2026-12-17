@@ -1,5 +1,6 @@
 "use client";
 
+import { isEbmFixedTeam } from "@/lib/ebmAccess";
 import Fab from "@/components/ui/Fab";
 import Link from "next/link";
 import { askConfirm } from "@/components/ui/Confirm";
@@ -51,7 +52,7 @@ type TeamFull = { id: string; name: string; ministries: { id: string; name: stri
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
 type Banner = { kind: "error" | "info"; title: string; message: string; override?: (reason: string) => Promise<void> };
 
-export type Perms = { editEvent: boolean; assign: boolean; rehearsal: boolean; publish: boolean; override: boolean; addPerson: boolean; scope: string[] | null };
+export type Perms = { editEvent: boolean; assign: boolean; rehearsal: boolean; publish: boolean; override: boolean; addPerson: boolean; scope: string[] | null; /** tim EBM: diatur semua orang EBM, Admin Tim EBM, dan Superadmin (Penjadwal hanya melihat); ebmAll = semua tim EBM, ebmTeams = id tim EBM yang boleh diatur */ ebmAll: boolean; ebmTeams: string[] };
 
 export default function EventEditor({ eventId, perms }: { eventId: string; perms: Perms }) {
   const [d, setD] = useState<Detail | null>(null);
@@ -106,8 +107,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
   }, [tab]);
 
+  const canHints = perms.assign || perms.ebmAll || perms.ebmTeams.length > 0;
   // Info jeda: dimuat ulang tiap daftar orang atau waktu acara berubah. Hanya untuk yang boleh mengatur petugas.
-  const hintKey = d && perms.assign ? `${d.startsAt}|${d.seats.map((s) => s.person?.id ?? "").filter(Boolean).sort().join(",")}` : "";
+  const hintKey = d && canHints ? `${d.startsAt}|${d.seats.map((s) => s.person?.id ?? "").filter(Boolean).sort().join(",")}` : "";
   useEffect(() => {
     if (!hintKey || !hintKey.split("|")[1]) { setHints(null); return; }
     let live = true;
@@ -120,7 +122,16 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
   const editable = !!d && d.status !== "CANCELLED" && !d.locked;
   const infoDirty = JSON.stringify(f) !== JSON.stringify(base);
-  const seatEditable = (s: Seat) => editable && perms.assign && (perms.scope === null || perms.scope.includes(s.teamTypeId));
+  /** Tim EBM diatur semua orang EBM (juga Admin Tim EBM dan Superadmin); Penjadwal dan lainnya hanya melihat. */
+  const ebmTeam = (teamTypeId: string) => { const t = d?.teams.find((x: { teamTypeId: string }) => x.teamTypeId === teamTypeId); return !!t && isEbmFixedTeam({ name: t.name, eventId: t.extra ? "x" : null }); };
+  const ebmMay = (teamTypeId: string) => perms.ebmAll || perms.ebmTeams.includes(teamTypeId);
+  const viewOnlyTeam = (teamTypeId: string) => ebmTeam(teamTypeId) && !ebmMay(teamTypeId);
+  const inScope = (teamTypeId: string) => perms.scope === null || perms.scope.includes(teamTypeId);
+  /** Isi, ganti, kosongkan, dan wajib latihan per kursi: tim EBM oleh orang EBM; tim lain oleh pengatur petugas sesuai timnya. */
+  const teamEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.assign && inScope(teamTypeId));
+  const seatEditable = (s: Seat) => teamEditable(s.teamTypeId);
+  /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM orang EBM. */
+  const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent);
 
   /** Jalankan aksi; tampilkan pesan bila gagal. `override` dipakai bila Superadmin boleh menembus bentrok. */
   async function run(fn: () => Promise<{ ok: boolean; status: number; data: any }>, onOk?: (data: any) => void, retry?: (reason: string) => Promise<void>): Promise<boolean> {
@@ -759,7 +770,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             const extra = !!t.extra;
             // tim khusus acara tidak ada di master: posisinya diambil dari kursi yang sudah ada
             const teamMin = extra ? [...new Map(t.seats.map((x) => [x.ministryId, { id: x.ministryId, name: x.ministryName }])).values()] : teams.find((x) => x.id === t.teamTypeId)?.ministries ?? [];
-            const mayEditTeam = editable && perms.assign && (perms.scope === null || perms.scope.includes(t.teamTypeId));
+            const mayEditTeam = teamEditable(t.teamTypeId);
             return (
               <section key={t.teamTypeId} className={`${card} ${active === "petugas" && curTeam === t.teamTypeId ? "" : "hidden"}`}>
                 <div className="flex flex-wrap items-center gap-3">
@@ -775,12 +786,12 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   {extra && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[#6F4304]" title="Tim ini hanya ada di acara ini dan tidak masuk daftar tim tetap">Khusus acara ini</span>}
                   {extra && perms.editEvent && editable && <button onClick={() => setRenaming({ id: t.teamTypeId, value: t.name })} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ganti nama</button>}
                   <span className="flex-1" />
-                  {perms.rehearsal && !d?.isOnline && mayEditTeam && t.seats.length > 0 && (
+                  {(perms.rehearsal || ebmTeam(t.teamTypeId)) && !d?.isOnline && mayEditTeam && t.seats.length > 0 && (
                     <label className="flex items-center gap-2.5 text-[12.5px] font-bold text-[var(--ink-2)]">Wajib latihan
                       <Switch checked={allReq} disabled={busy} onChange={(v) => void bulkRequired(t.teamTypeId, v, t.name)} label={`Wajib latihan semua posisi ${t.name}`} />
                     </label>
                   )}
-                  {perms.editEvent && editable && <button onClick={() => removeTeam(t.teamTypeId, t.name)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus tim</button>}
+                  {perms.editEvent && editable && !viewOnlyTeam(t.teamTypeId) && <button onClick={() => removeTeam(t.teamTypeId, t.name)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus tim</button>}
                 </div>
 
                 <div className="mt-3 flex flex-col divide-y divide-[var(--line-2)]">
@@ -793,7 +804,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-md:order-3 max-md:basis-full">
                             <span className="grid size-8 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-bold text-[var(--primary-ink)]" aria-hidden="true">{initials(s.person.name)}</span>
                             <span className="min-w-0 break-words text-sm font-bold">{s.person.name}</span>
-                            {perms.assign && hints && <HintIcon hint={hints.byPerson[s.person.id]} open={hintOpen.has(s.id)} onToggle={() => toggleHint(s.id)} label={s.person.name} />}
+                            {canHints && hints && <HintIcon hint={hints.byPerson[s.person.id]} open={hintOpen.has(s.id)} onToggle={() => toggleHint(s.id)} label={s.person.name} />}
                             {s.ministryName === "Pembicara" && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={s.person.originChurch ?? undefined}>{s.person.origin === "LUAR" ? <>Luar{s.person.originChurch && <span className="hidden md:inline"> · {s.person.originChurch}</span>}</> : "Dalam"}</span>}
                           </div>
                         ) : (
@@ -809,12 +820,12 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                             <button onClick={() => void assignSeat(s, null)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[var(--bg)]">Kosongkan</button>
                           </div>
                         )}
-                        {perms.rehearsal && !d?.isOnline && seatEditable(s) && (
+                        {(perms.rehearsal || ebmTeam(s.teamTypeId)) && !d?.isOnline && seatEditable(s) && (
                           <label className="flex items-center gap-2 text-xs font-bold text-[var(--ink-2)] max-md:order-5">Wajib latihan
                             <Switch checked={s.rehearsalRequired} disabled={busy} onChange={(v) => void setRequired(s.id, v).then((ok) => ok && showToast(v ? `Wajib latihan ${s.label}` : `Tidak wajib latihan ${s.label}`))} label={`Wajib latihan ${s.label}`} />
                           </label>
                         )}
-                        {perms.editEvent && editable && <button onClick={() => removeSeat(s.id, s.label)} aria-label={`Hapus posisi ${s.label}`} className="grid size-7 flex-none place-items-center rounded-lg max-md:order-2 text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
+                        {seatsStructEditable(t.teamTypeId) && <button onClick={() => removeSeat(s.id, s.label)} aria-label={`Hapus posisi ${s.label}`} className="grid size-7 flex-none place-items-center rounded-lg max-md:order-2 text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
                       </div>
                       {s.person && hints && hintOpen.has(s.id) && hints.byPerson[s.person.id] && <HintPanel hint={hints.byPerson[s.person.id]!} mediumDays={hints.rule.mediumDays} />}
                       {picker === s.id && (
@@ -824,9 +835,10 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   ))}
                 </div>
 
-                {perms.editEvent && editable && (
+                {viewOnlyTeam(t.teamTypeId) && <p className="m-0 mt-3 rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--ink-2)]">Tim EBM diatur oleh orang EBM. Anda hanya bisa melihatnya.</p>}
+                {seatsStructEditable(t.teamTypeId) && (
                   addSeatTeam === t.teamTypeId ? (
-                    <AddSeatForm extra={extra} ministries={teamMin} canCreate={perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />
+                    <AddSeatForm extra={extra} ministries={teamMin} canCreate={ebmTeam(t.teamTypeId) ? true : perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />
                   ) : (
                     <button onClick={() => setAddSeatTeam(t.teamTypeId)} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Tambah posisi</button>
                   )

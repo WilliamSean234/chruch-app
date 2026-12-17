@@ -1,3 +1,4 @@
+import { requireSeatTeam } from "./ebmAccess";
 import { z } from "zod";
 import { rehearsalNumbers } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
@@ -352,7 +353,7 @@ export async function setSeatRequired(u: AuthUser, eventId: string, assignmentId
   if (ev.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara"); // draf belum untuk Admin Tim
   const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId }, include: { person: true, ministry: { include: { teamType: true } } } });
   if (!seat) throw notFound("Kursi");
-  requireTeamAccess(u, seat.teamTypeId);
+  await requireSeatTeam(u, { id: seat.teamTypeId, name: seat.ministry.teamType.name, eventId: seat.ministry.teamType.eventId }, "rehearsal.write"); // tim EBM: orang EBM; Penjadwal hanya melihat
   if (seat.rehearsalRequired === required) return { changed: false };
 
   const sessions = (await prisma.rehearsalSession.findMany({ where: { eventId, deletedAt: null } })).filter((x) => inScope(x.teamTypeIds, seat.teamTypeId)); // hanya sesi yang melibatkan tim kursi ini

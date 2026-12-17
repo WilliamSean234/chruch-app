@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, notFound } from "./errors";
 import { personConflicts, promoteOrphanOverrides, rangesOverlap, releaseBookings, translateOverlap, type PersonConflict, type Range } from "./booking";
+import { requireSeatTeam } from "./ebmAccess";
 import { ebmOutsideWarning, judgePair, teamKind, type OutsideSeat } from "./seatRules";
 import { assertNotLocked, isEditable, isLockedByAge } from "./eventStatusFlow";
 import { audit } from "./audit";
@@ -23,11 +24,12 @@ export const assignBody = z.object({
   mirror: z.boolean().optional(),
 });
 
-async function loadSeat(u: AuthUser, eventId: string, assignmentId: string) {
+async function loadSeat(u: AuthUser, eventId: string, assignmentId: string, perm = "assignment.write") {
   const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId }, include: { ministry: { include: { teamType: true } }, event: true } });
   if (!seat) throw notFound("Kursi");
   if (seat.event.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara"); // draf belum untuk Admin Tim
-  requireTeamAccess(u, seat.teamTypeId); // Admin Tim hanya tim miliknya
+  // Admin Tim hanya tim miliknya; tim EBM diatur orang EBM (Penjadwal hanya melihat)
+  await requireSeatTeam(u, { id: seat.teamTypeId, name: seat.ministry.teamType.name, eventId: seat.ministry.teamType.eventId }, perm);
   return seat;
 }
 

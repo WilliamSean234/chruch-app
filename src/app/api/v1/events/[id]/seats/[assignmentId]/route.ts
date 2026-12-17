@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string; assignmentId: string }> };
 
 export const DELETE = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
-  requirePermission(u, "event.write");
+  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di addSeats/removeSeat: Penjadwal, atau Admin Tim EBM untuk tim EBM
   const { id, assignmentId } = await params;
   const alsoPair = new URL(req.url).searchParams.get("alsoPair") === "1";
   const e = await removeSeat(u, id, assignmentId, alsoPair);

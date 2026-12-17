@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string; assignmentId: string }> };
 /** Wajib / tidak wajib latihan untuk satu kursi. */
 export const PUT = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
-  requirePermission(u, "rehearsal.write");
+  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di server per kursi: rehearsal.write, atau orang EBM untuk tim EBM
   const { id, assignmentId } = await params;
   const b = requiredBody.parse(await req.json());
   const r = await setSeatRequired(u, id, assignmentId, b.required, b.override);

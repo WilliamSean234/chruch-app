@@ -1,3 +1,4 @@
+import { isEbmFixedTeam, requireEbmEdit } from "./ebmAccess";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { colorField, markerField } from "./eventLook";
@@ -10,7 +11,7 @@ import { isSundayPair } from "./seatRules";
 import { nextDocNumber } from "./docNumber";
 import { creatorNames } from "./creators";
 import { assertNotLocked, assertTransition, isEditable, isLockedByAge } from "./eventStatusFlow";
-import { canSeeDraftEvents, teamScope, type AuthUser } from "./rbac";
+import { canSeeDraftEvents, requirePermission, teamScope, type AuthUser } from "./rbac";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { eventYears } from "./years";
 import { afterResponse } from "./notify";
@@ -446,7 +447,10 @@ async function cleanupRemovedTeam(u: AuthUser, eventId: string, teamTypeId: stri
 
 /** Hapus tim dari acara beserta semua kursinya; pemakaian orang di kursi itu dilepas. */
 export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
+  requirePermission(u, "event.write"); // menghapus seluruh tim hanya untuk Penjadwal
   const ev = await loadEditable(u.tenantId, eventId);
+  const tt = await prisma.teamType.findFirst({ where: { id: teamTypeId, tenantId: u.tenantId }, select: { id: true, name: true, eventId: true } });
+  if (tt) await requireEbmEdit(u, tt); // tim EBM: Penjadwal hanya melihat
   const seats = await prisma.eventAssignment.findMany({ where: { eventId, teamTypeId }, select: { id: true, ministryId: true, slotNo: true, personId: true } });
   await prisma.$transaction(async (tx) => {
     if (seats.length) await releaseBookings(tx, { assignmentId: { in: seats.map((s) => s.id) } });
@@ -488,10 +492,24 @@ export async function createSeats(tenantId: string, ev: { id: string; isOnline: 
 }
 
 /** Tambah kursi (mis. Gitar 2). Tim induknya otomatis ikut ditambahkan ke acara. `alsoPair`: posisi yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
+/**
+ * Menambah atau menghapus posisi di acara: Penjadwal (event.write) untuk semua tim, kecuali tim EBM yang diatur orang EBM (Penjadwal hanya melihat).
+ * Tim EBM diatur semua orang EBM (juga Admin Tim EBM dan Superadmin); acara yang masih draf belum terlihat oleh yang bukan Penjadwal.
+ */
+async function requireSeatEdit(u: AuthUser, ev: { status: string }, team: { id: string; name: string; eventId: string | null }) {
+  if (isEbmFixedTeam(team)) {
+    await requireEbmEdit(u, team);
+    if (ev.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara");
+    return;
+  }
+  requirePermission(u, "event.write");
+}
+
 export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof seatBody>) {
   const ev = await loadEditable(u.tenantId, eventId);
-  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null, teamType: { OR: [{ eventId: null }, { eventId }] } } });
+  const m = await prisma.ministry.findFirst({ where: { id: b.ministryId, tenantId: u.tenantId, deletedAt: null, teamType: { OR: [{ eventId: null }, { eventId }] } }, include: { teamType: true } });
   if (!m) throw notFound("Posisi pelayanan");
+  await requireSeatEdit(u, ev, m.teamType);
   await createSeats(u.tenantId, ev, m, b.count, b.rehearsalRequired);
   const warnings: string[] = [];
   if (b.alsoPair) {
@@ -504,8 +522,9 @@ export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof s
 /** `alsoPair`: kursi yang sama (posisi dan nomor) di Ibadah Minggu pasangan ikut dihapus, hanya bila isinya sama dengan kursi ini. */
 export async function removeSeat(u: AuthUser, eventId: string, assignmentId: string, alsoPair = false) {
   const ev = await loadEditable(u.tenantId, eventId);
-  const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId } });
+  const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId }, include: { ministry: { include: { teamType: true } } } });
   if (!seat) throw notFound("Kursi");
+  await requireSeatEdit(u, ev, seat.ministry.teamType);
   await prisma.$transaction(async (tx) => {
     await releaseBookings(tx, { assignmentId });
     await tx.eventAssignment.delete({ where: { id: assignmentId } });

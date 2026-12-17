@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { forbidden } from "./errors";
-import { can, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
+import { can, teamScope, type AuthUser } from "./rbac";
+import { ebmMemberTeamIds } from "./ebmAccess";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { localParts, zonedToUtc } from "./time";
 import { sundayPair } from "./seatRules";
@@ -19,6 +20,7 @@ export const loadQuery = z
     from: z.string(),
     to: z.string(),
     team: z.string().uuid().optional(), // satu tim saja; kosong = semua tim yang boleh dilihat
+    all: z.enum(["1"]).optional(), // "1" = semua orang di semua tim (hanya untuk orang EBM, di samping tim mereka sendiri)
     sort: z.enum(["beban", "sedikit", "nama", "tingkat"]).default("beban"),
     level: z.enum(["TINGGI", "SEDANG", "WAJAR", "BELUM"]).optional(), // saring menurut tingkat beban; hanya untuk daftar di layar
     search: z.string().trim().max(80).optional(), // cari nama; hanya untuk daftar di layar
@@ -38,9 +40,24 @@ const MAX_SEATS = 20_000;
 /** Batas pencarian "terakhir bertugas sebelum periode" bagi yang belum bertugas. */
 const MAX_LAST_LOOKUP = 3_000;
 
-/** Yang boleh melihat: yang boleh mengatur petugas (Superadmin, Penjadwal, Admin Tim). */
-function requireAccess(u: AuthUser) {
-  if (!can(u, "assignment.write")) throw forbidden();
+/**
+ * Yang boleh melihat: yang boleh mengatur petugas (Superadmin, Penjadwal, Admin Tim) dan orang EBM.
+ * Cakupan: tim yang diatur (Admin Tim) ditambah tim EBM sendiri; orang EBM juga boleh memilih melihat semua orang (`all`).
+ */
+async function accessScope(u: AuthUser, all: boolean): Promise<{ own: string[] | null; scope: string[] | null; canAll: boolean }> {
+  const ebm = await ebmMemberTeamIds(u);
+  const manager = can(u, "assignment.write");
+  if (!manager && !ebm.length) throw forbidden();
+  const base = manager ? teamScope(u) : [];
+  const own = base === null ? null : [...new Set([...base, ...ebm])];
+  const canAll = own !== null && ebm.length > 0;
+  if (all && own !== null && !canAll) throw forbidden();
+  return { own, scope: all && canAll ? null : own, canAll };
+}
+
+/** Untuk rute: boleh membuka laporan ini (pengatur petugas atau orang EBM). */
+export async function canViewLoad(u: AuthUser): Promise<boolean> {
+  return can(u, "assignment.write") || (await ebmMemberTeamIds(u)).length > 0;
 }
 
 
@@ -98,9 +115,8 @@ async function rehearsalsOf(tenantId: string, teamFilter: string[] | null, range
  * Admin Tim hanya melihat tugas di timnya sendiri (cakupan tim), termasuk pada rincian dan jumlah total.
  */
 async function compute(u: AuthUser, q: LoadQuery) {
-  requireAccess(u);
-  const scope = teamScope(u);
-  if (q.team) requireTeamAccess(u, q.team);
+  const { own, scope, canAll } = await accessScope(u, q.all === "1");
+  if (q.team && own !== null && !own.includes(q.team)) throw forbidden("Anda tidak punya akses untuk tim ini.");
   const teamFilter: string[] | null = q.team ? [q.team] : scope;
   const gte = zonedToUtc(q.from, "00:00");
   const lte = zonedToUtc(q.to, "23:59");
@@ -122,7 +138,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
       take: MAX_SEATS + 1,
     }),
     prisma.teamType.findMany({
-      where: { tenantId: u.tenantId, deletedAt: null, eventId: null, ...(scope ? { id: { in: scope } } : {}) },
+      where: { tenantId: u.tenantId, deletedAt: null, eventId: null, ...(own ? { id: { in: own } } : {}) },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true },
     }),
@@ -222,7 +238,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
   }
 
   const { rows, summary } = buildLoad(seats, idle, lastBefore, q.sort, rule, prior, priorRehearsal, !!q.rehearsal);
-  return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
+  return { rows, summary, rule, teams, years, truncated, scoped: scope !== null, canAll, teamLabel: q.team ? teams.find((t) => t.id === q.team)?.name ?? "" : "" };
 }
 
 /** Daftar berhalaman untuk layar. */
@@ -237,6 +253,7 @@ export async function listLoad(u: AuthUser, q: LoadQuery) {
     rule: d.rule,
     canEditRule: canEditLoadRule(u),
     scoped: d.scoped,
+    canAll: d.canAll,
     truncated: d.truncated,
     options: { teams: d.teams, years: d.years },
   };

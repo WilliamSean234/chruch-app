@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
-  requirePermission(u, "event.write");
+  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di addSeats/removeSeat: Penjadwal, atau Admin Tim EBM untuk tim EBM
   const { id } = await params;
   const body = seatBody.parse(await req.json());
   const e = await addSeats(u, id, body);
