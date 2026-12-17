@@ -2,13 +2,13 @@ import Link from "next/link";
 import Fab from "@/components/ui/Fab";
 import { redirect } from "next/navigation";
 import AppShell, { currentUser } from "@/components/AppShell";
-import EventList from "@/components/jadwal/EventList";
-import SwapRequestsPanel from "@/components/jadwal/SwapRequestsPanel";
+import JadwalTabs from "@/components/jadwal/JadwalTabs";
 import { can, teamScope } from "@/lib/rbac";
 
-export default async function JadwalPage() {
+export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const u = await currentUser();
   if (!can(u, "assignment.write") && !can(u, "event.write")) redirect("/");
+  const { tab } = await searchParams;
   return (
     <AppShell
       active="jadwal" title="Jadwal acara" subtitle="Semua acara, dari draf sampai terbit"
@@ -22,8 +22,7 @@ export default async function JadwalPage() {
         </>
       }
     >
-      {can(u, "assignment.write") && <SwapRequestsPanel />}
-      <EventList scope={teamScope(u)} />
+      <JadwalTabs scope={teamScope(u)} canProposals={can(u, "event.write")} canSwap={can(u, "assignment.write")} initialTab={tab === "usulan" || tab === "pengganti" ? tab : "jadwal"} />
     </AppShell>
   );
 }

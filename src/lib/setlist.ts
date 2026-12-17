@@ -444,6 +444,28 @@ export async function pendingProposalCount(tenantId: string): Promise<number> {
   return prisma.setlistProposal.count({ where: { tenantId, status: "SUBMITTED", event: { deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gte: new Date() } } } });
 }
 
+/**
+ * Usulan lagu yang menunggu persetujuan (yang akan datang), terdekat dulu, untuk tab "Usulan lagu" di Jadwal acara. Hanya Penjadwal.
+ * Ibadah Minggu 1 dan 2 berbagi satu usulan dan tampil sebagai satu baris ("Ibadah Minggu I & II").
+ */
+export async function listPendingProposals(u: AuthUser) {
+  if (!can(u, "event.write")) throw forbidden("Usulan lagu hanya untuk Penjadwal.");
+  const rows = await prisma.setlistProposal.findMany({
+    where: { tenantId: u.tenantId, status: "SUBMITTED", event: { deletedAt: null, status: { not: "CANCELLED" }, endsAt: { gte: new Date() } } },
+    include: { event: { select: { id: true, title: true, status: true, startsAt: true, endsAt: true, templateId: true } } },
+  });
+  const names = await creatorNames(rows.map((r) => r.submittedById));
+  const items = await Promise.all(rows.map(async (r) => {
+    const pair = await findPairEvent(u.tenantId, r.event);
+    const events = [r.event, ...(pair ? [{ id: pair.id, title: pair.title, startsAt: pair.startsAt }] : [])].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    return {
+      eventId: r.eventId, title: pairTitle(events.map((e) => e.title)), startsAt: r.event.startsAt.toISOString(), endsAt: r.event.endsAt.toISOString(),
+      songs: storedSongs(r.songs).length, submittedBy: (r.submittedById && names.get(r.submittedById)) || null, submittedAt: r.submittedAt?.toISOString() ?? null,
+    };
+  }));
+  return { items: items.sort((a, b) => a.startsAt.localeCompare(b.startsAt)) };
+}
+
 /** Pilihan penerima untuk dialog "Bagikan": jumlah orang per kelompok dan keadaan daftar. Hanya untuk yang boleh menyusun. */
 export async function shareInfo(u: AuthUser, eventId: string) {
   const ctx = await ctxOf(u.tenantId, eventId);

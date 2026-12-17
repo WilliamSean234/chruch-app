@@ -19,7 +19,7 @@ type Item = {
  * Menyetujui = membuka acaranya lalu mengisi kursi itu dengan orang lain seperti biasa (bentrok dan aturan tetap diperiksa);
  * permintaan otomatis selesai begitu kursinya berganti. Menolak minta catatan singkat dan pelayan diberi tahu.
  */
-export default function SwapRequestsPanel() {
+export default function SwapRequestsPanel({ onCount }: { onCount?: (n: number) => void } = {}) {
   const [items, setItems] = useState<Item[]>([]);
   const [rejecting, setRejecting] = useState<Item | null>(null);
   const [note, setNote] = useState("");
@@ -30,6 +30,7 @@ export default function SwapRequestsPanel() {
     if (r.ok) setItems(r.data.items as Item[]);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { onCount?.(items.length); }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useOnBadgesChanged(load); // permintaan baru masuk atau sudah diputuskan di tempat lain: daftar ikut diperbarui
 
   if (items.length === 0 && !rejecting) return null;

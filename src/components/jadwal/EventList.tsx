@@ -38,7 +38,6 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
   const [roomId, setRoomId] = useState("");
   const [status, setStatus] = useState("");
   const [rehearsal, setRehearsal] = useState("");
-  const [songProposal, setSongProposal] = useState(""); // "PENDING" = hanya yang usulan lagunya menunggu
   const [order, setOrder] = useState("asc");
   const search = useDebounced(q.trim());
   const rows = useOpenRows(); // HP: baris acara yang dibuka
@@ -49,21 +48,19 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
   const toggleOne = (id: string) => setFlipped((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toggleAll = () => { setAllOpen((v) => !v); setFlipped(new Set()); };
 
-  const list = usePagedList<Row, { options: Options }>("/api/v1/events/list", { from, to, search, templateId, roomId, status, rehearsal, songProposal, order });
+  const list = usePagedList<Row, { options: Options }>("/api/v1/events/list", { from, to, search, templateId, roomId, status, rehearsal, order });
   const opts = list.data?.options;
-  const dirty = !!(q || templateId || roomId || status || rehearsal || songProposal || order !== "asc" || from !== def.from || to !== def.to);
-  const reset = () => { setQ(""); setTemplateId(""); setRoomId(""); setStatus(""); setRehearsal(""); setSongProposal(""); setOrder("asc"); setFrom(def.from); setTo(def.to); };
+  const dirty = !!(q || templateId || roomId || status || rehearsal || order !== "asc" || from !== def.from || to !== def.to);
+  const reset = () => { setQ(""); setTemplateId(""); setRoomId(""); setStatus(""); setRehearsal(""); setOrder("asc"); setFrom(def.from); setTo(def.to); };
 
   return (
     <div className="flex flex-col gap-4">
-      <FilterBar active={dirty} onReset={reset} moreCount={(roomId ? 1 : 0) + (rehearsal ? 1 : 0) + (songProposal ? 1 : 0) + (order !== "asc" ? 1 : 0)}
+      <FilterBar active={dirty} onReset={reset} moreCount={(roomId ? 1 : 0) + (rehearsal ? 1 : 0) + (order !== "asc" ? 1 : 0)}
         more={
           <>
             <FSelect label="Ruangan" value={roomId} onChange={setRoomId} allLabel="Semua ruangan"><RoomOptions rooms={opts?.rooms ?? []} /></FSelect>
             <FSelect label="Sesi latihan" value={rehearsal} onChange={setRehearsal} allLabel="Semua"
               options={[{ value: "YES", label: "Sudah ada latihan" }, { value: "NO", label: "Belum ada latihan" }]} />
-            <FSelect label="Usulan lagu" value={songProposal} onChange={setSongProposal} allLabel="Semua"
-              options={[{ value: "PENDING", label: "Menunggu persetujuan" }]} />
             <FSelect label="Urutan" value={order} onChange={(v) => setOrder(v || "asc")} allLabel="Terdekat dulu" options={[{ value: "desc", label: "Terjauh dulu" }]} />
           </>
         }>
@@ -99,7 +96,7 @@ export default function EventList({ scope = null }: { scope?: string[] | null })
                   title={<span className="inline-flex items-center gap-2"><span className="size-2 flex-none rounded-full" style={{ background: t.dot }} />{e.title}</span>}
                   sub={`${dayShort(e.startsAt)} · ${dot(hm(e.startsAt))}–${dot(hm(e.endsAt))} · ${e.room.name}`}
                   trailing={<span className="flex flex-col items-end gap-1"><span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.text}</span>{e.songProposal && <ProposalChip />}</span>}>
-                  {e.songProposal && <Detail label="Usulan lagu">Menunggu persetujuan Anda. Buka acara untuk meninjau.</Detail>}
+                  {e.songProposal && <Detail label="Usulan lagu">Menunggu persetujuan Anda. Buka acara lalu tab Lagu untuk meninjau.</Detail>}
                   <Detail label="Nomor">{e.number}</Detail>
                   <Detail label="Ruangan">{e.room.name}{e.room.floor !== null && ` · ${floorText(e.room.floor)}`}</Detail>
                   <Detail label="Kursi terisi">{e.seatsFilled}/{e.seatsTotal}</Detail>

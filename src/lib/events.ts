@@ -151,7 +151,6 @@ export const eventListQuery = z.object({
   templateId: z.union([z.string().uuid(), z.literal("NONE")]).optional(), // NONE = acara satu kali (bukan dari template)
   roomId: z.string().uuid().optional(), // ruangan acara, atau ruangan salah satu sesi latihannya
   rehearsal: z.enum(["YES", "NO"]).optional(), // sudah / belum punya sesi latihan
-  songProposal: z.enum(["PENDING"]).optional(), // hanya acara yang usulan lagunya menunggu persetujuan (untuk Penjadwal)
   search: z.string().trim().max(80).optional(),
   order: z.enum(["asc", "desc"]).default("asc"),
   ...pagingQuery,
@@ -187,7 +186,6 @@ export async function listEvents(tenantId: string, q: z.infer<typeof eventListQu
   if (!seeDrafts && q.status === "DRAFT") return { ...pageOf([], 0, pg), options: { templates: [], rooms: [], years: [] } }; // draf tidak untuk Admin Tim
   const and: Prisma.EventWhereInput[] = [];
   const pending = withProposals ? await proposalEventIds(tenantId) : null;
-  if (pending && q.songProposal === "PENDING") and.push({ id: { in: [...pending] } });
   if (q.roomId) and.push({ OR: [{ roomId: q.roomId }, { rehearsals: { some: { roomId: q.roomId, deletedAt: null } } }] });
   if (q.search) and.push({ OR: [{ title: { contains: q.search, mode: "insensitive" } }, { number: { contains: q.search, mode: "insensitive" } }] });
   const where: Prisma.EventWhereInput = {
