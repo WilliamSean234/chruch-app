@@ -12,7 +12,7 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("submit") }),
   z.object({ action: z.literal("withdraw") }),
   z.object({ action: z.literal("return"), note: z.string().trim().max(500).default("") }),
-  z.object({ action: z.literal("approve"), audience: z.enum(["ALL", "PW", "EBM", "USHER", "NONE"]) }),
+  z.object({ action: z.literal("approve"), audience: z.enum(["ALL", "PW", "EBM", "USHER", "NONE"]), /** lagu usulan (id perpustakaan) yang ditolak masuk perpustakaan */ rejectLibrary: z.array(z.string().uuid()).max(60).default([]) }),
 ]);
 
 /**
@@ -29,7 +29,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   if (b.action === "submit") payload = await submitProposal(u, id);
   else if (b.action === "withdraw") await withdrawProposal(u, id);
   else if (b.action === "return") { await returnProposal(u, id, b.note); payload = { note: !!b.note }; }
-  else { const r = await approveProposal(u, id, b.audience); payload = { songs: r.songs, audience: b.audience }; shared = r.shared; }
+  else { const r = await approveProposal(u, id, b.audience, b.rejectLibrary); payload = { songs: r.songs, audience: b.audience, newSongs: r.newSongs, rejected: r.rejected }; shared = r.shared; }
   await audit({ tenantId: u.tenantId, userId: u.userId, action: `event.songs.${b.action}`, entity: "Event", entityId: id, payload });
   return NextResponse.json({ songs: await getSetlist(u, id), shared });
 });

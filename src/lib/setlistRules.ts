@@ -112,6 +112,26 @@ const words = (t: string): string[] =>
 /** Kunci judul untuk mencegah dobel: tanpa huruf besar, aksen, tanda baca, dan spasi ("Be Still!" = "bestill"). */
 export const libraryKey = (title: string): string => words(title).join("");
 
+/** Versi arrangement pada judul: "Judul v.02". Lagu asli tanpa akhiran dihitung versi 1. */
+const VERSION_END = /\s+v\.\s*(\d{1,3})\s*$/i;
+export const versionParts = (title: string): { base: string; n: number | null } => {
+  const t = title.trim();
+  const m = VERSION_END.exec(t);
+  return m ? { base: t.slice(0, m.index).trim(), n: Number(m[1]) } : { base: t, n: null };
+};
+export const versionLabel = (n: number): string => `v.${String(n).padStart(2, "0")}`;
+export const versionedTitle = (base: string, n: number): string => `${base.trim()} ${versionLabel(n)}`;
+/** Nomor versi berikutnya untuk satu judul dasar, dari judul-judul yang sudah ada (resmi maupun usulan). Minimal 2, tidak pernah bentrok. */
+export function nextVersion(base: string, existingTitles: string[]): number {
+  const key = libraryKey(versionParts(base).base);
+  let max = 1;
+  for (const t of existingTitles) {
+    const p = versionParts(t);
+    if (libraryKey(p.base) === key) max = Math.max(max, p.n ?? 1);
+  }
+  return max + 1;
+}
+
 function editDistance(a: string, b: string): number {
   if (a === b) return 0;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);

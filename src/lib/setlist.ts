@@ -14,7 +14,7 @@ import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
 import { isLiturgos, type StaffAudience } from "./notifyAudience";
 import {
-  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, isLibrarySong, libraryKey, instrumentOfSeat, normalizeKey, normalizeYoutube,
+  CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, isLibrarySong, libraryKey, instrumentOfSeat, nextVersion, normalizeKey, normalizeYoutube, versionParts, versionedTitle,
 } from "./setlistRules";
 
 /**
@@ -50,6 +50,8 @@ const songBody = z.object({
   hymnCode: z.string().trim().max(LIMIT.hymnCode).default(""),
   /** Lagu di perpustakaan yang sama; tidak dikirim = tetap seperti sebelumnya. */
   libraryId: z.string().uuid().nullable().optional(),
+  /** Hanya untuk usulan Liturgos/WL: lagu ini versi arrangement baru dari lagu perpustakaan ini (judulnya otomatis jadi "Judul v.02", dst.). */
+  versionOf: z.string().uuid().nullable().optional(),
   chords: z.array(chordBody).max(MAX_CHORDS_PER_SONG).default([]),
 });
 export const setlistBody = z.object({
@@ -129,6 +131,8 @@ export type SetlistView = {
     id: string; position: number; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string; songKey: string; category: "HYMN" | "NON_HYMN"; hymnCode: string;
     /** Id lagu di perpustakaan (hanya untuk yang boleh menyusun). */
     libraryId: string | null;
+    /** PROPOSED = lagu ini baru diusulkan dan belum resmi masuk perpustakaan (menunggu Penjadwal). */
+    libStatus: "PROPOSED" | null;
     chords: { id: string; instrument: string; mine: boolean; url?: string }[];
   }[];
   version: string | null;
@@ -158,9 +162,11 @@ async function viewOf(u: AuthUser, ctx: Ctx, acc: Awaited<ReturnType<typeof acce
   ]);
   const nm = (id: string | null | undefined) => (id && names.get(id)) || null;
   const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
+  const wantedLib = [...new Set([...(ctx.proposal ? storedSongs(ctx.proposal.songs) : []), ...(ctx.setlist?.songs ?? [])].flatMap((x) => (x.libraryId ? [x.libraryId] : [])))];
+  const proposedLib = new Set((acc.canWrite || acc.canPropose) && wantedLib.length ? (await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, id: { in: wantedLib }, status: "PROPOSED" }, select: { id: true } })).map((x) => x.id) : []);
   const toView = (x: { id: string; title: string; artist: string | null; youtubeUrl: string | null; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string | null; songKey: string | null; category: string; hymnCode: string | null; libraryId: string | null; chords: { id: string; instrument: string; driveFileId: string }[] }, i: number, editor: boolean) => ({
     id: x.id, position: i + 1, title: x.title, artist: x.artist ?? "", youtubeUrl: x.youtubeUrl ?? "", arrangement: x.arrangement, medley: x.medley, medleyGroup: x.medley ? x.medleyGroup : null, note: x.note ?? "", songKey: x.songKey ?? "",
-    category: asCategory(x.category), hymnCode: x.hymnCode ?? "", libraryId: editor ? x.libraryId : null,
+    category: asCategory(x.category), hymnCode: x.hymnCode ?? "", libraryId: editor ? x.libraryId : null, libStatus: editor && x.libraryId && proposedLib.has(x.libraryId) ? "PROPOSED" as const : null,
     chords: x.chords.map((c) => ({ id: c.id, instrument: c.instrument, mine: chordIsMine(c.instrument, acc.instruments), ...(acc.penjadwal ? { url: driveLink(c.driveFileId) } : {}) })),
   });
   const proposalInfo: ProposalInfo | null = prop && seeProposal ? {
@@ -220,16 +226,28 @@ export type StoredSong = {
 type CurSong = { id: string; libraryId: string | null; chords: { id: string; driveFileId: string }[] };
 
 /** Rapikan dan periksa isian lagu dari klien: tautan YouTube dan Drive, nada dasar, kategori, kode hymn, medley, dan tautan ke perpustakaan. `cur` = lagu tersimpan (daftar terbit atau usulan) untuk mempertahankan chord lama. */
-async function normalizeSongs(u: AuthUser, raw: SetlistBody, cur: CurSong[]): Promise<StoredSong[]> {
+async function normalizeSongs(u: AuthUser, raw: SetlistBody, cur: CurSong[], proposalOwner?: string): Promise<StoredSong[]> {
   const curSongs = new Map(cur.map((s) => [s.id, s]));
   const wantedChords = raw.songs.flatMap((s) => s.chords.flatMap((c) => (c.libraryChordId ? [c.libraryChordId] : [])));
   const libChords = new Map((wantedChords.length ? await prisma.libraryChord.findMany({ where: { tenantId: u.tenantId, id: { in: wantedChords } }, select: { id: true, driveFileId: true } }) : []).map((c) => [c.id, c.driveFileId]));
   const wantedSongs = [...new Set(raw.songs.flatMap((s) => (s.libraryId ? [s.libraryId] : [])))];
-  const libSongs = new Set((wantedSongs.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, id: { in: wantedSongs } }, select: { id: true } }) : []).map((x) => x.id));
+  // Hanya lagu resmi yang bisa ditautkan; lagu usulan hanya oleh usulan yang membawanya (Liturgos/WL dan Penjadwal yang meninjaunya).
+  const libSongs = new Set((wantedSongs.length ? await prisma.librarySong.findMany({
+    where: { tenantId: u.tenantId, id: { in: wantedSongs }, OR: [{ status: "APPROVED" }, ...(proposalOwner ? [{ status: "PROPOSED", proposalEventId: proposalOwner }] : [])] }, select: { id: true },
+  }) : []).map((x) => x.id));
   const groups = canonMedleyGroups(raw.songs);
   // Judul yang persis sama dengan lagu di perpustakaan otomatis ditautkan, supaya riwayat pemakaiannya tidak hilang saat daftar ditempel ulang atau dibuat ulang.
   const keys = [...new Set(raw.songs.flatMap((s, i) => (!s.libraryId && isLibrarySong({ medley: s.medley, medleyGroup: groups[i] }) ? [libraryKey(s.title)] : [])).filter(Boolean))];
-  const byKey = new Map((keys.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, titleKey: { in: keys } }, select: { id: true, titleKey: true } }) : []).map((x) => [x.titleKey, x.id]));
+  const byKey = new Map((keys.length ? await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, status: "APPROVED", titleKey: { in: keys } }, select: { id: true, titleKey: true } }) : []).map((x) => [x.titleKey, x.id]));
+  // Judul tanpa akhiran versi yang keluarganya sudah punya versi (asli diganti nama jadi "Judul v.01") tertaut ke versi aslinya.
+  const lonely = keys.filter((k) => !byKey.has(k));
+  if (lonely.length) {
+    const fam = await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, status: "APPROVED", OR: lonely.map((k) => ({ titleKey: { startsWith: k } })) }, select: { id: true, title: true } });
+    for (const k of lonely) {
+      const hit = fam.map((f) => ({ id: f.id, v: versionParts(f.title) })).filter((f) => f.v.n !== null && libraryKey(f.v.base) === k).sort((a, b) => a.v.n! - b.v.n!)[0];
+      if (hit) byKey.set(k, hit.id);
+    }
+  }
   return raw.songs.map((s, i) => {
     const old = s.id ? curSongs.get(s.id) : undefined;
     const yt = s.youtubeUrl ? normalizeYoutube(s.youtubeUrl) : "";
@@ -308,6 +326,64 @@ const sameSongs = (a: StoredSong[], b: StoredSong[]) => normSig(a.map((s) => ({ 
 const withIds = (songs: StoredSong[]): (StoredSong & { id: string; chords: (StoredChord & { id: string })[] })[] =>
   songs.map((s) => ({ ...s, id: s.id ?? randomUUID(), chords: s.chords.map((c) => ({ ...c, id: c.id ?? randomUUID() })) }));
 
+/**
+ * Lagu baru dan versi arrangement baru dalam usulan masuk perpustakaan dengan status PROPOSED (lencana "Usulan") sampai Penjadwal menyetujui usulannya.
+ * - Lagu yang judulnya belum ada di perpustakaan: jadi lagu usulan dengan judulnya.
+ * - Lagu dengan `versionOf`: jadi lagu usulan "Judul v.NN" (nomor berikutnya otomatis, tanpa bentrok dengan versi resmi maupun usulan lain).
+ * - Lagu usulan milik usulan ini ikut diperbarui tiap disimpan; yang tidak dipakai lagi dihapus.
+ * Mengubah `songs` di tempat (judul dan libraryId lagu usulan).
+ */
+async function materializeProposed(u: AuthUser, owner: string, rawSongs: SetlistBody["songs"], songs: StoredSong[], baseline: { id?: string; title: string }[]) {
+  const tenantId = u.tenantId;
+  const linked = [...new Set(songs.flatMap((s) => (s.libraryId ? [s.libraryId] : [])))];
+  const rows = linked.length ? await prisma.librarySong.findMany({ where: { tenantId, id: { in: linked }, status: "PROPOSED", proposalEventId: owner }, select: { id: true, title: true, titleKey: true } }) : [];
+  const own = new Map(rows.map((r) => [r.id, r]));
+  // yang tidak dipakai lagi dibuang dulu, supaya judulnya bisa dipakai ulang di simpanan yang sama
+  await prisma.librarySong.deleteMany({ where: { tenantId, status: "PROPOSED", proposalEventId: owner, id: { notIn: [...own.keys()] } } });
+  const baseBy = new Map(baseline.flatMap((b) => (b.id ? [[b.id, b] as const] : [])));
+  let titles: string[] | null = null;
+  const dataOf = (s: StoredSong) => ({ artist: s.artist || null, youtubeUrl: s.youtubeUrl || null, defaultKey: s.songKey || null, category: s.category, hymnCode: hymnCodeFor(s.category, s.hymnCode) || null, arrangement: s.arrangement, editedById: u.userId, editedAt: new Date() });
+  const create = async (title: string, s: StoredSong) => {
+    try {
+      return (await prisma.librarySong.create({ data: { tenantId, title, titleKey: libraryKey(title), ...dataOf(s), status: "PROPOSED", proposalEventId: owner, proposedById: u.userId, proposedAt: new Date(), createdById: u.userId }, select: { id: true } })).id;
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002") throw conflict(`Lagu "${title}" sudah ada atau sedang diusulkan di acara lain. Pakai judul lain, atau tunggu Penjadwal memprosesnya.`);
+      throw e;
+    }
+  };
+  for (const [i, s] of songs.entries()) {
+    const r = rawSongs[i]!;
+    const mine = s.libraryId ? own.get(s.libraryId) : undefined;
+    if (mine) {
+      const isVersion = versionParts(mine.title).n !== null;
+      const title = isVersion ? mine.title : s.title;
+      if (!isVersion && libraryKey(title) !== mine.titleKey) {
+        const clash = await prisma.librarySong.findFirst({ where: { tenantId, titleKey: libraryKey(title), id: { not: mine.id } }, select: { id: true } });
+        if (clash) throw conflict(`Lagu "${title}" sudah ada di perpustakaan atau sedang diusulkan. Ambil dari perpustakaan, atau pakai "Usul arrangement baru".`);
+      }
+      await prisma.librarySong.update({ where: { id: mine.id }, data: { title, titleKey: libraryKey(title), ...dataOf(s) } });
+      s.title = title;
+      continue;
+    }
+    if (r.versionOf && s.libraryId === r.versionOf) {
+      const base = await prisma.librarySong.findFirst({ where: { id: r.versionOf, tenantId, status: "APPROVED" }, select: { title: true } });
+      if (!base) throw badRequest(`Lagu ${i + 1} tidak ada di perpustakaan, jadi versi barunya tidak bisa diusulkan.`);
+      titles ??= (await prisma.librarySong.findMany({ where: { tenantId }, select: { title: true } })).map((x) => x.title);
+      const root = versionParts(base.title).base.slice(0, LIMIT.title - 6).trim();
+      const title = versionedTitle(root, nextVersion(root, titles));
+      s.libraryId = await create(title, s);
+      s.title = title;
+      titles.push(title);
+      continue;
+    }
+    const was = s.id ? baseBy.get(s.id) : undefined;
+    if (!s.libraryId && isLibrarySong(s) && (!was || libraryKey(was.title) !== libraryKey(s.title))) {
+      s.libraryId = await create(s.title, s);
+      titles?.push(s.title);
+    }
+  }
+}
+
 /** Simpan usulan: Liturgos/WL menyusunnya (terkunci selama menunggu persetujuan), Penjadwal boleh mengubahnya saat meninjau. */
 async function saveProposal(u: AuthUser, eventId: string, ctx: Ctx, acc: Awaited<ReturnType<typeof accessOf>>, raw: SetlistBody): Promise<{ view: SetlistView | null; changed: { songs: number; chords: number } | null }> {
   const prop = ctx.proposal;
@@ -321,7 +397,8 @@ async function saveProposal(u: AuthUser, eventId: string, ctx: Ctx, acc: Awaited
   }
   const baseline = prop ? storedSongs(prop.songs) : live && live.status === "SHARED" ? live.songs : [];
   const cur: CurSong[] = baseline.map((s) => ({ id: s.id, libraryId: s.libraryId ?? null, chords: s.chords.map((c) => ({ id: c.id!, driveFileId: c.driveFileId })) }));
-  const songs = withIds(await normalizeSongs(u, raw, cur));
+  const songs = withIds(await normalizeSongs(u, raw, cur, ctx.canonicalId));
+  await materializeProposed(u, ctx.canonicalId, raw.songs, songs, baseline);
   const before = baseline.map((s, i, all) => ({ ...s, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", note: s.note ?? "", songKey: s.songKey ?? "", hymnCode: s.hymnCode ?? "", medleyGroup: canonMedleyGroups(all)[i]!, category: asCategory(s.category), libraryId: s.libraryId ?? null })) as StoredSong[];
   if ((prop || baseline.length > 0 ? sameSongs(before, songs) : songs.length === 0)) return { view: await getSetlist(u, eventId, { proposal: true }), changed: null };
 
@@ -406,16 +483,55 @@ export async function returnProposal(u: AuthUser, eventId: string, note: string)
 }
 
 /**
+ * Saat usulan disetujui: lagu usulan yang dipilih jadi resmi (status APPROVED), yang ditolak dihapus (lagunya tetap di daftar acara, tanpa tautan perpustakaan),
+ * dan sisa lagu usulan yang tidak dipakai lagi dibuang. Lagu asli yang kini punya saudara versi diganti nama menjadi "Judul v.01".
+ * `resolved`: id perpustakaan di usulan → id yang berlaku sekarang (null = tidak ada lagi).
+ */
+async function settleProposedSongs(u: AuthUser, owner: string, songs: StoredSong[], reject: Set<string>) {
+  const tenantId = u.tenantId;
+  const ids = [...new Set(songs.flatMap((x) => (x.libraryId ? [x.libraryId] : [])))];
+  const rows = ids.length ? await prisma.librarySong.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, title: true, status: true, proposalEventId: true } }) : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const resolved = new Map<string, string | null>(ids.map((id) => [id, byId.has(id) ? id : null]));
+  const approved = new Set<string>();
+  let rejected = 0;
+  for (const r of rows) {
+    if (r.status !== "PROPOSED" || r.proposalEventId !== owner) continue;
+    if (reject.has(r.id)) {
+      await prisma.librarySong.delete({ where: { id: r.id } });
+      resolved.set(r.id, null);
+      rejected++;
+      continue;
+    }
+    const v = versionParts(r.title);
+    if (v.n !== null) {
+      // versi baru resmi: lagu aslinya (tanpa akhiran versi) ikut jadi v.01
+      const orig = await prisma.librarySong.findFirst({ where: { tenantId, status: "APPROVED", titleKey: libraryKey(v.base) }, select: { id: true, title: true } });
+      const title = orig ? versionedTitle(versionParts(orig.title).base, 1) : "";
+      if (orig && !(await prisma.librarySong.findFirst({ where: { tenantId, titleKey: libraryKey(title) }, select: { id: true } }))) {
+        await prisma.librarySong.update({ where: { id: orig.id }, data: { title, titleKey: libraryKey(title), editedById: u.userId, editedAt: new Date() } });
+      }
+    }
+    await prisma.librarySong.update({ where: { id: r.id }, data: { status: "APPROVED", proposalEventId: null, editedById: u.userId, editedAt: new Date() } });
+    approved.add(r.id);
+  }
+  await prisma.librarySong.deleteMany({ where: { tenantId, status: "PROPOSED", proposalEventId: owner } });
+  return { resolved, approved, rejected };
+}
+
+/**
  * Penjadwal menyetujui usulan: isinya menggantikan daftar yang terbit, langsung dibagikan ke pelayan (dengan pilihan penerima notifikasi),
  * dan usulannya selesai. Sebelum ini pelayan hanya melihat daftar lama.
  */
-export async function approveProposal(u: AuthUser, eventId: string, audience: StaffAudience | "NONE") {
+export async function approveProposal(u: AuthUser, eventId: string, audience: StaffAudience | "NONE", rejectLibrary: string[] = []) {
   const { ctx, prop } = await proposerCtx(u, eventId, "PENJADWAL");
   if (prop.status !== "SUBMITTED") throw conflict("Usulan ini tidak sedang menunggu persetujuan.");
   const songs = storedSongs(prop.songs);
   if (songs.length === 0) throw conflict("Usulan ini belum berisi lagu.");
   if (!ctx.events.some((e) => e.status === "PUBLISHED")) throw conflict("Terbitkan jadwal acaranya dulu. Pelayan baru bisa melihat daftar lagu setelah acaranya terbit.");
   const now = new Date();
+  const lib = await settleProposedSongs(u, prop.eventId, songs, new Set(rejectLibrary));
+  for (const x of songs) x.libraryId = x.libraryId ? lib.resolved.get(x.libraryId) ?? null : null;
   let sid = ctx.setlist?.id;
   if (!sid) sid = (await prisma.eventSetlist.create({ data: { tenantId: u.tenantId, eventId: ctx.canonicalId, createdById: prop.createdById, editedById: u.userId, editedAt: now } })).id;
   await prisma.eventSong.deleteMany({ where: { setlistId: sid } });
@@ -427,6 +543,16 @@ export async function approveProposal(u: AuthUser, eventId: string, audience: St
     } });
   }
   await prisma.eventSetlist.update({ where: { id: sid }, data: { editedById: u.userId, editedAt: now } });
+  // chord yang dipakai lagu yang baru resmi ikut masuk ke perpustakaan
+  for (const x of songs) {
+    if (!x.libraryId || !lib.approved.has(x.libraryId) || x.chords.length === 0) continue;
+    const have = new Set((await prisma.libraryChord.findMany({ where: { songId: x.libraryId }, select: { driveFileId: true } })).map((c) => c.driveFileId));
+    for (const c of x.chords) {
+      if (have.has(c.driveFileId)) continue;
+      await prisma.libraryChord.create({ data: { tenantId: u.tenantId, songId: x.libraryId, instrument: c.instrument, songKey: x.songKey || null, driveFileId: c.driveFileId, createdById: u.userId } });
+      have.add(c.driveFileId);
+    }
+  }
   const shared = await shareSetlist(u, eventId, audience);
   await prisma.setlistProposal.delete({ where: { id: prop.id } });
   const key = `usulan-setuju:${ctx.canonicalId}:${now.getTime()}`;
@@ -436,7 +562,7 @@ export async function approveProposal(u: AuthUser, eventId: string, audience: St
       body: `${songs.length} lagu sudah terbit ke pelayan acara. Ketuk untuk melihatnya.`, url: sayaEventUrl(ctx.canonicalId, "lagu"),
     });
   });
-  return { songs: songs.length, shared };
+  return { songs: songs.length, shared, newSongs: lib.approved.size, rejected: lib.rejected };
 }
 
 /** Jumlah usulan yang menunggu persetujuan (untuk penanda di menu Penjadwal). */

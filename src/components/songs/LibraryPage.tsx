@@ -13,7 +13,7 @@ import { ArrangementEditor, CategoryChip, CategoryFilterBar, CategoryToggle, Hym
 
 const field = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)]";
 const lbl = "text-[12px] font-bold text-[var(--ink-2)]";
-type Filter = "all" | "chord" | "idle";
+type Filter = "all" | "chord" | "idle" | "proposed";
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; songKey: string; url: string; kept: boolean };
 type Form = { id?: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; category: SongCategory; hymnCode: string; arrangement: string[]; chords: DChord[] };
 
@@ -53,9 +53,10 @@ export default function LibraryPage() {
     const n = libraryKey(q);
     return (data?.songs ?? []).filter((s) => (!n || libraryKey(s.title).includes(n) || libraryKey(s.artist).includes(n) || libraryKey(s.hymnCode).includes(n))
       && (cat === "all" || s.category === cat)
-      && (filter === "all" || (filter === "chord" ? s.chords.length > 0 : s.usage.count === 0)))
+      && (filter === "all" || (filter === "proposed" ? s.status === "PROPOSED" : filter === "chord" ? s.chords.length > 0 : s.usage.count === 0)))
       .sort((a, b) => a.title.localeCompare(b.title, "id", { sensitivity: "base", numeric: true }));
   }, [data, q, filter, cat]);
+  const proposedCount = (data?.songs ?? []).filter((s) => s.status === "PROPOSED").length;
   const paging = useClientPaging(list);
   const [openInfo, setOpenInfo] = useState<Set<string>>(new Set()); // kartu yang infonya dibuka (HP)
   const toggleInfo = (id: string) => setOpenInfo((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -106,7 +107,7 @@ export default function LibraryPage() {
         </div>
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
           <CategoryFilterBar value={cat} onChange={setCat} />
-          <Segmented label="Tampilkan" value={filter} onChange={setFilter} options={[["all", "Semua"], ["chord", "Ada chord"], ["idle", "Tidak dipakai 4 bulan"]]} />
+          <Segmented label="Tampilkan" value={filter} onChange={setFilter} options={([["all", "Semua"], ["chord", "Ada chord"], ["idle", "Tidak dipakai 4 bulan"], ...(proposedCount ? [["proposed", `Usulan (${proposedCount})`]] : [])] as [Filter, string][])} />
           {(cat !== "all" || filter !== "all") && <button type="button" onClick={() => { setCat("all"); setFilter("all"); }} className="h-10 rounded-lg px-2 text-[13px] font-bold text-[var(--primary-ink)] underline">Atur ulang</button>}
         </div>
       </div>
@@ -168,7 +169,7 @@ export default function LibraryPage() {
             <div className="flex items-start gap-3">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <b className="break-words text-[15px] leading-snug">{s.title}</b>
-                <span><CategoryChip value={s.category} code={s.hymnCode} /></span>
+                <span className="flex flex-wrap items-center gap-1.5"><CategoryChip value={s.category} code={s.hymnCode} />{s.status === "PROPOSED" && <span className="rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-extrabold text-[#6F4304]" title="Diusulkan Liturgos/WL; masuk perpustakaan setelah Penjadwal menyetujui usulan acaranya">Usulan{s.proposedBy ? ` · ${s.proposedBy}` : ""}</span>}</span>
                 {s.artist && <span className={`${info ? "" : "hidden sm:inline"} text-[13px] font-semibold text-[var(--ink-2)]`}>{s.artist}</span>}
               </div>
               {s.defaultKey && <span className={`${info ? "" : "hidden sm:inline"} whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--primary-ink)]`}>Nada {s.defaultKey}</span>}

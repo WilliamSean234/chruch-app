@@ -15,16 +15,16 @@ import LibraryMatchDialog from "./LibraryMatchDialog";
 import { ArrangementEditor, CategoryToggle, HymnCodeField, KeySelect } from "./songUi";
 import type { SyncBody, SyncCandidate } from "@/lib/songLibrary";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
-import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, type SongCategory, type SongDraft } from "@/lib/setlistRules";
+import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, versionParts, type SongCategory, type SongDraft } from "@/lib/setlistRules";
 
 type DChord = { key: string; id?: string; instrument: string; custom: boolean; url: string; kept: boolean; /** chord dari perpustakaan (tautannya tidak pernah sampai ke layar) */ libraryChordId?: string };
-type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** kunci grup medley (lagu berkunci sama satu medley) */ group: string | null; note: string; songKey: string; category: SongCategory; /** kode hymn (opsional, hanya bila Hymn) */ hymnCode: string; /** lagu di perpustakaan yang sama (hanya terlihat oleh yang boleh menyusun) */ libraryId?: string | null; /** judul saat ditautkan; bila judul diubah jauh, tautannya dilepas */ linkTitle?: string; chords: DChord[]; open: boolean };
+type DSong = { key: string; id?: string; title: string; artist: string; youtubeUrl: string; arrangement: string[]; medley: boolean; /** kunci grup medley (lagu berkunci sama satu medley) */ group: string | null; note: string; songKey: string; category: SongCategory; /** kode hymn (opsional, hanya bila Hymn) */ hymnCode: string; /** lagu di perpustakaan yang sama (hanya terlihat oleh yang boleh menyusun) */ libraryId?: string | null; /** judul saat ditautkan; bila judul diubah jauh, tautannya dilepas */ linkTitle?: string; /** PROPOSED = lagu usulan yang belum resmi di perpustakaan */ libStatus?: "PROPOSED" | null; /** diusulkan sebagai versi arrangement baru dari lagu perpustakaan ini (belum disimpan) */ versionOf?: string | null; chords: DChord[]; open: boolean };
 
 let seq = 0;
 const nk = () => `k${++seq}`;
 const blank = (): DSong => ({ key: nk(), title: "", artist: "", youtubeUrl: "", arrangement: [], medley: false, group: null, note: "", songKey: "", category: "NON_HYMN", hymnCode: "", chords: [], open: true });
 const fromView = (v: SetlistView): DSong[] => v.songs.map((s) => ({
-  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, group: s.medley && s.medleyGroup != null ? `g${s.medleyGroup}` : null, note: s.note, songKey: s.songKey, category: s.category, hymnCode: s.hymnCode, libraryId: s.libraryId, linkTitle: s.title, open: false,
+  key: nk(), id: s.id, title: s.title, artist: s.artist, youtubeUrl: s.youtubeUrl, arrangement: s.arrangement, medley: s.medley, group: s.medley && s.medleyGroup != null ? `g${s.medleyGroup}` : null, note: s.note, songKey: s.songKey, category: s.category, hymnCode: s.hymnCode, libraryId: s.libraryId, libStatus: s.libStatus, linkTitle: s.title, open: false,
   // pelayan penyusun (bukan Penjadwal) tidak menerima tautannya: yang lama ditandai "tersimpan" dan dikirim tanpa url
   chords: s.chords.map((c) => ({ key: nk(), id: c.id, instrument: c.instrument, custom: !(INSTRUMENTS as readonly string[]).includes(c.instrument), url: c.url ?? "", kept: c.url === undefined })),
 }));
@@ -52,7 +52,8 @@ const gather = (songs: DSong[], group: string): DSong[] => {
 const toBody = (songs: DSong[]) => { const gn = groupNumbers(songs); return songs.map((s, i) => ({
   medleyGroup: gn[i],
   id: s.id, title: s.title.trim(), artist: s.artist.trim(), youtubeUrl: s.youtubeUrl.trim(), arrangement: s.arrangement, medley: s.medley, note: s.note.trim(), songKey: s.songKey, category: s.category, hymnCode: s.category === "HYMN" ? s.hymnCode.trim() : "",
-  ...(s.libraryId !== undefined ? { libraryId: s.libraryId && s.linkTitle && libraryKey(s.title) !== libraryKey(s.linkTitle) ? null : s.libraryId } : {}),
+  ...(s.libraryId !== undefined ? { libraryId: s.libraryId && !s.libStatus && !s.versionOf && s.linkTitle && libraryKey(s.title) !== libraryKey(s.linkTitle) ? null : s.libraryId } : {}),
+  ...(s.versionOf ? { versionOf: s.versionOf } : {}),
   chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument.trim(), url: c.url.trim() || undefined, libraryChordId: c.libraryChordId })),
 })); };
 const fmt = (iso: string) => `${dayShort(new Date(iso))} ${hm(iso)}`;
@@ -326,7 +327,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
             <div className="flex flex-col gap-2.5">
               {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Ambil dari perpustakaan, atau tambah satu per satu.</p>}
               {songs.map((s, i) => (
-                <SongEditor key={s.key} n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks}
+                <SongEditor key={s.key} n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks} proposing={isProp}
                   others={songs.flatMap((x, j) => (x.key !== s.key ? [{ key: x.key, n: numbering.shown[j]!, title: x.title.trim() }] : []))} partners={partnersOf(songs)[i]!.map((j) => ({ key: songs[j]!.key, n: numbering.shown[j]!, title: songs[j]!.title.trim() }))}
                   onPartners={(keys) => setPartners(s.key, keys)} onLeaveMedley={() => leaveMedley(s.key)}
                   onChange={(p) => patch(s.key, p)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
@@ -352,7 +353,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
       {pickOpen && <LibraryPicker inList={songs.flatMap((x) => (x.libraryId ? [x.libraryId] : []))} onPick={addFromLibrary} onClose={() => setPickOpen(false)} />}
       {match && <LibraryMatchDialog items={match.items} busy={matchBusy} onApply={(items) => closeMatch(items)} onSkip={() => { closeMatch(null); }} />}
       {summary && <SaveSummary data={summary.data} onConfirm={() => closeSummary(true)} onClose={() => closeSummary(false)} />}
-      {shareOpen && view && <ShareSongs eventId={eventId} approve={reviewing} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); if (reviewing) { onRefresh?.(); onClose(); } else await load(); }} />}
+      {shareOpen && view && <ShareSongs eventId={eventId} approve={reviewing} proposed={songs.flatMap((x) => (x.libStatus === "PROPOSED" && x.libraryId ? [{ libraryId: x.libraryId, title: x.title.trim(), isVersion: versionParts(x.title).n !== null }] : []))} title={pairTitle(view.services.map((s) => s.title))} onClose={() => setShareOpen(false)} onDone={async () => { setShareOpen(false); if (reviewing) { onRefresh?.(); onClose(); } else await load(); }} />}
       {returnOpen && (
         <Modal title="Kembalikan usulan" onClose={() => setReturnOpen(false)}
           footer={<>
@@ -372,10 +373,11 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
   );
 }
 
-function SongEditor({ n, label, s, last, canSeeLinks, others, partners, onPartners, onLeaveMedley, onChange, onUp, onDown, onRemove }: {
-  n: number; /** nomor tampil: angka, atau "M" untuk lanjutan medley (tanpa nomor baru) */ label: string; s: DSong; last: boolean; canSeeLinks: boolean; others: { key: string; n: number; title: string }[]; partners: { key: string; n: number; title: string }[]; onPartners: (keys: string[]) => void; onLeaveMedley: () => void; onChange: (p: Partial<DSong>) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
+function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partners, onPartners, onLeaveMedley, onChange, onUp, onDown, onRemove }: {
+  n: number; /** nomor tampil: angka, atau "M" untuk lanjutan medley (tanpa nomor baru) */ label: string; s: DSong; last: boolean; canSeeLinks: boolean; /** menyusun usulan: lagu baru dan versi arrangement baru boleh diusulkan */ proposing: boolean; others: { key: string; n: number; title: string }[]; partners: { key: string; n: number; title: string }[]; onPartners: (keys: string[]) => void; onLeaveMedley: () => void; onChange: (p: Partial<DSong>) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
 }) {
   const setChord = (key: string, p: Partial<DChord>) => onChange({ chords: s.chords.map((c) => (c.key === key ? { ...c, ...p } : c)) });
+  const isVersion = !!s.versionOf || (s.libStatus === "PROPOSED" && versionParts(s.title).n !== null); // judul versi diberi nomor otomatis
   return (
     <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
       <div className="flex items-center gap-2 bg-[#F7F8FC] px-3 py-2">
@@ -383,6 +385,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, others, partners, onPartne
           <span className="grid size-7 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-extrabold text-[var(--primary-ink)]" title={label === "M" ? "Lanjutan medley, tanpa nomor baru" : undefined}>{label}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-extrabold">{s.category === "HYMN" && s.hymnCode.trim() && <span className="mr-1.5 text-[11px] font-extrabold text-[#6F4304]">{s.hymnCode.trim()}</span>}{s.title.trim() || "Lagu baru"}</span>
+            {(s.libStatus === "PROPOSED" || s.versionOf) && <span className="inline-block w-fit rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-extrabold text-[#6F4304]">{isVersion ? "Versi baru · usulan" : "Lagu baru · usulan"}</span>}
             {(s.medley || !s.open) && <span className="flex min-w-0 items-center gap-1.5">{s.medley && <span className="flex-none rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]">Medley{partners.length ? ` + ${partners.map((p) => p.n).join(", ")}` : ""}</span>}{!s.open && <span className="min-w-0 truncate text-xs font-semibold text-[var(--ink-2)]">{[s.arrangement.length ? `${s.arrangement.length} bagian alur` : "", s.youtubeUrl.trim() ? "YouTube" : "", s.chords.length ? `${s.chords.length} chord` : ""].filter(Boolean).join(" · ") || "Belum ada alur, tautan, atau chord"}</span>}</span>}
           </span>
           <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${s.open ? "rotate-180" : ""}`}>▾</span>
@@ -394,12 +397,26 @@ function SongEditor({ n, label, s, last, canSeeLinks, others, partners, onPartne
       {s.open && (
         <div className="flex flex-col gap-3.5 p-3.5">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_150px]">
-            <label className="flex flex-col gap-1"><span className={lbl}>Judul lagu</span><input className={field} value={s.title} maxLength={LIMIT.title} onChange={(e) => onChange({ title: e.target.value })} placeholder="mis. Judul lagu atau Medley KJ. 99" autoFocus={!s.title} /></label>
+            <label className="flex flex-col gap-1"><span className={lbl}>Judul lagu</span><input className={field} value={s.title} maxLength={LIMIT.title} disabled={isVersion} onChange={(e) => onChange({ title: e.target.value })} placeholder="mis. Judul lagu atau Medley KJ. 99" autoFocus={!s.title} /></label>
             <label className="flex flex-col gap-1"><span className={lbl}>Penyanyi (opsional)</span><input className={field} value={s.artist} maxLength={LIMIT.artist} onChange={(e) => onChange({ artist: e.target.value })} /></label>
             <label className="flex flex-col gap-1"><span className={lbl}>Nada dasar (opsional)</span><KeySelect value={s.songKey} onChange={(k) => onChange({ songKey: k })} /></label>
           </div>
           <div className="flex flex-col gap-1"><span className={lbl}>Kategori</span><CategoryToggle value={s.category} onChange={(c) => onChange({ category: c })} className="sm:max-w-[300px]" /></div>
           <HymnCodeField category={s.category} value={s.hymnCode} onChange={(hymnCode) => onChange({ hymnCode })} />
+          {proposing && s.libraryId && !s.libStatus && !s.versionOf && (
+            <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--bg)] p-3">
+              <button type="button" onClick={() => onChange({ versionOf: s.libraryId, open: true })} className="h-10 w-fit rounded-xl border border-[var(--primary)] bg-white px-3.5 text-[13px] font-extrabold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Usul arrangement baru</button>
+              <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Untuk lagu ini dengan alur, tautan referensi, atau nada yang berbeda dari perpustakaan. Jadi versi baru (mis. "{versionParts(s.title).base} v.02") dan masuk perpustakaan setelah Penjadwal menyetujui.</span>
+            </div>
+          )}
+          {(s.versionOf || s.libStatus === "PROPOSED") && (
+            <div className="flex flex-col gap-1.5 rounded-xl border border-[#EBD9A8] bg-[#FFFBF2] p-3 text-[12.5px] font-semibold leading-relaxed text-[#6F4304]">
+              <span>{isVersion
+                ? "Ini usulan versi arrangement baru. Judulnya diberi nomor versi otomatis saat disimpan, dan lagu aslinya ikut menjadi v.01 setelah disetujui. Isi tautan referensi dan alur versi barunya di bawah."
+                : "Lagu ini belum ada di perpustakaan. Ia masuk perpustakaan setelah Penjadwal menyetujui usulan ini; sebelum itu hanya terlihat sebagai usulan."}</span>
+              {s.versionOf && <button type="button" onClick={() => onChange({ versionOf: null })} className="h-9 w-fit rounded-lg border border-[#E7D6A6] bg-white px-3 text-[12.5px] font-bold">Batalkan versi baru</button>}
+            </div>
+          )}
           <label className="flex flex-col gap-1"><span className={lbl}>Tautan YouTube (referensi)</span><input className={field} value={s.youtubeUrl} inputMode="url" onChange={(e) => onChange({ youtubeUrl: e.target.value })} placeholder="https://youtu.be/…" /></label>
 
           <ArrangementEditor value={s.arrangement} onChange={(arrangement) => onChange({ arrangement })} />
@@ -466,11 +483,12 @@ function SongEditor({ n, label, s, last, canSeeLinks, others, partners, onPartne
 type ShareInfo = { songs: number; shared: boolean; published: boolean; ended: boolean; services: { title: string; status: string }[]; notifiedAt: string | null; audiences: { audience: string; people: number; reachable: number }[] };
 
 /** Dialog "Bagikan ke pelayan": selalu meminta memilih siapa yang diberi tahu (atau tanpa notifikasi). */
-function ShareSongs({ eventId, title, approve = false, onClose, onDone }: { eventId: string; title: string; /** menyetujui usulan Liturgos/WL: daftar usulan menggantikan yang terbit lalu dibagikan */ approve?: boolean; onClose: () => void; onDone: () => Promise<void> }) {
+function ShareSongs({ eventId, title, approve = false, proposed = [], onClose, onDone }: { eventId: string; title: string; /** lagu usulan di daftar ini: Penjadwal memilih mana yang masuk perpustakaan */ proposed?: { libraryId: string; title: string; isVersion: boolean }[]; /** menyetujui usulan Liturgos/WL: daftar usulan menggantikan yang terbit lalu dibagikan */ approve?: boolean; onClose: () => void; onDone: () => Promise<void> }) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [err, setErr] = useState<string | null>(null); // gagal memuat
   const [postErr, setPostErr] = useState<string | null>(null); // gagal membagikan
   const [busy, setBusy] = useState(false);
+  const [skip, setSkip] = useState<Set<string>>(new Set()); // lagu usulan yang tidak dimasukkan ke perpustakaan
   useEffect(() => { void callApi("GET", `/api/v1/events/${eventId}/songs/share`).then((r) => (r.ok ? setInfo(r.data as ShareInfo) : setErr(errMsg(r.data)))); }, [eventId]);
 
   const options: NotifyOption[] = [
@@ -485,7 +503,7 @@ function ShareSongs({ eventId, title, approve = false, onClose, onDone }: { even
 
   const go = async (audience: string) => {
     setBusy(true); setPostErr(null);
-    const r = await (approve ? callApi("POST", `/api/v1/events/${eventId}/songs/proposal`, { action: "approve", audience }) : callApi("POST", `/api/v1/events/${eventId}/songs/share`, { audience }));
+    const r = await (approve ? callApi("POST", `/api/v1/events/${eventId}/songs/proposal`, { action: "approve", audience, rejectLibrary: [...skip] }) : callApi("POST", `/api/v1/events/${eventId}/songs/share`, { audience }));
     setBusy(false);
     if (!r.ok) { setPostErr(errMsg(r.data)); return; }
     const d = (approve ? { result: (r.data as { shared?: { result: unknown } }).shared?.result ?? null } : r.data) as { result: { total: number; sent: number; noAccount: number; noDevice: number; off: number; failed: number } | null };
@@ -500,6 +518,19 @@ function ShareSongs({ eventId, title, approve = false, onClose, onDone }: { even
   return (
     <NotifyChoice title={approve ? "Setujui dan bagikan" : info?.shared ? "Beri tahu pelayan" : "Bagikan ke pelayan"} options={options} blocked={blocked} busy={busy || (!info && !err)} error={postErr}
       lead={<>
+        {approve && proposed.length > 0 && (
+          <fieldset className="m-0 mb-2 flex flex-col gap-1.5 rounded-xl border border-[#EBD9A8] bg-[#FFFBF2] p-3">
+            <legend className="px-1 text-[12.5px] font-extrabold text-[#6F4304]">Masuk perpustakaan lagu</legend>
+            <p className="m-0 text-xs font-semibold leading-snug text-[#6F4304]">Lagu di bawah belum resmi ada di perpustakaan. Yang dicentang menjadi resmi bersama usulan ini; yang tidak dicentang tetap dipakai di daftar acara ini saja.</p>
+            {proposed.map((x) => (
+              <label key={x.libraryId} className="flex items-start gap-2.5 text-[13px] font-bold text-[var(--ink)]">
+                <input type="checkbox" className="mt-0.5 size-[18px] flex-none accent-[var(--primary)]" checked={!skip.has(x.libraryId)}
+                  onChange={() => setSkip((o) => { const n = new Set(o); if (n.has(x.libraryId)) n.delete(x.libraryId); else n.add(x.libraryId); return n; })} />
+                <span className="min-w-0 break-words">{x.title}<span className="ml-1.5 text-[11px] font-extrabold text-[#6F4304]">{x.isVersion ? "versi baru" : "lagu baru"}</span></span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <p className="m-0">{info?.shared ? <>Daftar lagu <b>{title}</b> sudah dibagikan. Pilih siapa yang dikabari tentang perubahannya.</> : <>Daftar lagu <b>{title}</b> akan terlihat oleh pelayan yang bertugas di acara ini. Pilih siapa yang diberi notifikasi.</>}</p>
         {info?.notifiedAt && <p className="m-0 mt-1 text-xs font-semibold">Terakhir diberi tahu: {fmt(info.notifiedAt)}</p>}
       </>}

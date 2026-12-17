@@ -961,6 +961,11 @@ model LibrarySong { // perpustakaan lagu gereja: satu baris per lagu (medley dim
   category    String  @default("NON_HYMN") // HYMN atau NON_HYMN
   hymnCode    String? // kode hymn terpisah dari judul (mis. "KPPK 326"); hanya untuk kategori HYMN, opsional
   arrangement String[] @default([]) // alur standar; bisa diubah per acara
+  /// APPROVED = lagu resmi perpustakaan; PROPOSED = usulan Liturgos/WL (lagu baru atau versi arrangement baru) yang menunggu persetujuan Penjadwal.
+  status      String   @default("APPROVED")
+  proposalEventId String? // usulan lagu (SetlistProposal.eventId) yang membawa lagu ini; hanya untuk status PROPOSED
+  proposedById String?
+  proposedAt  DateTime? @db.Timestamptz(3)
   createdById String?
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   editedById  String?
@@ -969,6 +974,7 @@ model LibrarySong { // perpustakaan lagu gereja: satu baris per lagu (medley dim
   uses        EventSong[]
 
   @@unique([tenantId, titleKey])
+  @@index([tenantId, status])
 }
 
 model LibraryChord { // chord PDF (Google Drive) untuk satu instrumen dan satu nada dasar; yang disimpan hanya id berkasnya

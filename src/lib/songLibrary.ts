@@ -22,15 +22,16 @@ import {
 
 async function access(u: AuthUser) {
   const penjadwal = can(u, "event.write");
-  if (penjadwal) return { penjadwal, canUse: true };
-  if (!u.personId) return { penjadwal, canUse: false };
+  if (penjadwal) return { penjadwal, canUse: true, liturgos: false };
+  if (!u.personId) return { penjadwal, canUse: false, liturgos: false };
   const seats = await prisma.eventAssignment.findMany({
     where: { tenantId: u.tenantId, personId: u.personId, ministry: { teamType: { eventId: null } } },
     select: { ministry: { select: { name: true } } },
     distinct: ["ministryId"],
   });
   const names = seats.map((s) => s.ministry.name.trim());
-  return { penjadwal, canUse: names.some((n) => n.toLowerCase() === "pic" || isLiturgos(n)) };
+  const liturgos = names.some((n) => isLiturgos(n));
+  return { penjadwal, canUse: liturgos || names.some((n) => n.toLowerCase() === "pic"), liturgos };
 }
 /** Boleh membuka perpustakaan lagu (Penjadwal, PIC, Liturgos/WL)? Dipakai menu dan halamannya. */
 export async function canOpenLibrary(u: AuthUser): Promise<boolean> {
@@ -94,14 +95,17 @@ export type LibraryChordView = { id: string; instrument: string; songKey: string
 export type LibrarySongView = {
   id: string; category: "HYMN" | "NON_HYMN"; /** kode hymn, mis. "KPPK 326" (hanya bila Hymn) */ hymnCode: string; title: string; artist: string; youtubeUrl: string; defaultKey: string; arrangement: string[];
   chords: LibraryChordView[]; usage: UsageSummary;
+  /** PROPOSED = usulan Liturgos/WL yang belum disetujui Penjadwal (lagu baru atau versi arrangement baru); belum resmi di perpustakaan. */
+  status: "APPROVED" | "PROPOSED"; proposedBy: string | null;
 };
 export type LibraryList = { canManage: boolean; /** hari sebelum acara untuk mengingatkan Liturgos/WL yang belum mengajukan lagu; kosong = mati (hanya Penjadwal) */ reminderDays: number | null; /** folder Drive induk semua chord; terlihat oleh Penjadwal */ folderUrl: string | null; /** hanya Superadmin yang boleh mengubah folder induk */ canEditFolder: boolean; songs: LibrarySongView[] };
 
-type SongRow = { id: string; category: string; hymnCode: string | null; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
-const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined): LibrarySongView => ({
+type SongRow = { id: string; category: string; hymnCode: string | null; title: string; artist: string | null; youtubeUrl: string | null; defaultKey: string | null; arrangement: string[]; status?: string; proposedById?: string | null; chords: { id: string; instrument: string; songKey: string | null; driveFileId: string }[] };
+const viewOf = (s: SongRow, canSeeLinks: boolean, uses: Use[] | undefined, names?: Map<string, string>): LibrarySongView => ({
   id: s.id, category: asCategory(s.category), hymnCode: hymnCodeFor(s.category, s.hymnCode), title: s.title, artist: s.artist ?? "", youtubeUrl: s.youtubeUrl ?? "", defaultKey: s.defaultKey ?? "", arrangement: s.arrangement,
   chords: s.chords.map((c) => ({ id: c.id, instrument: c.instrument, songKey: c.songKey ?? "", ...(canSeeLinks ? { url: driveLink(c.driveFileId) } : {}) })),
   usage: summarize(uses),
+  status: s.status === "PROPOSED" ? "PROPOSED" : "APPROVED", proposedBy: (s.proposedById && names?.get(s.proposedById)) || null,
 });
 const include = { chords: { orderBy: { createdAt: "asc" as const }, select: { id: true, instrument: true, songKey: true, driveFileId: true } } };
 
@@ -109,11 +113,14 @@ const include = { chords: { orderBy: { createdAt: "asc" as const }, select: { id
 export async function listLibrary(u: AuthUser): Promise<LibraryList> {
   const a = await requireUse(u);
   const [songs, uses, tenant] = await Promise.all([
-    prisma.librarySong.findMany({ where: { tenantId: u.tenantId }, include, orderBy: { title: "asc" } }),
+    // lagu usulan hanya terlihat oleh Penjadwal dan Liturgos/WL; PIC hanya melihat yang resmi
+    prisma.librarySong.findMany({ where: { tenantId: u.tenantId, ...(a.penjadwal || a.liturgos ? {} : { status: "APPROVED" }) }, include, orderBy: { title: "asc" } }),
     usesOf(u.tenantId),
     a.penjadwal ? prisma.tenant.findUnique({ where: { id: u.tenantId }, select: { chordFolderUrl: true, setlistReminderDays: true } }) : null,
   ]);
-  return { canManage: a.penjadwal, reminderDays: tenant?.setlistReminderDays ?? null, folderUrl: tenant?.chordFolderUrl ?? null, canEditFolder: isSuperadmin(u), songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id))) };
+  const { creatorNames } = await import("./creators");
+  const names = await creatorNames(songs.flatMap((x) => (x.proposedById ? [x.proposedById] : [])));
+  return { canManage: a.penjadwal, reminderDays: tenant?.setlistReminderDays ?? null, folderUrl: tenant?.chordFolderUrl ?? null, canEditFolder: isSuperadmin(u), songs: songs.map((s) => viewOf(s, a.penjadwal, uses.get(s.id), names)) };
 }
 
 export type LibraryUse = { eventId: string; title: string; startsAt: string; songKey: string; inWindow: boolean; upcoming: boolean };
@@ -121,7 +128,7 @@ export type LibraryDetail = { song: LibrarySongView; canManage: boolean; uses: L
 
 export async function getLibrarySong(u: AuthUser, id: string): Promise<LibraryDetail> {
   const a = await requireUse(u);
-  const s = await prisma.librarySong.findFirst({ where: { id, tenantId: u.tenantId }, include });
+  const s = await prisma.librarySong.findFirst({ where: { id, tenantId: u.tenantId, ...(a.penjadwal || a.liturgos ? {} : { status: "APPROVED" }) }, include });
   if (!s) throw notFound("Lagu");
   const uses = (await usesOf(u.tenantId, [id])).get(id) ?? [];
   const now = Date.now(), from = monthsAgo(USAGE_MONTHS).getTime();
@@ -132,8 +139,8 @@ export async function getLibrarySong(u: AuthUser, id: string): Promise<LibraryDe
     return { eventId: x.eventId, title: pair ? pairTitle([x.title, pair.title].sort()) : x.title, startsAt: x.startsAt.toISOString(), songKey: x.songKey ?? "", inWindow: x.startsAt.getTime() <= now && x.startsAt.getTime() >= from, upcoming: x.startsAt.getTime() > now } satisfies LibraryUse;
   }));
   const { creatorNames } = await import("./creators");
-  const names = await creatorNames([s.createdById, s.editedById]);
-  return { song: viewOf(s, a.penjadwal, uses), canManage: a.penjadwal, uses: shown, createdBy: (s.createdById && names.get(s.createdById)) || null, editedBy: (s.editedById && names.get(s.editedById)) || null, editedAt: s.editedAt.toISOString() };
+  const names = await creatorNames([s.createdById, s.editedById, s.proposedById]);
+  return { song: viewOf(s, a.penjadwal, uses, names), canManage: a.penjadwal, uses: shown, createdBy: (s.createdById && names.get(s.createdById)) || null, editedBy: (s.editedById && names.get(s.editedById)) || null, editedAt: s.editedAt.toISOString() };
 }
 
 /** Simpan atau hapus tautan folder Drive induk semua chord (hanya Superadmin). Kosong = hapus. Mengembalikan tautan yang sudah dirapikan. */
@@ -276,7 +283,7 @@ export async function checkForLibrary(u: AuthUser, eventId: string): Promise<Syn
   await requireUse(u);
   const { setlist } = await writableSetlist(u, eventId);
   if (!setlist) return [];
-  const lib = await prisma.librarySong.findMany({ where: { tenantId: u.tenantId }, include });
+  const lib = await prisma.librarySong.findMany({ where: { tenantId: u.tenantId, status: "APPROVED" }, include });
   const byId = new Map(lib.map((s) => [s.id, s]));
   const out: SyncCandidate[] = [];
   for (const s of setlist.songs) {
@@ -337,7 +344,7 @@ export async function syncToLibrary(u: AuthUser, eventId: string, raw: SyncBody)
     let libId = it.action === "LINK" ? it.libraryId ?? null : null;
     if (libId && !(await prisma.librarySong.findFirst({ where: { id: libId, tenantId: u.tenantId }, select: { id: true } }))) throw notFound("Lagu di perpustakaan");
     if (!libId) {
-      const same = await prisma.librarySong.findFirst({ where: { tenantId: u.tenantId, titleKey: libraryKey(s.title) }, select: { id: true } });
+      const same = await prisma.librarySong.findFirst({ where: { tenantId: u.tenantId, status: "APPROVED", titleKey: libraryKey(s.title) }, select: { id: true } });
       if (same) libId = same.id;
     }
     if (!libId) {

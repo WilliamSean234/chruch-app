@@ -31,7 +31,7 @@ export default function LibraryPicker({ inList, onPick, onClose }: { inList: str
 
   useEffect(() => {
     let live = true;
-    void callApi("GET", "/api/v1/library/songs").then((r) => { if (!live) return; if (r.ok) setData(r.data as LibraryList); else setErr(errMsg(r.data)); });
+    void callApi("GET", "/api/v1/library/songs").then((r) => { if (!live) return; if (r.ok) { const d = r.data as LibraryList; setData({ ...d, songs: d.songs.filter((x) => x.status === "APPROVED") }); } else setErr(errMsg(r.data)); });
     return () => { live = false; };
   }, []);
 
