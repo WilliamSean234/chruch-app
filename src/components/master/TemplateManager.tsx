@@ -296,7 +296,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
                   <input type="checkbox" checked={schedCan} onChange={(e) => setSchedCan(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
                   <span>Penjadwal tetap boleh mengubah<span className="block text-[12px] font-medium text-[#565B76]">Bila tidak dicentang, Penjadwal hanya bisa melihat acara dari template ini.</span></span>
                 </label>
-                <span className="text-[12px] font-medium text-[#565B76]">Semua anggota kelompok punya akses penuh ke acara dari template ini (jadwal, petugas, latihan, lagu, dan kehadiran).</span>
+                <span className="text-[12px] font-medium text-[#565B76]">Yang boleh menjadwalkan hanya anggota kelompok yang jabatannya diberi hak “Jadwalkan acara”; kelompok sendiri yang mengatur siapa (di Kelompok › Jabatan). Pengelola Kelompok selalu boleh.</span>
               </>
             ) : <span className="text-[12px] font-medium text-[#565B76]">Dipilih bila acara ini diurus kelompok tertentu, mis. Fellowship oleh Pengurus Pemuda.</span>}
           </div>

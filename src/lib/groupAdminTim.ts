@@ -10,7 +10,7 @@ type Db = Prisma.TransactionClient;
 export async function ensureAdminTimPosition(db: Db, groupId: string) {
   const own = await db.groupPosition.findFirst({ where: { groupId, name: ADMIN_TIM_POSITION } });
   if (own) {
-    const ok = !own.deletedAt && own.canSchedule && own.canWriteMinutes && own.canFinalize && own.canManageMembers;
+    const ok = !own.deletedAt && own.canSchedule && own.canWriteMinutes && own.canFinalize && own.canManageMembers && own.canScheduleEvents;
     return ok ? own : db.groupPosition.update({ where: { id: own.id }, data: { deletedAt: null, ...ADMIN_TIM_CAPS } });
   }
   for (const legacy of ADMIN_TIM_LEGACY_NAMES) {

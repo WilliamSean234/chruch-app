@@ -111,7 +111,7 @@ async function requireManageMembers(u: AuthUser, groupId: string) {
  * Tanpa ini, pengelola anggota bisa menaikkan dirinya sendiri atau mencopot pemegang hak yang sebenarnya.
  */
 async function requireElevatedChange(u: AuthUser, groupId: string, before: string[], after: string[]) {
-  const positions = await prisma.groupPosition.findMany({ where: { groupId, deletedAt: null }, select: { id: true, name: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true } });
+  const positions = await prisma.groupPosition.findMany({ where: { groupId, deletedAt: null }, select: { id: true, name: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true } });
   if (!elevatedChanged(positions.filter(isElevatedPosition).map((p) => p.id), before, after)) return;
   if (!(await canEditPositions(u, groupId))) throw forbidden("Jabatan dengan hak khusus (Pengelola Kelompok, menjadwalkan rapat, menulis atau memfinalkan notulen, mengelola anggota) hanya bisa diberikan atau dicabut oleh Pengelola Kelompok ini.");
 }
@@ -141,6 +141,7 @@ const caps = {
   canWriteMinutes: z.boolean().optional(),
   canFinalize: z.boolean().optional(),
   canManageMembers: z.boolean().optional(),
+  canScheduleEvents: z.boolean().optional(), // menjadwalkan acara dari template yang diurus kelompok ini
 };
 /** Jumlah orang per jabatan: kosong (null) = tanpa batas. */
 const seats = z.number().int("Jumlah orang harus bilangan bulat.").min(1, "Jumlah orang minimal 1.").max(500, "Jumlah orang terlalu besar.").nullable();
@@ -194,6 +195,7 @@ export async function getGroup(u: AuthUser, id: string) {
   const filled = new Map<string, number>(); // berapa orang memegang tiap jabatan
   for (const m of items) for (const pid of m.positionIds) filled.set(pid, (filled.get(pid) ?? 0) + 1);
   const ebm = EBM_GROUP.test(g.name.trim()) ? await ebmInfo(u, items.map((m) => m.personId)) : null;
+  const ownedTemplates = await prisma.eventTemplate.findMany({ where: { tenantId: u.tenantId, deletedAt: null, ownerGroupId: id }, orderBy: { name: "asc" }, select: { id: true, name: true } });
   const linked = g.autoPositionIds.length ? await prisma.personPosition.findMany({ where: { id: { in: g.autoPositionIds }, tenantId: u.tenantId, deletedAt: null }, select: { id: true, name: true } }) : [];
   return {
     id: g.id,
@@ -213,7 +215,8 @@ export async function getGroup(u: AuthUser, id: string) {
       return { memberId: mine.id, lastAdminTim: holders.length === 1 && holders[0].id === mine.id };
     })(),
     hasAdminTim: await hasAdminTim(id), // false = Superadmin masih boleh memasukkan Pengelola Kelompok pertama
-    positions: positions.map((p) => ({ id: p.id, name: p.name, seats: p.seats, filled: filled.get(p.id) ?? 0, canSchedule: p.canSchedule, canWriteMinutes: p.canWriteMinutes, canFinalize: p.canFinalize, canManageMembers: p.canManageMembers })),
+    positions: positions.map((p) => ({ id: p.id, name: p.name, seats: p.seats, filled: filled.get(p.id) ?? 0, canSchedule: p.canSchedule, canWriteMinutes: p.canWriteMinutes, canFinalize: p.canFinalize, canManageMembers: p.canManageMembers, canScheduleEvents: p.canScheduleEvents })),
+    ownedTemplates, // template acara yang diurus kelompok ini; hak "menjadwalkan acara" berlaku untuk acara-acara ini
     members: ebm ? items.map((m) => ({ ...m, ebmMinistryIds: ebm.byPerson[m.personId] ?? [] })) : items,
   };
 }
@@ -303,7 +306,7 @@ export async function createPosition(u: AuthUser, groupId: string, input: z.infe
     data: {
       groupId, name: input.name, sortOrder: (last._max.sortOrder ?? 0) + 1, seats: input.seats === undefined ? 1 : input.seats, // jabatan baru bawaannya 1 orang
       canSchedule: input.canSchedule ?? false, canWriteMinutes: input.canWriteMinutes ?? false,
-      canFinalize: input.canFinalize ?? false, canManageMembers: input.canManageMembers ?? false,
+      canFinalize: input.canFinalize ?? false, canManageMembers: input.canManageMembers ?? false, canScheduleEvents: input.canScheduleEvents ?? false,
     },
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.position.create", entity: "MeetingGroup", entityId: groupId, payload: { position: p.name, seats: p.seats } });
@@ -336,6 +339,7 @@ export async function updatePosition(u: AuthUser, groupId: string, positionId: s
     ...(input.canWriteMinutes !== undefined ? { canWriteMinutes: input.canWriteMinutes } : {}),
     ...(input.canFinalize !== undefined ? { canFinalize: input.canFinalize } : {}),
     ...(input.canManageMembers !== undefined ? { canManageMembers: input.canManageMembers } : {}),
+    ...(input.canScheduleEvents !== undefined ? { canScheduleEvents: input.canScheduleEvents } : {}),
   };
   const p = await prisma.groupPosition.update({ where: { id: positionId }, data });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.position.update", entity: "MeetingGroup", entityId: groupId, payload: { position: before.name, changes: data } });

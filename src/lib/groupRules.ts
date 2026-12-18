@@ -4,7 +4,7 @@
 
 /** Jabatan wajib di setiap kelompok: akses penuh atas kelompoknya. Tidak bisa diubah namanya, haknya, atau dihapus. */
 export const ADMIN_TIM_POSITION = "Pengelola Kelompok"; // sebelumnya "Admin Tim"; diganti supaya tidak tertukar dengan role Admin Tim (pengelola satu tim pelayanan)
-export const ADMIN_TIM_CAPS = { canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true } as const;
+export const ADMIN_TIM_CAPS = { canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true } as const;
 /** Nama jabatan lama yang dinaikkan menjadi Pengelola Kelompok: "Admin Tim" (nama sebelum diganti), serta "Admin Tim EBM" dan "Penjadwal EBM" (kelompok EBM). */
 export const ADMIN_TIM_LEGACY_NAMES = ["Admin Tim", "Admin Tim EBM", "Penjadwal EBM"] as const;
 /** Nama yang sama dengan jabatan wajib; nama lamanya ("Admin Tim") ikut dikenali supaya file Excel lama tetap terbaca. */
@@ -35,8 +35,8 @@ export function canManageGroupPositions(o: { isAdminTimMember: boolean; isSupera
  * Memberi atau mencabutnya tidak boleh dilakukan hanya karena punya hak "kelola anggota": pengelola anggota bisa menaikkan dirinya sendiri
  * menjadi Pengelola Kelompok atau penulis notulen, atau mencopot pemegang hak yang sebenarnya. Hanya Pengelola Kelompok itu (atau Superadmin selama belum ada Pengelola Kelompok).
  */
-export function isElevatedPosition(p: { name: string; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean }): boolean {
-  return isAdminTimName(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers;
+export function isElevatedPosition(p: { name: string; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents?: boolean }): boolean {
+  return isAdminTimName(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || !!p.canScheduleEvents;
 }
 
 /** Apakah perubahan jabatan seorang anggota (dari `before` menjadi `after`) memberi atau mencabut satu jabatan berhak khusus? */

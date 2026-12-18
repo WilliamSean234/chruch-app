@@ -2,6 +2,7 @@ import { prisma } from "./prisma";
 import { requireUser } from "./session";
 import type { AuthUser } from "./rbac";
 import { can, isSuperadmin } from "./rbac";
+import { ADMIN_TIM_POSITION } from "./groupRules";
 
 /**
  * Tim panitia (acara khusus): orang yang bertugas di kursi tim panitia pada sebuah acara otomatis menjadi penjadwal khusus acara itu.
@@ -19,10 +20,19 @@ const committeeSeat = (u: AuthUser) => ({
 /** Izin tulis yang dicabut dari Penjadwal pada acara yang diurus kelompok lain (Penjadwal hanya melihat). */
 const WRITE_PERMISSIONS = ["event.write", "assignment.write", "rehearsal.write", "event.publish", "attendance.write"];
 
-/** Kelompok yang akun ini ikuti (anggota aktif). */
+/**
+ * Kelompok yang akun ini boleh menjadwalkan acaranya: anggota aktif yang memegang jabatan berhak "menjadwalkan acara"
+ * (Pengelola Kelompok selalu berhak). Anggota biasa tanpa hak itu tidak ikut. Kelompok sendiri yang menentukan siapa yang diberi hak.
+ */
 async function myGroupIds(u: AuthUser): Promise<string[]> {
   if (!u.personId) return [];
-  const rows = await prisma.groupMember.findMany({ where: { personId: u.personId, leftAt: null, group: { tenantId: u.tenantId, deletedAt: null } }, select: { groupId: true } });
+  const rows = await prisma.groupMember.findMany({
+    where: {
+      personId: u.personId, leftAt: null, group: { tenantId: u.tenantId, deletedAt: null },
+      positions: { some: { position: { deletedAt: null, OR: [{ canScheduleEvents: true }, { name: ADMIN_TIM_POSITION }] } } },
+    },
+    select: { groupId: true },
+  });
   return rows.map((r) => r.groupId);
 }
 

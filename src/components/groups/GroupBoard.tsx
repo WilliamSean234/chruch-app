@@ -17,17 +17,18 @@ import { useClientPaging } from "@/components/ui/usePagedList";
 export const NEW_GROUP_EVENT = "groups:new";
 
 type GroupRow = { id: string; name: string; quorumMin: number | null; memberCount: number; positionCount: number };
-type Position = { id: string; name: string; seats: number | null; filled: number; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean };
+type Position = { id: string; name: string; seats: number | null; filled: number; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents: boolean };
 type Member = { id: string; personId: string; name: string; title: string | null; positionIds: string[]; ebmMinistryIds?: string[] };
 type EbmInfo = { canEdit: boolean; ministries: { id: string; name: string }[]; createTeamId: string | null };
-type Detail = { id: string; name: string; quorumMin: number | null; autoPositions: { id: string; name: string }[]; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; members: Member[] };
+type Detail = { id: string; name: string; quorumMin: number | null; autoPositions: { id: string; name: string }[]; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; ownedTemplates?: { id: string; name: string }[]; members: Member[] };
 type PersonHit = { id: string; name: string; title: string | null };
 
-const CAPS: { key: "canSchedule" | "canWriteMinutes" | "canFinalize" | "canManageMembers"; head: string; label: string; hint: string }[] = [
+const CAPS: { key: "canSchedule" | "canWriteMinutes" | "canFinalize" | "canManageMembers" | "canScheduleEvents"; head: string; label: string; hint: string }[] = [
   { key: "canSchedule", head: "JADWALKAN RAPAT", label: "Menjadwalkan rapat", hint: "Membuat dan mengubah rapat kelompok, termasuk meminjam ruangan." },
   { key: "canWriteMinutes", head: "TULIS NOTULEN", label: "Menulis notulen", hint: "Mengisi agenda, pembahasan, keputusan, dan kehadiran." },
   { key: "canFinalize", head: "FINALKAN", label: "Memfinalkan notulen", hint: "Mengunci notulen menjadi Final." },
   { key: "canManageMembers", head: "KELOLA ANGGOTA", label: "Mengelola anggota", hint: "Menambah, mengeluarkan, dan mengubah jabatan anggota." },
+  { key: "canScheduleEvents", head: "JADWALKAN ACARA", label: "Menjadwalkan acara", hint: "Membuat dan mengatur jadwal, petugas, latihan, dan lagu untuk acara dari template yang diurus kelompok ini." },
 ];
 
 const fullName = (p: { name: string; title: string | null }) => (p.title ? `${p.title} ${p.name}` : p.name);
@@ -216,12 +217,12 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                   })}
                 </ul>
                 <div className="overflow-x-auto max-md:hidden">
-                  <div className="flex min-w-[680px] flex-col">
-                    <div className="grid grid-cols-[1.5fr_80px_repeat(4,1fr)_64px] gap-2.5 rounded-[10px] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs font-extrabold tracking-[0.03em] text-[var(--ink-2)]">
+                  <div className="flex min-w-[820px] flex-col">
+                    <div className="grid grid-cols-[1.5fr_80px_repeat(5,1fr)_64px] gap-2.5 rounded-[10px] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs font-extrabold tracking-[0.03em] text-[var(--ink-2)]">
                       <span>JABATAN</span><span>ORANG</span>{CAPS.map((c) => <span key={c.key}>{c.head}</span>)}<span />
                     </div>
                     {detail.positions.map((p) => (
-                      <div key={p.id} className="grid grid-cols-[1.5fr_80px_repeat(4,1fr)_64px] items-center gap-2.5 border-b border-[var(--line-2)] px-3.5 py-[11px] text-sm">
+                      <div key={p.id} className="grid grid-cols-[1.5fr_80px_repeat(5,1fr)_64px] items-center gap-2.5 border-b border-[var(--line-2)] px-3.5 py-[11px] text-sm">
                         <span className="font-bold">{p.name}</span>
                         <span><SeatBadge p={p} text={seatText(p)} /></span>
                         {CAPS.map((c) => (
@@ -235,6 +236,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                 <div className="flex flex-wrap items-center gap-3">
                   {detail.canPositions && <AddButton variant="soft" label="Jabatan" onClick={() => setModal({ t: "position", pos: null })} />}
                   <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Orang yang merangkap jabatan mendapat gabungan haknya.</span>
+                  {!!detail.ownedTemplates?.length && <span className="basis-full text-[12.5px] font-medium text-[var(--ink-2)]">Kelompok ini mengurus acara <b>{detail.ownedTemplates.map((t) => t.name).join(", ")}</b>. Yang memegang jabatan dengan hak “Jadwalkan acara” bisa menjadwalkannya.</span>}
                 </div>
               </div>
               )}
@@ -488,7 +490,7 @@ function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; det
 function PositionDialog({ groupId, pos, onClose, onDone }: { groupId: string; pos: Position | null; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(pos?.name ?? "");
   const [seats, setSeats] = useState(pos ? (pos.seats === null ? "" : String(pos.seats)) : "1"); // kosong = tanpa batas
-  const [caps, setCaps] = useState({ canSchedule: pos?.canSchedule ?? false, canWriteMinutes: pos?.canWriteMinutes ?? false, canFinalize: pos?.canFinalize ?? false, canManageMembers: pos?.canManageMembers ?? false });
+  const [caps, setCaps] = useState({ canSchedule: pos?.canSchedule ?? false, canWriteMinutes: pos?.canWriteMinutes ?? false, canFinalize: pos?.canFinalize ?? false, canManageMembers: pos?.canManageMembers ?? false, canScheduleEvents: pos?.canScheduleEvents ?? false });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const sig = JSON.stringify([name, seats, caps]);
@@ -550,7 +552,7 @@ function PositionChecks({ positions, value, onChange, held = [], canElevate = tr
       {positions.map((p) => {
         const full = p.seats !== null && p.filled >= p.seats && !held.includes(p.id); // penuh dan bukan miliknya
         // jabatan berhak khusus hanya diberikan/dicabut Pengelola Kelompok (pengelola anggota biasa tidak bisa; servernya juga menolak)
-        const locked = !canElevate && (isAdminTim(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers);
+        const locked = !canElevate && (isAdminTim(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || p.canScheduleEvents);
         return (
           <label key={p.id} className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${full || locked ? "opacity-60" : "cursor-pointer hover:bg-[var(--surface-2)]"}`}>
             <input type="checkbox" checked={value.includes(p.id)} disabled={full || locked} onChange={(e) => onChange(e.target.checked ? [...value, p.id] : value.filter((x) => x !== p.id))} className="size-4 accent-[var(--primary)]" />

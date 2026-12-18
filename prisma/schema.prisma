@@ -755,6 +755,7 @@ model GroupPosition { // jabatan dinamis per kelompok + haknya; hak orang yang m
   canWriteMinutes  Boolean             @default(false) // menulis notulen
   canFinalize      Boolean             @default(false) // memfinalkan notulen
   canManageMembers Boolean             @default(false) // mengatur anggota & jabatan anggota
+  canScheduleEvents Boolean            @default(false) // menjadwalkan acara dari template yang diurus kelompok ini (Pengelola Kelompok selalu)
   seats            Int? // jumlah orang paling banyak yang boleh memegang jabatan ini; kosong = tanpa batas
   deletedAt        DateTime?
   group            MeetingGroup        @relation(fields: [groupId], references: [id])
