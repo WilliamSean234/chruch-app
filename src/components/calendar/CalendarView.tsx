@@ -529,12 +529,12 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                         </button>
                       ))}
                       {d?.r.map((r) => {
-                        // sesi milik acara yang sedang dibuka: chip tetap abu, hanya garis tepinya berwarna acara agar semua tanggalnya terlihat
-                        const ofSelected = !!tone && !!detail && (r.eventId === selected || (detail.id === selected && detail.rehearsals.some((x) => x.startsAt === r.startsAt && x.endsAt === r.endsAt)));
+                        // sesi milik acara yang sedang dibuka: abu lebih tua, huruf tebal, garis tepi paling tua agar semua tanggalnya terlihat
+                        const ofSelected = !!detail && (r.eventId === selected || (detail.id === selected && detail.rehearsals.some((x) => x.startsAt === r.startsAt && x.endsAt === r.endsAt)));
                         return (
                         <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`${rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel, r.rehKind)} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
-                          className={`flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] leading-tight hover:brightness-95 font-bold`}
-                          style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg, boxShadow: ofSelected && tone ? `0 0 0 ${r.id === selectedRehearsal ? 3 : 2}px ${tone.dot}` : r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: ofSelected ? 1 : c.iso < today ? 0.62 : 1 }}>
+                          className={`flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] leading-tight hover:brightness-95 ${ofSelected ? "font-extrabold" : "font-bold"}`}
+                          style={{ background: ofSelected ? "#D3D6E4" : REHEARSAL_TONE.bg, color: ofSelected ? "#1F2340" : REHEARSAL_TONE.fg, boxShadow: ofSelected ? `0 0 0 ${r.id === selectedRehearsal ? 3 : 2}px #2B2F4A` : r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: ofSelected ? 1 : c.iso < today ? 0.62 : 1 }}>
                           <span className="size-[7px] flex-none rounded-full" style={{ background: REHEARSAL_TONE.dot }} aria-hidden="true" />
                           <span className="min-w-0 truncate">{hm(r.startsAt)} {isGladiKind(r.rehKind) ? kindName(r.rehKind) : "Latihan"}</span>
                           {r.mine && <span className="whitespace-nowrap ml-auto flex-none rounded-full bg-white/70 px-1.5 text-[10px]">Saya</span>}
