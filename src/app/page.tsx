@@ -17,7 +17,7 @@ export default async function KalenderPage() {
       actions={canCreate ? <><AddLink href="/jadwal/baru" label="Buat jadwal" className="max-md:hidden" /><Fab actions={[{ key: "new", label: "Buat jadwal", icon: "plus", href: "/jadwal/baru" }]} /></> : null}
     >
       <CalendarView
-        ownedEventIds={ownedEvents} canFilter canSeeMeetings={canSeeMeetings} canSeeCancelled={can(u, "event.publish")} canPublish={can(u, "event.publish")} canEdit={can(u, "assignment.write")} hasPerson={!!u.personId} myPersonId={u.personId}
+        ownedEventIds={ownedEvents} canFilter canSeeMeetings={canSeeMeetings} canSeeCancelled={can(u, "event.publish")} canPublish={can(u, "event.publish") || ownedEvents.length > 0} canEdit={can(u, "assignment.write")} hasPerson={!!u.personId} myPersonId={u.personId}
         drop={can(u, "assignment.write") ? { addSeat: can(u, "event.write"), override: can(u, "booking.override"), scope: teamScope(u) } : null}
       />
     </AppShell>

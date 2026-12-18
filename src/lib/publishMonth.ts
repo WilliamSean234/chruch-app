@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { ApiError, forbidden } from "./errors";
-import { asCommittee } from "./committee";
+import { asCommittee, ownedEventIds } from "./committee";
 import { zonedToUtc } from "./time";
 import { isLockedByAge } from "./eventStatusFlow";
 import { publishEvent } from "./eventStatus";
 import { audit } from "./audit";
-import { can, type AuthUser } from "./rbac";
+import { can, isSuperadmin, type AuthUser } from "./rbac";
 
 export const monthQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
 export const publishManyBody = z.object({ ids: z.array(z.string().uuid()).min(1, "Pilih minimal satu acara").max(200) });
@@ -19,11 +19,14 @@ export async function draftsOfMonth(u: AuthUser, month: string): Promise<DraftOf
   const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
   const rows = await prisma.event.findMany({
     where: { tenantId: u.tenantId, deletedAt: null, kind: "IBADAH", status: "DRAFT", startsAt: { gte: zonedToUtc(`${month}-01`, "00:00"), lt: zonedToUtc(`${next}-01`, "00:00") } },
-    select: { id: true, number: true, title: true, startsAt: true, assignments: { select: { personId: true } } },
+    select: { id: true, number: true, title: true, startsAt: true, assignments: { select: { personId: true } }, template: { select: { ownerGroupId: true, schedulerCanEdit: true } } },
     orderBy: { startsAt: "asc" },
     take: 300,
   });
-  return rows.filter((e) => !isLockedByAge(e.startsAt)).map((e) => ({
+  // Penjadwal: semua draf kecuali acara yang diurus kelompok lain; anggota kelompok berhak: hanya acara dari template kelompoknya
+  const own = new Set(await ownedEventIds(u));
+  const mayPublish = (e: (typeof rows)[number]) => own.has(e.id) || (can(u, "event.publish") && (!e.template?.ownerGroupId || e.template.schedulerCanEdit || isSuperadmin(u)));
+  return rows.filter((e) => mayPublish(e) && !isLockedByAge(e.startsAt)).map((e) => ({
     id: e.id, number: e.number, title: e.title, startsAt: e.startsAt.toISOString(),
     seatsTotal: e.assignments.length, seatsFilled: e.assignments.filter((a) => a.personId).length,
   }));
