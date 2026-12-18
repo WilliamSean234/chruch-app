@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
 import "./globals.css";
 import ConfirmHost from "@/components/ui/Confirm";
 import ToastHost from "@/components/ui/Toast";
@@ -9,7 +8,8 @@ import PullToRefresh from "@/components/ui/PullToRefresh";
 import SplashScreen from "@/components/ui/SplashScreen";
 import { SPLASH_GUARD } from "@/lib/ui";
 
-const manrope = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-manrope", display: "swap" });
+// Font Manrope dimuat browser lewat <link> (bukan next/font/google), supaya build di Vercel tidak gagal bila unduhan font saat build terputus.
+const FONT_URL = "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap";
 
 export const metadata: Metadata = {
   title: "Pelayanan — Penjadwalan Gereja",
@@ -27,7 +27,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, maxi
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={manrope.variable} suppressHydrationWarning>
+    <html lang="id" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="stylesheet" href={FONT_URL} />
+      </head>
       <body>
         <script dangerouslySetInnerHTML={{ __html: SPLASH_GUARD }} />
         <SplashScreen />
