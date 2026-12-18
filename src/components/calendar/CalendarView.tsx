@@ -15,7 +15,7 @@ import SongsCard from "@/components/songs/SongsCard";
 import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
-import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
+import RehearsalTab, { iAmInSession, REH_BASE, REH_PILL, teamTone } from "./RehearsalTab";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
@@ -645,7 +645,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                               <button type="button" aria-expanded={open} onClick={() => setDOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                                 <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
                                 {s.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                                {hasReh && s.seats.some((x) => x.rehearsalRequired) && <span className={REH_PILL} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
+                                {hasReh && s.seats.some((x) => x.rehearsalRequired) && <span className={REH_BASE} style={teamTone(detail.teams, s.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                                 <span className="h-px flex-1 bg-[#E8E4D6]" />
                                 <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                               </button>
@@ -653,7 +653,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                                 <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
                                   <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                                   <span className="flex items-center gap-2 text-right font-bold">
-                                    {hasReh && seat.rehearsalRequired && <span className={REH_PILL}>Latihan</span>}
+                                    {hasReh && seat.rehearsalRequired && <span className={REH_BASE} style={teamTone(detail.teams, seat.teamTypeId)}>Latihan</span>}
                                     {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                                     {seat.person?.name}
                                     {seat.person && seat.ministryName === "Pembicara" && (

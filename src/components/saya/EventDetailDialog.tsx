@@ -8,7 +8,7 @@ import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
 import AlertSection from "./AlertSection";
 import SongsCard from "@/components/songs/SongsCard";
-import RehearsalTab, { iAmInSession, REH_PILL } from "@/components/calendar/RehearsalTab";
+import RehearsalTab, { iAmInSession, REH_BASE, REH_PILL, teamTone } from "@/components/calendar/RehearsalTab";
 import type { SetlistView } from "@/lib/setlist";
 import type { AlertKind } from "@/lib/alertOptions";
 import { dayLong, hm, STATUS_LABEL } from "@/lib/ui";
@@ -223,7 +223,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                       <button type="button" aria-expanded={open} onClick={() => setOpenT((o) => ({ ...o, [g.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                         <span className={sectionTitle}>{g.title}</span>
                         {g.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                        {hasReh && g.seats.some((x) => x.rehearsalRequired) && <span className={REH_PILL} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
+                        {hasReh && g.seats.some((x) => x.rehearsalRequired) && <span className={REH_BASE} style={teamTone(first!.teams, g.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                         <span className="h-px flex-1 bg-[#E8E4D6]" />
                         <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                       </button>
@@ -231,7 +231,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                         <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
                           <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                           <span className="flex items-center gap-2 text-right font-bold">
-                            {hasReh && seat.rehearsalRequired && <span className={REH_PILL}>Latihan</span>}
+                            {hasReh && seat.rehearsalRequired && <span className={REH_BASE} style={teamTone(first!.teams, seat.teamTypeId)}>Latihan</span>}
                             {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                             {seat.person?.name}
                             {seat.person && seat.ministryName === "Pembicara" && (
