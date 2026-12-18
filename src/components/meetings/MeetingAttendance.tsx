@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/master/Modal";
 import { FilterBar, FSearch, FSelect } from "@/components/ui/Filters";
@@ -152,7 +152,7 @@ export default function MeetingAttendance({ groupId, groupName, rows, attendance
                           );
                         })}
                       </div> : <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.label}</span>}
-                      {canRecord && <button type="button" onClick={() => actions.removeRow(p)} aria-label={`Hapus ${p.name}`} className="order-2 grid size-10 place-items-center self-start rounded-lg text-sm font-bold text-[var(--ink-2)] hover:bg-[var(--bg)] sm:order-none sm:size-9 sm:self-auto">✕</button>}
+                      {canRecord && <span className="order-2 self-start sm:order-none sm:self-auto"><IconButton label={`Hapus ${p.name}`} icon="trash" tone="danger" onClick={() => actions.removeRow(p)} /></span>}
                     </div>
                   ) : (
                     <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.label}</span>
@@ -241,7 +241,7 @@ function AddDialog({ groupId, taken, takenGuests, onClose, onDone }: { groupId: 
           <div className="flex gap-2">
             <input aria-label="Nama tamu" placeholder="Nama tamu" maxLength={80} value={guestInput} onChange={(e) => setGuestInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGuest(); } }} className={`${inputCls} flex-1`} />
-            <button type="button" onClick={addGuest} disabled={!guestInput.trim()} className="h-11 rounded-xl border border-[#d0d3e8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] disabled:opacity-50">+ Tamu</button>
+            <AddButton variant="soft" label="Tamu" className="!h-11" onClick={addGuest} disabled={!guestInput.trim()} />
           </div>
           {guests.length > 0 && (
             <div className="flex flex-wrap gap-1.5">

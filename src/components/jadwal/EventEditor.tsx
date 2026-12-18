@@ -820,7 +820,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                         ) : (
                           <div className="flex-1 max-md:order-3 max-md:basis-full">
                             {seatEditable(s) ? (
-                              <button onClick={() => setPicker(picker === s.id ? null : s.id)} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-dashed border-[#B9BDDA] px-3.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4fb]">＋ Pilih<span className="hidden md:inline"> orang</span></button>
+                              <AddButton variant="chip" className="whitespace-nowrap" onClick={() => setPicker(picker === s.id ? null : s.id)} label={<>Pilih<span className="hidden md:inline"> orang</span></>} />
                             ) : <span className="text-sm font-semibold italic text-[#B7791F]">Belum diisi</span>}
                           </div>
                         )}
@@ -995,7 +995,7 @@ function ExtraTeamForm({ busy, onSave, onClose }: { busy: boolean; onSave: (name
             <input className={`${inputCls} min-w-0 flex-1`} value={r.name} maxLength={40} placeholder={i === 0 ? "mis. Penari" : "Nama posisi"} aria-label={`Nama posisi ${i + 1}`} onChange={(e) => setRow(i, { name: e.target.value })} />
             <span className="text-xs font-bold text-[var(--ink-2)]">×</span>
             <input inputMode="numeric" maxLength={2} className={`${inputCls} !w-16 text-center`} value={r.count} aria-label={`Jumlah ${r.name || `posisi ${i + 1}`}`} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setRow(i, { count: e.target.value.replace(/\D/g, "") })} />
-            {rows.length > 1 && <button type="button" aria-label={`Hapus baris ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} className="grid size-9 flex-none place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
+            {rows.length > 1 && <IconButton label={`Hapus baris ${i + 1}`} icon="trash" tone="danger" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} />}
           </div>
         ))}
         {rows.length < 12 && <AddButton variant="soft" label="Tambah posisi" className="self-start" onClick={() => setRows((x) => [...x, { name: "", count: "1" }])} />}

@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import { toneFor } from "@/lib/ui";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
@@ -298,7 +298,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
           </div>
         ))}
         {!addingTeam ? (
-          <button type="button" disabled={freeTeams.length === 0} onClick={() => setAddingTeam(true)} className="h-[42px] self-start rounded-xl border-[1.5px] border-dashed border-[#C2A25E] bg-[#FFFDF7] px-4 text-[13.5px] font-bold text-[#6F4304] hover:bg-[#FFF5DC] disabled:opacity-50">+ Tim bawaan baru</button>
+          <AddButton variant="soft" label="Tim bawaan baru" className="self-start" disabled={freeTeams.length === 0} onClick={() => setAddingTeam(true)} />
         ) : (
           <select autoFocus defaultValue="" aria-label="Pilih tim" className="h-[42px] self-start rounded-xl border-[1.5px] border-[#C2A25E] bg-[#FFFDF7] px-3 text-[13.5px] font-bold text-[#6F4304]"
             onBlur={() => setAddingTeam(false)} onChange={(e) => { if (e.target.value) setExtra((x) => [...x, e.target.value]); setAddingTeam(false); }}>
@@ -345,7 +345,7 @@ function PosChip({ label, req, onToggle, onRemove }: { label: string; req: boole
 
 function AddPosition({ team, slots, onAdd }: { team: Team; slots: SlotState; onAdd: (m: TeamMin) => void }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="h-[38px] rounded-full border-[1.5px] border-dashed border-[#C9CCDD] px-3.5 text-[13px] font-bold text-[#565B76] hover:bg-[#F3F4F9]">+ posisi</button>;
+  if (!open) return <AddButton variant="chip" label="Posisi" onClick={() => setOpen(true)} />;
   return (
     <select autoFocus defaultValue="" aria-label={`Tambah posisi ${team.name}`} className="h-[38px] rounded-full border-[1.5px] border-[var(--primary)] bg-white px-3 text-[13px] font-bold"
       onBlur={() => setOpen(false)} onChange={(e) => { const m = team.ministries.find((x) => x.id === e.target.value); if (m) onAdd(m); setOpen(false); }}>

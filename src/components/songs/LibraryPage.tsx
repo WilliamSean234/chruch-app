@@ -121,7 +121,7 @@ export default function LibraryPage() {
               {data.folderUrl
                 ? <a href={data.folderUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-[var(--primary-ink)] underline">Buka folder chord ↗</a>
                 : <span className="min-w-0 flex-1 text-[13px] font-semibold text-[var(--ink-2)]">Belum diisi. Hanya Superadmin yang bisa mengisi tautan folder induk berisi semua chord.</span>}
-              {data.canEditFolder && <button type="button" onClick={() => setFolderEdit(data.folderUrl ?? "")} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold">{data.folderUrl ? "Ubah" : "Isi tautan"}</button>}
+              {data.canEditFolder && (data.folderUrl ? <IconButton label="Ubah tautan" icon="edit" onClick={() => setFolderEdit(data.folderUrl ?? "")} /> : <AddButton variant="chip" label="Isi tautan" onClick={() => setFolderEdit("")} />)}
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -258,7 +258,7 @@ function SongForm({ initial, onClose, onSaved, onOpen }: { initial: Form; onClos
               {c.kept && c.id ? (
                 <>
                   <span className="min-w-0 flex-1 rounded-xl border border-dashed border-[var(--line)] bg-white px-3 py-2.5 text-[13px] font-semibold text-[var(--ink-2)]">✓ PDF tersimpan</span>
-                  <button type="button" onClick={() => setChord(c.key, { kept: false, url: "" })} className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-[13px] font-bold">Ganti</button>
+                  <IconButton label="Ganti chord" icon="swap" onClick={() => setChord(c.key, { kept: false, url: "" })} />
                 </>
               ) : (
                 <input className={`${field} !h-10 min-w-[200px] flex-1`} value={c.url} inputMode="url" onChange={(e) => setChord(c.key, { url: e.target.value })} placeholder="Tautan PDF dari Google Drive" aria-label="Tautan PDF Google Drive" />
@@ -267,7 +267,7 @@ function SongForm({ initial, onClose, onSaved, onOpen }: { initial: Form; onClos
             </div>
           ))}
           {f.chords.length < MAX_CHORDS_PER_SONG * 3 && (
-            <button type="button" onClick={() => setF({ ...f, chords: [...f.chords, { key: nk(), instrument: "", custom: false, songKey: f.defaultKey, url: "", kept: false }] })} className="h-9 w-fit rounded-lg border border-dashed border-[var(--line)] bg-white px-3 text-[13px] font-bold text-[var(--primary-ink)]">＋ Chord</button>
+            <AddButton variant="chip" label="Chord" className="w-fit" onClick={() => setF({ ...f, chords: [...f.chords, { key: nk(), instrument: "", custom: false, songKey: f.defaultKey, url: "", kept: false }] })} />
           )}
           <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Satu instrumen boleh punya beberapa chord untuk nada yang berbeda. Pelayan hanya melihat PDF-nya di aplikasi, bukan tautan Drive.</span>
         </div>

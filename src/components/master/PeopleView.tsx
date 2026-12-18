@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton } from "@/components/ui/Actions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LookupManager, { type LookupKind } from "./LookupManager";
 import MinistryManager from "./MinistryManager";
@@ -429,7 +430,7 @@ function PersonDetail({ person: p, online, bare, canAccount, teams, cgs, scope, 
             </span>
           ))}
           {!adding ? (
-            <button type="button" onClick={() => setAdding(true)} className="h-9 rounded-full border border-dashed border-[#B9BDDA] px-4 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4fb]">＋ pelayanan</button>
+            <AddButton variant="chip" label="Pelayanan" onClick={() => setAdding(true)} />
           ) : (
             <select autoFocus aria-label="Tambah pelayanan" defaultValue="" disabled={busy} onBlur={() => setAdding(false)}
               onChange={(e) => { const id = e.target.value; if (id === "__new__") { setAdding(false); setNewMinistry(true); } else if (id) void changeMinistry("add", id, teams.flatMap((t) => t.ministries).find((m) => m.id === id)?.name ?? "pelayanan"); }} className="h-9 rounded-full border border-[var(--primary)] bg-white px-3 text-[13px] font-bold">

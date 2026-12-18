@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import Fab from "@/components/ui/Fab";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -423,7 +423,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
                     <input aria-label="Nama tamu" placeholder="Nama tamu, mis. Bpk. Daniel (narasumber)" value={guestInput} maxLength={80}
                       onChange={(e) => setGuestInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGuest(); } }}
                       className={`${inputCls} min-w-[220px] flex-1`} />
-                    <button type="button" onClick={addGuest} disabled={!guestInput.trim()} className="h-11 rounded-xl border border-[#d0d3e8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50">+ Tamu</button>
+                    <AddButton variant="soft" label="Tamu" className="!h-11" onClick={addGuest} disabled={!guestInput.trim()} />
                   </div>
                   {guests.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -466,7 +466,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
                 {links.length > 1 && <IconButton label="Hapus baris tautan" icon="x" onClick={() => setLinks(links.filter((_, j) => j !== i))} />}
               </div>
             ))}
-            <div><button type="button" onClick={() => setLinks([...links, { title: "", url: "" }])} className="h-9 rounded-full border-[1.5px] border-dashed border-[#9aa0d6] bg-[#f6f7fe] px-3.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#eceefd]">+ tautan lain</button></div>
+            <div><AddButton variant="chip" label="Tautan lain" onClick={() => setLinks([...links, { title: "", url: "" }])} /></div>
           </div>
         )}
         {!edit && fullMeeting && group && !group.isMember && (

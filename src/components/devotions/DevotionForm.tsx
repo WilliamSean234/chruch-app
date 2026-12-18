@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { btnDanger, callApi, errMsg, inputCls } from "@/components/jadwal/api";
@@ -167,7 +167,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
           {options.map((o, i) => (
             <div key={i} className="flex gap-2">
               <input aria-label={`Pilihan ${i + 1}`} value={o} maxLength={80} onChange={(e) => setOptions((x) => x.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`Pilihan ${i + 1}, mis. Ya, saya siap`} className={inputCls} />
-              <button type="button" aria-label={`Hapus pilihan ${i + 1}`} onClick={() => setOptions((x) => x.filter((_, j) => j !== i))} className="h-11 w-11 flex-none rounded-xl border border-[#efc7c1] bg-white text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1]">✕</button>
+              <IconButton label={`Hapus pilihan ${i + 1}`} icon="trash" tone="danger" onClick={() => setOptions((x) => x.filter((_, j) => j !== i))} />
             </div>
           ))}
           {options.length < 4 && <AddButton variant="soft" label="Tambah pilihan" className="self-start" onClick={() => setOptions((x) => [...x, ""])} />}

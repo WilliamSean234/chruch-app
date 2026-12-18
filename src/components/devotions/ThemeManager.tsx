@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, RowActions } from "@/components/ui/Actions";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { callApi, errMsg, inputCls } from "@/components/jadwal/api";
@@ -88,7 +88,7 @@ export default function ThemeManager({ initial }: { initial: ThemeItem[] }) {
     <div className="flex w-full max-w-[720px] flex-col gap-4 lg:max-w-none">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 max-w-[460px] text-[13.5px] font-medium leading-relaxed text-[var(--ink-2)]">Satu tema bisa memuat banyak renungan, mis. tema satu bulan. Tema bersifat opsional: renungan tanpa tema tetap biasa.</p>
-        {editing === null && <button type="button" onClick={() => open()} className="h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-extrabold text-white hover:brightness-110">+ Tema baru</button>}
+        {editing === null && <AddButton label="Tema baru" onClick={() => open()} />}
       </div>
       {editing === "new" && form}
       {items.length === 0 && editing === null ? (

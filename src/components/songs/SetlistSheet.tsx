@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import { useEffect, useState } from "react";
 import Modal from "@/components/master/Modal";
 import NotifyChoice, { type NotifyOption } from "@/components/ui/NotifyChoice";
@@ -393,7 +393,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
         </button>
         <button type="button" onClick={onUp} disabled={n === 1} aria-label={`Naikkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▲</button>
         <button type="button" onClick={onDown} disabled={last} aria-label={`Turunkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▼</button>
-        <button type="button" onClick={onRemove} aria-label={`Hapus lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF5F5]">✕</button>
+        <IconButton label={`Hapus lagu ${n}`} icon="trash" tone="danger" onClick={onRemove} />
       </div>
       {s.open && (
         <div className="flex flex-col gap-3.5 p-3.5">
@@ -406,7 +406,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
           <HymnCodeField category={s.category} value={s.hymnCode} onChange={(hymnCode) => onChange({ hymnCode })} />
           {proposing && s.libraryId && !s.libStatus && !s.versionOf && (
             <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--bg)] p-3">
-              <button type="button" onClick={() => onChange({ versionOf: s.libraryId, open: true })} className="h-10 w-fit rounded-xl border border-[var(--primary)] bg-white px-3.5 text-[13px] font-extrabold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Usul arrangement baru</button>
+              <AddButton variant="soft" label="Usul arrangement baru" className="w-fit" onClick={() => onChange({ versionOf: s.libraryId, open: true })} />
               <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Untuk lagu ini dengan alur, tautan referensi, atau nada yang berbeda dari perpustakaan. Jadi versi baru (mis. "{versionParts(s.title).base} v.02") dan masuk perpustakaan setelah Penjadwal menyetujui.</span>
             </div>
           )}
@@ -462,7 +462,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
                 {c.kept ? (
                   <>
                     <span className="min-w-0 flex-1 rounded-xl border border-dashed border-[var(--line)] bg-white px-3 py-2.5 text-[13px] font-semibold text-[var(--ink-2)]">{c.libraryChordId ? "✓ Chord dari perpustakaan" : <>✓ PDF terpasang{canSeeLinks ? "" : " (tautan hanya terlihat Penjadwal)"}</>}</span>
-                    <button type="button" onClick={() => setChord(c.key, { kept: false, libraryChordId: undefined })} className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-[13px] font-bold">Ganti</button>
+                    <IconButton label="Ganti chord" icon="swap" onClick={() => setChord(c.key, { kept: false, libraryChordId: undefined })} />
                   </>
                 ) : (
                   <input className={`${field} !h-10 min-w-[200px] flex-1`} value={c.url} inputMode="url" onChange={(e) => setChord(c.key, { url: e.target.value })} placeholder="Tautan PDF dari Google Drive" aria-label="Tautan PDF Google Drive" />
@@ -471,7 +471,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
               </div>
             ))}
             {s.chords.length < MAX_CHORDS_PER_SONG && (
-              <button type="button" onClick={() => onChange({ chords: [...s.chords, { key: nk(), instrument: "", custom: false, url: "", kept: false }] })} className="h-9 w-fit rounded-lg border border-dashed border-[var(--line)] bg-white px-3 text-[13px] font-bold text-[var(--primary-ink)]">＋ Chord instrumen</button>
+              <AddButton variant="chip" label="Chord instrumen" className="w-fit" onClick={() => onChange({ chords: [...s.chords, { key: nk(), instrument: "", custom: false, url: "", kept: false }] })} />
             )}
             <span className="text-xs font-medium leading-snug text-[var(--ink-2)]">Di Google Drive, buka PDF-nya, pilih Bagikan, ubah akses ke "Siapa saja yang memiliki link", lalu salin tautannya. Pelayan hanya melihat PDF-nya di aplikasi, bukan tautan Drive.</span>
           </div>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 
 /**
@@ -54,12 +55,13 @@ const ADD_BASE = "inline-flex items-center justify-center gap-2 font-bold transi
 const ADD_VARIANT = {
   primary: "h-11 rounded-xl bg-[var(--primary)] px-4 text-sm text-white hover:brightness-110",
   soft: "h-10 rounded-xl border border-[#D0D3E8] bg-white px-3.5 text-[13px] text-[var(--primary-ink)] hover:bg-[#f3f4f9]",
+  chip: "h-9 rounded-xl border border-dashed border-[#B9BDDA] px-3.5 text-[13px] text-[var(--primary-ink)] hover:bg-[#f3f4fb]",
   dashed: "h-10 w-full rounded-xl border border-dashed border-[#B9BDDA] text-sm text-[var(--primary-ink)] hover:bg-[#f3f4fb]",
 } as const;
 type AddVariant = keyof typeof ADD_VARIANT;
 
 export function AddButton({ label, onClick, variant = "primary", disabled, type = "button", className = "" }: {
-  label: string; onClick?: () => void; variant?: AddVariant; disabled?: boolean; type?: "button" | "submit"; className?: string;
+  label: ReactNode; onClick?: () => void; variant?: AddVariant; disabled?: boolean; type?: "button" | "submit"; className?: string;
 }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled} className={`${ADD_BASE} ${ADD_VARIANT[variant]} ${className}`}>

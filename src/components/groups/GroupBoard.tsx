@@ -1,6 +1,6 @@
 "use client";
 
-import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
@@ -210,7 +210,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                               : granted.map((c) => <span key={c.key} className="whitespace-nowrap rounded-full bg-[#e3f3e7] px-2.5 py-[3px] text-xs font-bold text-[#1b6b34]">{c.label.replace(/^(Menjadwalkan|Menulis|Memfinalkan|Mengelola)/, (m) => ({ Menjadwalkan: "Jadwalkan", Menulis: "Tulis", Memfinalkan: "Finalkan", Mengelola: "Kelola" } as Record<string, string>)[m])}</span>)}
                           </span>
                         </div>
-                        {detail.canPositions && (isAdminTim(p.name) ? <span className="flex-none text-xs font-bold text-[var(--ink-2)]">Wajib</span> : <button type="button" onClick={() => setModal({ t: "position", pos: p })} className="h-8 flex-none rounded-lg border border-[var(--line)] bg-white px-3 text-xs font-semibold text-[var(--ink-2)] active:bg-[var(--bg)]">Ubah</button>)}
+                        {detail.canPositions && (isAdminTim(p.name) ? <span className="flex-none text-xs font-bold text-[var(--ink-2)]">Wajib</span> : <IconButton label="Ubah jabatan" icon="edit" onClick={() => setModal({ t: "position", pos: p })} />)}
                       </li>
                     );
                   })}
@@ -227,7 +227,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                         {CAPS.map((c) => (
                           <span key={c.key} className={`min-w-11 justify-self-start rounded-full px-3 py-[3px] text-center text-[12.5px] font-bold ${p[c.key] ? "bg-[#e3f3e7] text-[#1b6b34]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{p[c.key] ? "Ya" : "–"}</span>
                         ))}
-                        {detail.canPositions ? (isAdminTim(p.name) ? <span className="text-center text-xs font-bold text-[var(--ink-2)]">Wajib</span> : <button type="button" onClick={() => setModal({ t: "position", pos: p })} className="h-8 rounded-lg border border-[var(--line)] bg-white text-xs font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]">Ubah</button>) : <span />}
+                        {detail.canPositions ? (isAdminTim(p.name) ? <span className="text-center text-xs font-bold text-[var(--ink-2)]">Wajib</span> : <span className="flex justify-center"><IconButton label="Ubah jabatan" icon="edit" onClick={() => setModal({ t: "position", pos: p })} /></span>) : <span />}
                       </div>
                     ))}
                   </div>
@@ -310,7 +310,7 @@ function MemberList({ detail, posName, onEdit, onChanged }: { detail: Detail; po
               lead={<span className="grid size-9 place-items-center rounded-full bg-[var(--primary-soft)] text-[13px] font-extrabold text-[var(--primary-ink)]" aria-hidden="true">{m.name.charAt(0).toUpperCase()}</span>}
               title={fullName(m)}
               sub={m.positionIds.length ? m.positionIds.map(posName).join(" · ") : "Belum ada jabatan"}>
-              {detail.canManageMembers && <button type="button" onClick={() => onEdit(m)} className="h-9 self-start rounded-xl border border-[var(--line)] bg-white px-3.5 text-[13px] font-bold text-[var(--ink-2)]">Ubah jabatan</button>}
+              {detail.canManageMembers && <span className="self-start"><IconButton label="Ubah jabatan" icon="edit" onClick={() => onEdit(m)} /></span>}
               {ebm && <EbmPanel flush member={m} ebm={ebm} onChanged={onChanged} />}
             </CompactRow>
           ))}
@@ -336,7 +336,7 @@ function MemberList({ detail, posName, onEdit, onChanged }: { detail: Detail; po
                 {m.positionIds.length === 0 && <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Belum ada jabatan</span>}
                 {m.positionIds.map((pid) => <span key={pid} className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-[11px] py-[3px] text-[12.5px] font-bold text-[#6f4304]">{posName(pid)}</span>)}
               </span>
-              {detail.canManageMembers ? <button type="button" onClick={() => onEdit(m)} className="h-[34px] rounded-[10px] border border-[var(--line)] bg-white px-3 text-[12.5px] font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]">Ubah jabatan</button> : <span />}
+              {detail.canManageMembers ? <IconButton label="Ubah jabatan" icon="edit" onClick={() => onEdit(m)} /> : <span />}
             </div>
             {ebm && open.has(m.id) && <EbmPanel member={m} ebm={ebm} onChanged={onChanged} />}
             </div>
@@ -610,7 +610,7 @@ function AddMemberDialog({ detail, canAddPerson, onClose, onDone }: { detail: De
           <>
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--primary)] bg-[#f1f2fd] px-3.5 py-2.5">
               <span className="text-sm font-extrabold text-[var(--primary-ink)]">{fullName(picked)}</span>
-              <button type="button" onClick={() => setPicked(null)} className="text-xs font-bold text-[var(--ink-2)] hover:underline">Ganti</button>
+              <IconButton label="Ganti" icon="swap" size="sm" onClick={() => setPicked(null)} />
             </div>
             <PositionChecks positions={detail.positions} value={positionIds} onChange={setPositionIds} canElevate={detail.canPositions} />
           </>

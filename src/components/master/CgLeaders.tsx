@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton } from "@/components/ui/Actions";
 import { useEffect, useState } from "react";
 import { callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import { askConfirm } from "@/components/ui/Confirm";
@@ -59,7 +60,7 @@ export default function CgLeaders({ cgId, leaders, canWrite, onSaved }: { cgId: 
             {canWrite && <button type="button" disabled={busy} aria-label={`Cabut ${l.name} sebagai leader`} onClick={() => void removeLeader(l)} className="grid size-5 place-items-center rounded-full text-xs hover:bg-white/70">✕</button>}
           </span>
         ))}
-        {canWrite && !adding && <button type="button" onClick={() => { setError(""); setMembers(null); setAdding(true); }} className="h-8 rounded-full border border-dashed border-[#B9BDDA] px-3.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4fb]">＋ leader</button>}
+        {canWrite && !adding && <AddButton variant="chip" label="Leader" onClick={() => { setError(""); setMembers(null); setAdding(true); }} />}
       </div>
       {adding && (
         <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">

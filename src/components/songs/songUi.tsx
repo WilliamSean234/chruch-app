@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton } from "@/components/ui/Actions";
 import { useEffect, useState } from "react";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { dayShort } from "@/lib/ui";
@@ -54,12 +55,12 @@ export function ArrangementEditor({ value, onChange }: { value: string[]; onChan
         </ol>
       )}
       <div className="flex flex-wrap gap-1.5">
-        {SECTIONS.map((x) => <button key={x} type="button" onClick={() => add(x)} className="h-8 rounded-lg border border-[var(--line)] bg-white px-2.5 text-[12.5px] font-bold hover:bg-[var(--bg)]">＋ {x}</button>)}
+        {SECTIONS.map((x) => <AddButton key={x} variant="chip" label={x} onClick={() => add(x)} />)}
       </div>
       <div className="flex gap-2">
         <input className="h-9 w-full rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold outline-none focus:border-[var(--primary)]" value={custom} maxLength={LIMIT.step} onChange={(e) => setCustom(e.target.value)} placeholder="Bagian lain, mis. Coda 2x"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(custom); setCustom(""); } }} aria-label="Tambah bagian lain" />
-        <button type="button" disabled={!custom.trim()} onClick={() => { add(custom); setCustom(""); }} className="h-9 rounded-lg border border-[var(--line)] bg-white px-3 text-[13px] font-bold disabled:opacity-50">Tambah</button>
+        <AddButton variant="soft" label="Tambah" className="!h-9" disabled={!custom.trim()} onClick={() => { add(custom); setCustom(""); }} />
       </div>
     </div>
   );

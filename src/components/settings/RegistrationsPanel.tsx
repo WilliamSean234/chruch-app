@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "@/components/ui/Actions";
 import { useEffect, useState } from "react";
 import Modal, { Field } from "@/components/master/Modal";
 import NewPersonInline from "@/components/master/NewPersonInline";
@@ -201,7 +202,7 @@ function ApproveDialog({ req, onClose, onDone }: { req: Row; onClose: () => void
               <span className="truncate text-sm font-extrabold">{picked.name}</span>
               {picked.sub && <span className="text-xs font-medium text-[var(--ink-2)]">{picked.sub}</span>}
             </div>
-            <button type="button" onClick={() => setPicked(null)} className="h-9 flex-none rounded-lg px-3 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-white">Ganti</button>
+            <IconButton label="Ganti" icon="swap" onClick={() => setPicked(null)} />
           </div>
         )}
 

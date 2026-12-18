@@ -1,12 +1,13 @@
 "use client";
 
+
 import { useEffect, useMemo, useState } from "react";
 import Modal, { Field } from "./Modal";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import RoomOptions from "@/components/ui/RoomOptions";
 import { useDebounced } from "@/components/ui/usePagedList";
-import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
+import { btnDanger, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import { LOAN_LIMITS, loanTimeError, tidy } from "@/lib/roomLoanRules";
 
 export type LoanForm = {
@@ -98,7 +99,7 @@ export default function LoanDialog({ rooms, initial, onClose, onSaved }: { rooms
   return (
     <Modal title={editing ? "Ubah peminjaman ruangan" : "Catat peminjaman ruangan"} onClose={onClose} dirty={dirty && !busy}
       footer={<>
-        {editing && <button type="button" className={`${btnGhost} mr-auto !border-[#f0c7c7] !text-[#9b1c1c]`} disabled={busy} onClick={() => void cancel()}>Batalkan peminjaman</button>}
+        {editing && <button type="button" className={`${btnDanger} mr-auto`} disabled={busy} onClick={() => void cancel()}>Batalkan peminjaman</button>}
         <button type="button" className={btnPrimary} disabled={busy || blocked || (editing && !dirty)} onClick={() => void save()}>{busy ? "Menyimpan…" : editing ? "Simpan perubahan" : "Simpan peminjaman"}</button>
       </>}>
       <div className="flex flex-col gap-4">

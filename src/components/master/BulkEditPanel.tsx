@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "@/components/ui/Actions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
@@ -161,7 +162,7 @@ function BulkItem({ person, lookups, scope, open, onToggle, onReveal, onRemove, 
           {dirty && status.state !== "error" && <span className="whitespace-nowrap rounded-md bg-[#FBF0D9] px-2 py-0.5 text-xs font-semibold text-[#6F4304]">Diubah</span>}
           <span aria-hidden="true" className={`text-[var(--ink-2)] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
         </button>
-        <button type="button" onClick={onRemove} aria-label={`Keluarkan ${person.name} dari pilihan`} title="Keluarkan dari pilihan" className="grid size-8 place-items-center rounded-lg text-sm text-[var(--ink-2)] hover:bg-[var(--bg)]">✕</button>
+        <IconButton label="Keluarkan dari pilihan" icon="x" size="sm" onClick={onRemove} />
       </div>
 
       {open && (

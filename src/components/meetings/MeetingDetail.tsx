@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton } from "@/components/ui/Actions";
 import Link from "next/link";
 import { askConfirm } from "@/components/ui/Confirm";
 import { useRouter } from "next/navigation";
@@ -203,7 +204,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
                   </a>
                   {m.viewer.canAttach && !cancelled && (l.removed
                     ? <button type="button" onClick={() => draft.undoRemoveLink(l)} className="h-10 rounded-lg px-3 text-[12.5px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Urungkan</button>
-                    : <button type="button" onClick={() => draft.removeLink(l)} aria-label={`Hapus tautan ${l.title}`} className="h-10 rounded-lg px-3 text-sm font-bold text-[var(--ink-2)] hover:bg-[var(--bg)]">✕</button>)}
+                    : <IconButton label={`Hapus tautan ${l.title}`} icon="trash" tone="danger" onClick={() => draft.removeLink(l)} />)}
                 </div>
               ))}
               {m.viewer.canAttach && !cancelled && (
@@ -211,7 +212,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
                   <div className="flex flex-wrap gap-2.5">
                     <input aria-label="Judul tautan" placeholder="Judul tautan" value={lt} onChange={(e) => setLt(e.target.value)} className={`${inputCls} min-w-[180px] flex-[1_1_180px]`} />
                     <input aria-label="Alamat tautan" placeholder="https://drive.google.com/…" value={lu} onChange={(e) => setLu(e.target.value)} className={`${inputCls} min-w-[240px] flex-[2_1_240px]`} />
-                    <button type="button" onClick={addLink} disabled={!lt.trim() || !lu.trim()} className={btnGhost}>Tambah</button>
+                    <AddButton variant="soft" label="Tambah" className="!h-11" onClick={addLink} disabled={!lt.trim() || !lu.trim()} />
                   </div>
                   {linkErr && <p role="alert" className="text-[13px] font-semibold text-[#9b1c1c]">{linkErr}</p>}
                   <span className="text-xs font-medium text-[var(--ink-2)]">Tautan baru tersimpan setelah Anda menekan Simpan perubahan di atas.</span>
