@@ -392,9 +392,11 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   };
 
   // ───────── latihan
-  const openRehearsal = (s?: RehSession) =>
+  const openRehearsal = (s?: RehSession) => {
+    setTimeout(() => document.getElementById("form-latihan")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60); // form terbuka di tempatnya; layar ikut ke sana
     setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.id, note: s.note ?? "", ids: s.participantIds }
       : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: (d && !d.room.isExternal ? d.room.id : rooms[0]?.id) ?? "", note: "", ids: (reh?.participants ?? []).filter((p) => p.rehearsalRequired).map((p) => p.assignmentId) }); // bawaan: 3 hari sebelum ibadah (Kamis); peserta bawaan = posisi yang wajib latihan (mis. Soundman), bisa diubah per sesi
+  };
   const saveRehearsal = (ov?: { reason: string }): Promise<boolean> => {
     const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, roomId: rf.roomId, note: rf.note || null, assignmentIds: rf.ids, override: ov };
     return run(
@@ -488,6 +490,28 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     ...(hasSongs ? [{ key: "lagu", label: "Lagu", badge: String(d.songs!.songs.length), state: "" }] : []),
     ...(hasHadir ? [{ key: "hadir", label: "Kehadiran", badge: "", state: "" }] : []),
   ];
+
+  /** Form tambah/ubah sesi latihan: sesi yang diubah dibuka di tempat kartunya, sesi baru di bawah daftar. */
+  const rehForm = rf.open ? (
+    <div id="form-latihan" className="flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] p-4">
+      <span className="text-sm font-extrabold">{rf.editId ? "Ubah sesi latihan" : "Tambah sesi latihan"}</span>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Tanggal<input type="date" className={inputCls} value={rf.date} max={d ? ymd(d.startsAt) : undefined} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-bold">Mulai<input type="time" className={inputCls} value={rf.start} onChange={(e) => setRf({ ...rf, start: e.target.value })} /></label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-bold">Durasi (menit)<input type="number" min={15} max={480} step={15} className={inputCls} value={rf.dur} onChange={(e) => setRf({ ...rf, dur: Number(e.target.value) })} /></label>
+        <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
+          <select className={inputCls} value={rf.roomId} onChange={(e) => setRf({ ...rf, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === rf.roomId)} /></select>
+        </label>
+        <RehearsalParticipants teams={d?.teams ?? []} seats={reh?.participants ?? []} value={rf.ids} onChange={(ids) => setRf((x) => ({ ...x, ids }))} canEdit={partEditable} />
+        <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Catatan<input className={inputCls} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} placeholder="opsional" /></label>
+      </div>
+      <p className="text-xs font-medium text-[var(--ink-2)]">Latihan harus sebelum ibadah dimulai.{d?.pair && !rf.editId ? ` Cukup dibuat sekali: otomatis berlaku juga untuk ${d.pair.title}.` : ""}{d?.pair && rf.editId ? ` Perubahan ikut ke ${d.pair.title} bila latihannya sama.` : ""}</p>
+      <div className="flex gap-2.5">
+        <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId} onClick={() => void submitRehearsal()}>Simpan sesi</button>
+        <button className={btnGhost} onClick={() => setRf({ ...rf, open: false })}>Batal</button>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -858,7 +882,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             <div className="flex items-center gap-3"><SectionTitle>Jadwal latihan</SectionTitle><span className="flex-1" /><span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{reh?.sessions.length ?? 0} kali</span></div>
             <div className="mt-3 flex flex-col gap-2.5">
               {reh?.sessions.length === 0 && <p className="text-sm text-[var(--ink-2)]">Belum ada sesi latihan.</p>}
-              {reh?.sessions.map((s) => (
+              {reh?.sessions.map((s) => rf.open && rf.editId === s.id ? <div key={s.id}>{rehForm}</div> : (
                 <div key={s.id} className="flex items-center gap-3 rounded-xl bg-[var(--bg)] p-2.5">
                   <div className="grid h-12 w-11 flex-none place-items-center rounded-lg bg-white text-center text-[10px] font-bold leading-tight text-[var(--ink-2)]" aria-hidden="true">
                     <span>{WEEKDAYS[new Date(`${ymd(s.startsAt)}T00:00:00Z`).getUTCDay()]}<br /><span className="text-[17px] font-extrabold text-[var(--ink)]">{ymd(s.startsAt).slice(8)}</span></span>
@@ -880,35 +904,20 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     {s.canWriteResult && resNote?.id !== s.id && <button onClick={() => setResNote({ id: s.id, text: s.resultNote ?? "" })} className="mt-1 self-start text-xs font-bold text-[var(--primary-ink)] hover:underline">{s.resultNote ? "Ubah catatan hasil" : "＋ Catatan hasil latihan"}</button>}
                   </div>
                   {perms.rehearsal && editable && (
-                    <div className="flex flex-col">
-                      <button onClick={() => openRehearsal(s)} className="rounded px-2 text-xs font-bold text-[var(--primary-ink)] hover:bg-white">Ubah</button>
-                      <button onClick={() => delRehearsal(s.id)} className="rounded px-2 text-xs font-bold text-[#9B1C1C] hover:bg-white">Hapus</button>
+                    <div className="flex flex-none items-center gap-1 self-start">
+                      <button type="button" onClick={() => openRehearsal(s)} aria-label={`Ubah latihan ke-${s.seq}`} title="Ubah" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--primary-ink)] hover:bg-white">
+                        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                      </button>
+                      <button type="button" onClick={() => delRehearsal(s.id)} aria-label={`Hapus latihan ke-${s.seq}`} title="Hapus" className="grid h-9 w-9 place-items-center rounded-lg text-[#9B1C1C] hover:bg-white">
+                        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v5M14 11v5" /></svg>
+                      </button>
                     </div>
                   )}
                 </div>
               ))}
             </div>
 
-            {rf.open && (
-              <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] p-4">
-                <span className="text-sm font-extrabold">{rf.editId ? "Ubah sesi latihan" : "Tambah sesi latihan"}</span>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Tanggal<input type="date" className={inputCls} value={rf.date} max={d ? ymd(d.startsAt) : undefined} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
-                  <label className="flex flex-col gap-1.5 text-[13px] font-bold">Mulai<input type="time" className={inputCls} value={rf.start} onChange={(e) => setRf({ ...rf, start: e.target.value })} /></label>
-                  <label className="flex flex-col gap-1.5 text-[13px] font-bold">Durasi (menit)<input type="number" min={15} max={480} step={15} className={inputCls} value={rf.dur} onChange={(e) => setRf({ ...rf, dur: Number(e.target.value) })} /></label>
-                  <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
-                    <select className={inputCls} value={rf.roomId} onChange={(e) => setRf({ ...rf, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === rf.roomId)} /></select>
-                  </label>
-                  <RehearsalParticipants teams={d?.teams ?? []} seats={reh?.participants ?? []} value={rf.ids} onChange={(ids) => setRf((x) => ({ ...x, ids }))} canEdit={partEditable} />
-                  <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Catatan<input className={inputCls} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} placeholder="opsional" /></label>
-                </div>
-                <p className="text-xs font-medium text-[var(--ink-2)]">Latihan harus sebelum ibadah dimulai.{d?.pair && !rf.editId ? ` Cukup dibuat sekali: otomatis berlaku juga untuk ${d.pair.title}.` : ""}{d?.pair && rf.editId ? ` Perubahan ikut ke ${d.pair.title} bila latihannya sama.` : ""}</p>
-                <div className="flex gap-2.5">
-                  <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId} onClick={() => void submitRehearsal()}>Simpan sesi</button>
-                  <button className={btnGhost} onClick={() => setRf({ ...rf, open: false })}>Batal</button>
-                </div>
-              </div>
-            )}
+            {rf.open && !rf.editId && <div className="mt-3">{rehForm}</div>}
             {perms.rehearsal && editable && !rf.open && <button onClick={() => openRehearsal()} className="mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B9BDDA] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4fb]">＋ Tambah sesi latihan</button>}
           </section>
           )}
