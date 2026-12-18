@@ -528,15 +528,20 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                           <span className="min-w-0 break-words">{hm(x.startsAt)} {x.displayTitle}</span>
                         </button>
                       ))}
-                      {d?.r.map((r) => (
+                      {d?.r.map((r) => {
+                        // sesi milik acara yang sedang dibuka: ditonjolkan dengan warna acaranya agar semua tanggalnya terlihat
+                        const ofSelected = !!tone && !!detail && (r.eventId === selected || (detail.id === selected && detail.rehearsals.some((x) => x.startsAt === r.startsAt && x.endsAt === r.endsAt)));
+                        const rt = ofSelected && tone ? tone : REHEARSAL_TONE;
+                        return (
                         <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`${rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel, r.rehKind)} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
-                          className="flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight hover:brightness-95"
-                          style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg, boxShadow: r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: c.iso < today ? 0.62 : 1 }}>
-                          <span className="size-[7px] flex-none rounded-full" style={{ background: REHEARSAL_TONE.dot }} aria-hidden="true" />
+                          className={`flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] leading-tight hover:brightness-95 ${ofSelected ? "font-extrabold" : "font-bold"}`}
+                          style={{ background: rt.bg, color: rt.fg, boxShadow: ofSelected ? `0 0 0 ${r.id === selectedRehearsal ? 3 : 2}px ${rt.dot}` : r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: ofSelected ? 1 : c.iso < today ? 0.62 : 1 }}>
+                          <span className="size-[7px] flex-none rounded-full" style={{ background: rt.dot }} aria-hidden="true" />
                           <span className="min-w-0 truncate">{hm(r.startsAt)} {isGladiKind(r.rehKind) ? kindName(r.rehKind) : "Latihan"}</span>
                           {r.mine && <span className="whitespace-nowrap ml-auto flex-none rounded-full bg-white/70 px-1.5 text-[10px]">Saya</span>}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   );
                 })}
