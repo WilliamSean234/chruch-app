@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/master/Modal";
 import { FilterBar, FSearch, FSelect } from "@/components/ui/Filters";
@@ -107,7 +108,7 @@ export default function MeetingAttendance({ groupId, groupName, rows, attendance
               {canManageAttendance && live.some((p) => p.status === "INVITED") && (
                 <button type="button" onClick={actions.markAllPresent} className="h-10 rounded-xl border border-[#cfe6d6] bg-[#f3faf5] px-4 text-[13px] font-bold text-[#1b6b34] hover:bg-[#e8f5ec]">Tandai semua yang belum dicatat: hadir</button>
               )}
-              <button type="button" onClick={() => setAddOpen(true)} className="h-10 rounded-xl border border-[#d0d3e8] bg-white px-4 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">+ Tambah peserta atau tamu</button>
+              <AddButton variant="soft" label="Tambah peserta atau tamu" onClick={() => setAddOpen(true)} />
             </div>
           )}
 

@@ -15,4 +15,6 @@ export const addToTime = (start: string, min: number) => { const [h, m] = start.
 export const inputCls = "h-11 w-full rounded-xl border border-[var(--line)] bg-white px-3.5 text-sm font-semibold";
 export const btnPrimary = "h-11 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50";
 export const btnGhost = "h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50";
+/** Tombol bahaya berlabel (mis. "Batalkan acara", "Hapus kelompok"); untuk hapus di baris daftar pakai RowActions. */
+export const btnDanger = "h-11 rounded-xl border border-[#F0C9C9] bg-white px-4 text-sm font-bold text-[#9B1C1C] hover:bg-[#FFF5F5] disabled:opacity-50";
 export const card = "rounded-[20px] border border-[var(--line)] bg-white p-[22px]";

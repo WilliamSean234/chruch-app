@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useCallback, useEffect, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import Modal from "./Modal";
@@ -63,10 +64,7 @@ export default function MinistryManager({ onClose, onChange }: { onClose: () => 
             <div className="flex items-center gap-2 pb-2">
               {nameCell("team", t.id, t.name, "text-[13px] font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]")}
               {!(edit?.kind === "team" && edit.id === t.id) && (
-                <span className="flex gap-1">
-                  <button type="button" onClick={() => setEdit({ kind: "team", id: t.id, name: t.name })} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-                  {!t.isCore && <button type="button" onClick={() => delTeam(t)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>}
-                </span>
+                <RowActions onEdit={() => setEdit({ kind: "team", id: t.id, name: t.name })} onDelete={t.isCore ? undefined : () => delTeam(t)} />
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line-2)] py-2 text-xs font-bold text-[var(--ink-2)]" title="Orang yang bertugas di tim ini pada sebuah acara otomatis jadi penjadwal khusus acara itu, kecuali tab EBM">
@@ -85,23 +83,20 @@ export default function MinistryManager({ onClose, onChange }: { onClose: () => 
                     <span className="flex items-center gap-2 text-xs font-bold text-[var(--ink-2)]" title="Posisi band tidak dipakai di ibadah No Band">Posisi band
                       <Switch checked={!!m.bandOnly} onChange={(v) => void call("PATCH", `/api/v1/ministries/${m.id}`, { bandOnly: v })} label={`${m.name} posisi band (tidak dipakai saat No Band)`} disabled={busy} />
                     </span>
-                    <span className="flex gap-1">
-                      <button type="button" onClick={() => setEdit({ kind: "min", id: m.id, name: m.name })} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-                      <button type="button" onClick={() => delMin(m)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
-                    </span>
+                    <RowActions onEdit={() => setEdit({ kind: "min", id: m.id, name: m.name })} onDelete={() => delMin(m)} />
                   </>
                 )}
               </div>
             ))}
             <form className="flex gap-2 border-t border-[var(--line-2)] pt-3" onSubmit={(e) => { e.preventDefault(); void addMin(t); }}>
               <input className={`${inputCls} !h-10`} value={adding[t.id] ?? ""} onChange={(e) => setAdding({ ...adding, [t.id]: e.target.value })} placeholder="Posisi baru…" aria-label={`Posisi baru untuk ${t.name}`} maxLength={80} />
-              <button className={`${btnGhost} !h-10 flex-none`} type="submit" disabled={busy || !(adding[t.id] ?? "").trim()}>＋ Tambah</button>
+              <AddButton type="submit" variant="soft" label="Tambah" className="flex-none" disabled={busy || !(adding[t.id] ?? "").trim()} />
             </form>
           </section>
         ))}
         <form className="flex gap-2 rounded-2xl border border-dashed border-[#B9BDDA] p-4" onSubmit={(e) => { e.preventDefault(); void addTeam(); }}>
           <input className={inputCls} value={newTeam} onChange={(e) => setNewTeam(e.target.value)} placeholder="Tim baru (mis. Tim doa)…" aria-label="Nama tim baru" maxLength={80} />
-          <button className={`${btnPrimary} flex-none`} type="submit" disabled={busy || !newTeam.trim()}>＋ Tim baru</button>
+          <AddButton type="submit" label="Tim baru" className="flex-none" disabled={busy || !newTeam.trim()} />
         </form>
       </div>
     </Modal>

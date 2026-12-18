@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
@@ -7,7 +8,7 @@ import Modal, { confirmDiscard, Field } from "@/components/master/Modal";
 import NewPersonInline from "@/components/master/NewPersonInline";
 import { patchMinistries } from "@/components/master/ministryApi";
 import NewMinistryDialog from "@/components/master/NewMinistryDialog";
-import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
+import { btnDanger, btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import { FilterBar, FSearch, FSelect } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import { CompactList, CompactRow } from "@/components/ui/CompactList";
@@ -232,7 +233,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  {detail.canPositions && <button type="button" onClick={() => setModal({ t: "position", pos: null })} className="h-9 rounded-full border-[1.5px] border-dashed border-[#9aa0d6] bg-[#f6f7fe] px-3.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#eceefd]">+ jabatan</button>}
+                  {detail.canPositions && <AddButton variant="soft" label="Jabatan" onClick={() => setModal({ t: "position", pos: null })} />}
                   <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Orang yang merangkap jabatan mendapat gabungan haknya.</span>
                 </div>
               </div>
@@ -242,7 +243,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
               <div className={`${cardCls} flex flex-col gap-3.5 px-6 py-[22px]`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-[200px] flex-1 items-center gap-2.5"><span className={eyebrow}>ANGGOTA</span><span className="h-px flex-1 bg-[#e8e4d6]" /></div>
-                  {detail.canManageMembers && <button type="button" onClick={() => setModal({ t: "add" })} className="flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-[13.5px] font-bold text-white hover:brightness-110">＋ Tambah anggota</button>}
+                  {detail.canManageMembers && <AddButton label="Tambah anggota" onClick={() => setModal({ t: "add" })} />}
                 </div>
                 <MemberList detail={detail} posName={posName} onEdit={(m) => setModal({ t: "member", m })} onChanged={reload} />
                 {detail.me && <LeaveGroup detail={detail} onLeft={reload} />}
@@ -439,7 +440,7 @@ function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; det
   return (
     <Modal title={create ? "Kelompok baru" : "Ubah nama & kuorum"} onClose={onClose} dirty={dirty}
       footer={<>
-        {!create && <button type="button" onClick={remove} disabled={busy} className="mr-auto h-11 rounded-xl px-3 text-sm font-bold text-[#9b1c1c] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus kelompok</button>}
+        {!create && <button type="button" onClick={remove} disabled={busy} className={`${btnDanger} mr-auto`}>Hapus kelompok</button>}
         <button type="button" onClick={() => void cancel()} className={btnGhost}>Batal</button>
         <button type="button" onClick={save} disabled={busy || !name.trim()} className={btnPrimary}>{busy ? "Menyimpan…" : "Simpan"}</button>
       </>}>
@@ -497,7 +498,7 @@ function PositionDialog({ groupId, pos, onClose, onDone }: { groupId: string; po
   return (
     <Modal title={pos ? `Ubah jabatan ${pos.name}` : "Jabatan baru"} onClose={onClose} dirty={dirty}
       footer={<>
-        {pos && <button type="button" onClick={remove} disabled={busy} className="mr-auto h-11 rounded-xl px-3 text-sm font-bold text-[#9b1c1c] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus jabatan</button>}
+        {pos && <button type="button" onClick={remove} disabled={busy} className={`${btnDanger} mr-auto`}>Hapus jabatan</button>}
         <button type="button" onClick={() => void cancel()} className={btnGhost}>Batal</button>
         <button type="button" onClick={save} disabled={busy || !name.trim()} className={btnPrimary}>{busy ? "Menyimpan…" : "Simpan"}</button>
       </>}>

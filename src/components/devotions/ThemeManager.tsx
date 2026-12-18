@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { callApi, errMsg, inputCls } from "@/components/jadwal/api";
@@ -103,10 +104,7 @@ export default function ThemeManager({ initial }: { initial: ThemeItem[] }) {
                   {t.description && <p className="m-0 text-[13.5px] font-medium leading-snug text-[var(--ink-2)]">{t.description}</p>}
                   <p className="m-0 text-[12.5px] font-semibold text-[var(--ink-2)]">{t.total} renungan{t.total > 0 ? ` · ${t.live} tayang` : ""}</p>
                 </div>
-                <div className="flex flex-none flex-col gap-2 sm:flex-row">
-                  <button type="button" onClick={() => open(t)} className="h-10 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Ubah</button>
-                  <button type="button" disabled={busy} onClick={() => remove(t)} className="h-10 rounded-xl border border-[#efc7c1] bg-white px-4 text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus</button>
-                </div>
+                <RowActions onEdit={() => open(t)} onDelete={() => remove(t)} disabled={busy} />
               </li>
             );
           })}

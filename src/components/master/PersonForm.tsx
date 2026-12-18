@@ -4,7 +4,7 @@ import { useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import Modal, { confirmDiscard, Field } from "./Modal";
 import PasswordField, { genPassword, IssuedPassword } from "./PasswordField";
-import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
+import { btnDanger, btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import { ROLE_LABEL } from "@/lib/ui";
 
 export type Opt = { id: string; name: string };
@@ -173,7 +173,7 @@ export default function PersonForm({ person, lookups, scope, canAccount, isSuper
   return (
     <Modal wide title={person ? `Ubah ${person.name}` : "Tambah orang"} onClose={onClose} dirty={dirty} footer={
       <>
-        {person && isSuper && <button type="button" onClick={remove} disabled={busy} className="mr-auto rounded-xl px-3 py-2 text-sm font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus orang</button>}
+        {person && isSuper && <button type="button" onClick={remove} disabled={busy} className={`${btnDanger} mr-auto`}>Hapus orang</button>}
         <button type="button" className={btnGhost} onClick={() => void cancel()}>Batal</button>
         <button type="button" className={btnPrimary} disabled={busy} onClick={() => save()}>{busy ? "Menyimpan…" : "Simpan"}</button>
       </>

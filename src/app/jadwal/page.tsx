@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AddLink } from "@/components/ui/Actions";
 import Fab from "@/components/ui/Fab";
 import { redirect } from "next/navigation";
 import AppShell, { currentUser } from "@/components/AppShell";
@@ -25,7 +26,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
           {can(u, "assignment.write") ? <Link href="/jadwal/tim" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Jadwal tim</Link> : null}
           {manager ? <Link href="/jadwal/pemeriksaan" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Pemeriksaan aturan</Link> : null}
           {(can(u, "assignment.write") || ebm.ids.length > 0) ? <Link href="/jadwal/ritme" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Ritme pelayanan</Link> : null}
-          {can(u, "event.write") ? <Link href="/jadwal/baru" className="flex h-[46px] items-center gap-2 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white hover:brightness-110 max-md:hidden">＋ Buat jadwal</Link> : null}
+          {can(u, "event.write") ? <AddLink href="/jadwal/baru" label="Buat jadwal" className="max-md:hidden" /> : null}
           <Fab actions={[...(can(u, "event.write") ? [{ key: "new", label: "Buat jadwal", icon: "plus" as const, href: "/jadwal/baru" }] : []), ...(can(u, "assignment.write") ? [{ key: "tim", label: "Jadwal tim", icon: "edit" as const, tone: "neutral" as const, href: "/jadwal/tim" }] : []), ...(manager ? [{ key: "aturan", label: "Pemeriksaan aturan", icon: "check" as const, tone: "neutral" as const, href: "/jadwal/pemeriksaan" }] : []), ...((can(u, "assignment.write") || ebm.ids.length > 0) ? [{ key: "ritme", label: "Ritme pelayanan", icon: "more" as const, tone: "neutral" as const, href: "/jadwal/ritme" }] : [])]} />
         </>
       }

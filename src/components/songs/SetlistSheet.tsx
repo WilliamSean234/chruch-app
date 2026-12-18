@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useEffect, useState } from "react";
 import Modal from "@/components/master/Modal";
 import NotifyChoice, { type NotifyOption } from "@/components/ui/NotifyChoice";
@@ -334,7 +335,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
                   onRemove={async () => { if (isBlank(s) || await askConfirm(`Hapus ${numbering.nums[i] != null ? `lagu ${numbering.nums[i]}` : "lanjutan medley"}${s.title.trim() ? ` "${s.title.trim()}"` : ""} dari daftar?`, { confirmLabel: "Hapus", danger: true })) setSongs((all) => all.filter((x) => x.key !== s.key)); }} />
               ))}
               {songs.length < MAX_SONGS && (
-                <button type="button" onClick={() => setSongs((all) => [...all, blank()])} className="h-11 rounded-xl border border-dashed border-[var(--line)] bg-white text-sm font-extrabold text-[var(--primary-ink)] hover:bg-[var(--bg)]">＋ Tambah lagu</button>
+                <AddButton variant="dashed" label="Tambah lagu" onClick={() => setSongs((all) => [...all, blank()])} />
               )}
             </div>
 
@@ -466,7 +467,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
                 ) : (
                   <input className={`${field} !h-10 min-w-[200px] flex-1`} value={c.url} inputMode="url" onChange={(e) => setChord(c.key, { url: e.target.value })} placeholder="Tautan PDF dari Google Drive" aria-label="Tautan PDF Google Drive" />
                 )}
-                <button type="button" onClick={() => onChange({ chords: s.chords.filter((x) => x.key !== c.key) })} aria-label="Hapus chord" className="grid size-10 place-items-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF5F5]">✕</button>
+                <IconButton label="Hapus chord" icon="trash" tone="danger" onClick={() => onChange({ chords: s.chords.filter((x) => x.key !== c.key) })} />
               </div>
             ))}
             {s.chords.length < MAX_CHORDS_PER_SONG && (

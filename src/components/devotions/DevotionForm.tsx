@@ -1,8 +1,9 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { callApi, errMsg, inputCls } from "@/components/jadwal/api";
+import { btnDanger, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import Switch from "@/components/jadwal/Switch";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
@@ -169,7 +170,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
               <button type="button" aria-label={`Hapus pilihan ${i + 1}`} onClick={() => setOptions((x) => x.filter((_, j) => j !== i))} className="h-11 w-11 flex-none rounded-xl border border-[#efc7c1] bg-white text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1]">✕</button>
             </div>
           ))}
-          {options.length < 4 && <button type="button" onClick={() => setOptions((x) => [...x, ""])} className="self-start rounded-xl border border-[#D0D3E8] bg-white px-3.5 py-2 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">+ Tambah pilihan</button>}
+          {options.length < 4 && <AddButton variant="soft" label="Tambah pilihan" className="self-start" onClick={() => setOptions((x) => [...x, ""])} />}
           <p className="m-0 text-xs font-medium text-[var(--ink-2)]">Tanpa pilihan, pembaca langsung menulis jawabannya sendiri. Pembaca selalu punya tombol Jawab sendiri.</p>
         </div>
       </Part>
@@ -213,7 +214,7 @@ export default function DevotionForm({ initial, today, themes = [] }: { initial?
             <button type="button" disabled={busy} onClick={() => save("DRAFT")} className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50">{initial?.state === "SCHEDULED" ? "Jadikan draf" : "Simpan draf"}</button>
           </>
         )}
-        {initial && <button type="button" disabled={busy} onClick={remove} className="h-11 rounded-xl border border-[#efc7c1] bg-white px-4 text-sm font-bold text-[#b4483b] hover:bg-[#fdf1f1] disabled:opacity-50">Hapus</button>}
+        {initial && <button type="button" disabled={busy} onClick={remove} className={btnDanger}>Hapus</button>}
         <button type="button" onClick={cancel} className="text-sm font-bold text-[var(--ink-2)] hover:underline">Batal</button>
       </div>
       {preview && (

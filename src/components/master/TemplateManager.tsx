@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { toneFor } from "@/lib/ui";
 import OnlineFields from "@/components/online/OnlineFields";
 import AudienceFields from "@/components/online/AudienceFields";
@@ -242,7 +243,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
       <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
       {/* Default waktu & ruangan */}
       <div className={card}>
-        <SectionTitle right={tpl && !locked && <button type="button" disabled={busy} onClick={remove} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus template</button>}>Default waktu &amp; ruangan</SectionTitle>
+        <SectionTitle right={tpl && !locked && <IconButton label="Hapus template" icon="trash" tone="danger" disabled={busy} onClick={remove} />}>Default waktu &amp; ruangan</SectionTitle>
         <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
           <label className="flex flex-col gap-1.5 text-[12.5px] font-bold text-[#565B76]">Nama acara
             <input className={fld} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="mis. Ibadah Minggu I" autoFocus={isNew} />

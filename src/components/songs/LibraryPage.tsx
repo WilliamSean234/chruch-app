@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Modal from "@/components/master/Modal";
 import Pager from "@/components/ui/Pager";
@@ -103,7 +104,7 @@ export default function LibraryPage() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul, kode hymn, atau penyanyi" aria-label="Cari lagu" className={`${field} w-full sm:w-auto sm:max-w-[420px] sm:flex-1`} />
           <span className="hidden flex-1 sm:block" />
           {data?.canManage && <button type="button" className={btnGhost} disabled={busy} onClick={() => void importAll()}>Isi dari daftar acara</button>}
-          {data?.canManage && <button type="button" className={btnPrimary} onClick={() => setForm(blank())}>＋ Tambah lagu</button>}
+          {data?.canManage && <AddButton label="Tambah lagu" onClick={() => setForm(blank())} />}
         </div>
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
           <CategoryFilterBar value={cat} onChange={setCat} />
@@ -190,8 +191,7 @@ export default function LibraryPage() {
                 <UsageChip usage={s.usage} open={openUse === s.id} onClick={() => setOpenUse(openUse === s.id ? null : s.id)} />
                 <span className="flex-1" />
                 {s.youtubeUrl && <a href={s.youtubeUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg px-2 py-1 text-xs font-bold text-[#C4302B] hover:bg-[#FFF5F5]">▶ YouTube</a>}
-                {data?.canManage && <button type="button" onClick={() => setForm(toForm(s))} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>}
-                {data?.canManage && <button type="button" onClick={() => void remove(s)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>}
+                {data?.canManage && <RowActions onEdit={() => setForm(toForm(s))} onDelete={() => void remove(s)} />}
               </div>
               {openUse === s.id && <UsageList songId={s.id} />}
             </div>
@@ -263,7 +263,7 @@ function SongForm({ initial, onClose, onSaved, onOpen }: { initial: Form; onClos
               ) : (
                 <input className={`${field} !h-10 min-w-[200px] flex-1`} value={c.url} inputMode="url" onChange={(e) => setChord(c.key, { url: e.target.value })} placeholder="Tautan PDF dari Google Drive" aria-label="Tautan PDF Google Drive" />
               )}
-              <button type="button" onClick={() => setF({ ...f, chords: f.chords.filter((x) => x.key !== c.key) })} aria-label="Hapus chord" className="grid size-10 place-items-center rounded-lg text-[#9B1C1C] hover:bg-[#FFF5F5]">✕</button>
+              <IconButton label="Hapus chord" icon="trash" tone="danger" onClick={() => setF({ ...f, chords: f.chords.filter((x) => x.key !== c.key) })} />
             </div>
           ))}
           {f.chords.length < MAX_CHORDS_PER_SONG * 3 && (

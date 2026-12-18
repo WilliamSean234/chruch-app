@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useCallback, useEffect, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import Switch from "@/components/jadwal/Switch";
@@ -48,7 +49,7 @@ export default function LookupManager({ kind, singular, hint, canWrite = true, a
       {canWrite && (
         <form className="flex gap-2.5" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={`${singular} baru…`} aria-label={`Nama ${singular.toLowerCase()} baru`} maxLength={80} />
-          <button className={`${btnPrimary} flex-none`} disabled={busy || !name.trim()} type="submit">＋ Tambah</button>
+          <AddButton type="submit" label="Tambah" className="flex-none" disabled={busy || !name.trim()} />
         </form>
       )}
       {!rows && !error && <p className="text-sm text-[var(--ink-2)]">Memuat…</p>}
@@ -73,10 +74,7 @@ export default function LookupManager({ kind, singular, hint, canWrite = true, a
                     </span>
                   )}
                   {canEdit && (
-                    <span className="flex gap-1">
-                      <button type="button" onClick={() => { setEditId(r.id); setEditName(r.name); }} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-                      <button type="button" onClick={() => remove(r)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
-                    </span>
+                    <RowActions onEdit={() => { setEditId(r.id); setEditName(r.name); }} onDelete={() => remove(r)} />
                   )}
                 </>
               )}

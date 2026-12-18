@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { useEffect, useRef, useState } from "react";
 import { askConfirm } from "@/components/ui/Confirm";
 import Switch from "@/components/jadwal/Switch";
@@ -116,10 +117,7 @@ export default function RoomManager({ canManage, version, onChange }: { canManag
                 sub={[r.floor === null ? null : floorText(r.floor), r.upcoming === 0 ? "Kosong" : `${r.upcoming} pemakaian`].filter(Boolean).join(" · ")}
                 trailing={<span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${r.isActive ? "bg-[#E3F4E8] text-[#1B6B34]" : "bg-[#ECEEF4] text-[#565B76]"}`}>{r.isActive ? "Aktif" : "Nonaktif"}</span>}>
                 <Detail label="Ruangan aktif"><Switch checked={r.isActive} onChange={(v) => void toggle(r, v)} label={`Ruangan ${r.name} aktif`} disabled={busy} /></Detail>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => setEdit(r)} className="h-9 rounded-xl border border-[var(--line)] bg-white px-3.5 text-[13px] font-bold text-[var(--primary-ink)]">Ubah</button>
-                  <button type="button" onClick={() => remove(r)} className="h-9 rounded-xl px-3.5 text-[13px] font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
-                </div>
+                <RowActions onEdit={() => setEdit(r)} onDelete={() => remove(r)} />
               </CompactRow>
             ))}
           </CompactList>
@@ -144,10 +142,7 @@ export default function RoomManager({ canManage, version, onChange }: { canManag
                   </td>
                   <td className="px-4 py-3 font-semibold">{r.upcoming === 0 ? <span className="text-[var(--ink-2)]">Kosong</span> : `${r.upcoming} pemakaian`}</td>
                   {canManage && (
-                    <td className="px-4 py-3 text-right">
-                      <button type="button" onClick={() => setEdit(r)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ubah</button>
-                      <button type="button" onClick={() => remove(r)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus</button>
-                    </td>
+                    <td className="px-4 py-3"><div className="flex justify-end"><RowActions onEdit={() => setEdit(r)} onDelete={() => remove(r)} /></div></td>
                   )}
                 </tr>
               ))}

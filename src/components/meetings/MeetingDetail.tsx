@@ -5,7 +5,7 @@ import { askConfirm } from "@/components/ui/Confirm";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Modal, { Field } from "@/components/master/Modal";
-import { btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
+import { btnDanger, btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import MeetingAttendance, { type Attendance, type Participant } from "./MeetingAttendance";
 import { useMeetingDraft, type DraftLink } from "./useMeetingDraft";
 import { showToast } from "@/components/ui/Toast";
@@ -112,7 +112,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
             {canEdit && dirty && <button type="button" onClick={discard} disabled={busy} className="h-[46px] rounded-xl px-3 text-sm font-bold text-[var(--ink-2)] hover:bg-[#e9ebf3] disabled:opacity-50 max-md:hidden">Buang</button>}
             {canEdit && <button type="button" onClick={saveChanges} disabled={!dirty || busy} className={`${btnPrimary} !h-[46px] !px-[22px] max-md:hidden`}>{busy ? "Menyimpan…" : "Simpan perubahan"}</button>}
             {m.viewer.canManage && <Link href={`/rapat/${m.id}/ubah`} onClick={leave(`/rapat/${m.id}/ubah`)} className="flex h-[46px] items-center rounded-xl border border-[#d0d3e8] bg-white px-[18px] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Ubah jadwal</Link>}
-            {m.viewer.canManage && <button type="button" onClick={() => setCancelOpen(true)} className="h-[46px] rounded-xl border border-[#f0c7c7] bg-white px-[18px] text-sm font-bold text-[#9b1c1c] hover:bg-[#fdf1f1] max-md:hidden">Batalkan rapat</button>}
+            {m.viewer.canManage && <button type="button" onClick={() => setCancelOpen(true)} className={`${btnDanger} max-md:hidden`}>Batalkan rapat</button>}
           </div>
         )}
       </div>

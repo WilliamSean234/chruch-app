@@ -1,5 +1,6 @@
 "use client";
 
+import { AddButton, IconButton, RowActions } from "@/components/ui/Actions";
 import { isEbmFixedTeam } from "@/lib/ebmAccess";
 import Fab from "@/components/ui/Fab";
 import Link from "next/link";
@@ -11,7 +12,7 @@ import RehearsalParticipants from "./RehearsalParticipants";
 import SeatPicker from "./SeatPicker";
 import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
-import { addToTime, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
+import { addToTime, btnDanger, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
 import { dayLong, dayShort, EVENT_COLORS, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import RoomOptions from "@/components/ui/RoomOptions";
@@ -542,7 +543,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             {d.status === "DRAFT" && <button className={btnPrimary} disabled={busy} onClick={publish}>Terbitkan jadwal</button>}
             {d.status === "PUBLISHED" && <button className={btnPrimary} disabled={busy} onClick={() => setNotifyOpen(true)}>Beri tahu pelayan</button>}
             {d.status === "PUBLISHED" && <button className={btnGhost} disabled={busy} onClick={unpublish}>Tarik ke draf</button>}
-            <button className="h-11 rounded-xl border border-[#F0C9C9] bg-white px-4 text-sm font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]" onClick={() => setCancelOpen((v) => !v)}>Batalkan acara</button>
+            <button className={btnDanger} onClick={() => setCancelOpen((v) => !v)}>Batalkan acara</button>
           </div>
         )}
       </div>
@@ -798,9 +799,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   ) : <SectionTitle>{t.name}</SectionTitle>}
                   <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{t.seats.filter((s) => s.person).length}/{t.seats.length}</span>
                   {extra && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[#6F4304]" title="Tim ini hanya ada di acara ini dan tidak masuk daftar tim tetap">Khusus acara ini</span>}
-                  {extra && perms.editEvent && editable && <button onClick={() => setRenaming({ id: t.teamTypeId, value: t.name })} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ganti nama</button>}
+                  {extra && perms.editEvent && editable && <IconButton label="Ganti nama tim" icon="edit" size="sm" onClick={() => setRenaming({ id: t.teamTypeId, value: t.name })} />}
                   <span className="flex-1" />
-                  {perms.editEvent && editable && !viewOnlyTeam(t.teamTypeId) && <button onClick={() => removeTeam(t.teamTypeId, t.name)} className="rounded-lg px-2 py-1 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5]">Hapus tim</button>}
+                  {perms.editEvent && editable && !viewOnlyTeam(t.teamTypeId) && <IconButton label="Hapus tim" icon="trash" tone="danger" size="sm" onClick={() => removeTeam(t.teamTypeId, t.name)} />}
                 </div>
 
                 <div className="mt-3 flex flex-col divide-y divide-[var(--line-2)]">
@@ -825,11 +826,11 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                         )}
                         {s.person && seatEditable(s) && (
                           <div className="flex items-center gap-1 max-md:order-4 max-md:flex-1">
-                            <button onClick={() => setPicker(picker === s.id ? null : s.id)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Ganti</button>
-                            <button onClick={() => void assignSeat(s, null)} className="rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[var(--bg)]">Kosongkan</button>
+                            <IconButton label="Ganti orang" icon="swap" size="sm" onClick={() => setPicker(picker === s.id ? null : s.id)} />
+                            <IconButton label="Kosongkan posisi" icon="x" size="sm" onClick={() => void assignSeat(s, null)} />
                           </div>
                         )}
-                        {seatsStructEditable(t.teamTypeId) && <button onClick={() => removeSeat(s.id, s.label)} aria-label={`Hapus posisi ${s.label}`} className="grid size-7 flex-none place-items-center rounded-lg max-md:order-2 text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
+                        {seatsStructEditable(t.teamTypeId) && <span className="flex-none max-md:order-2"><IconButton label={`Hapus posisi ${s.label}`} icon="trash" tone="danger" size="sm" onClick={() => removeSeat(s.id, s.label)} /></span>}
                       </div>
                       {s.person && hints && hintOpen.has(s.id) && hints.byPerson[s.person.id] && <HintPanel hint={hints.byPerson[s.person.id]!} mediumDays={hints.rule.mediumDays} />}
                       {picker === s.id && (
@@ -845,7 +846,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   addSeatTeam === t.teamTypeId ? (
                     <AddSeatForm extra={extra} ministries={teamMin} canCreate={ebmTeam(t.teamTypeId) ? true : perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />
                   ) : (
-                    <button onClick={() => setAddSeatTeam(t.teamTypeId)} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Tambah posisi</button>
+                    <AddButton variant="soft" label="Tambah posisi" className="mt-3" onClick={() => setAddSeatTeam(t.teamTypeId)} />
                   )
                 )}
               </section>
@@ -859,7 +860,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
               ) : (
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="min-w-0 flex-1 text-sm font-bold text-[var(--ink-2)]">Tim khusus acara ini · mis. Drama, Solo Performance, Handmime, Dekor untuk Natal</span>
-                  <button className={btnGhost} onClick={() => setExtraOpen(true)}>＋ Buat tim khusus</button>
+                  <AddButton variant="soft" label="Buat tim khusus" onClick={() => setExtraOpen(true)} />
                 </div>
               )}
             </div>
@@ -904,21 +905,14 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     {s.canWriteResult && resNote?.id !== s.id && <button onClick={() => setResNote({ id: s.id, text: s.resultNote ?? "" })} className="mt-1 self-start text-xs font-bold text-[var(--primary-ink)] hover:underline">{s.resultNote ? "Ubah catatan hasil" : "＋ Catatan hasil latihan"}</button>}
                   </div>
                   {perms.rehearsal && editable && (
-                    <div className="flex flex-none items-center gap-1 self-start">
-                      <button type="button" onClick={() => openRehearsal(s)} aria-label={`Ubah latihan ke-${s.seq}`} title="Ubah" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--primary-ink)] hover:bg-white">
-                        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-                      </button>
-                      <button type="button" onClick={() => delRehearsal(s.id)} aria-label={`Hapus latihan ke-${s.seq}`} title="Hapus" className="grid h-9 w-9 place-items-center rounded-lg text-[#9B1C1C] hover:bg-white">
-                        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v5M14 11v5" /></svg>
-                      </button>
-                    </div>
+                    <div className="self-start"><RowActions onEdit={() => openRehearsal(s)} onDelete={() => delRehearsal(s.id)} editLabel={`Ubah latihan ke-${s.seq}`} deleteLabel={`Hapus latihan ke-${s.seq}`} /></div>
                   )}
                 </div>
               ))}
             </div>
 
             {rf.open && !rf.editId && <div className="mt-3">{rehForm}</div>}
-            {perms.rehearsal && editable && !rf.open && <button onClick={() => openRehearsal()} className="mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B9BDDA] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4fb]">＋ Tambah sesi latihan</button>}
+            {perms.rehearsal && editable && !rf.open && <AddButton variant="dashed" label="Tambah sesi latihan" className="mt-3" onClick={() => openRehearsal()} />}
           </section>
           )}
       </div>
@@ -1004,7 +998,7 @@ function ExtraTeamForm({ busy, onSave, onClose }: { busy: boolean; onSave: (name
             {rows.length > 1 && <button type="button" aria-label={`Hapus baris ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} className="grid size-9 flex-none place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[#FFF5F5] hover:text-[#9B1C1C]">✕</button>}
           </div>
         ))}
-        {rows.length < 12 && <button type="button" onClick={() => setRows((x) => [...x, { name: "", count: "1" }])} className="self-start rounded-xl px-3 py-1.5 text-[13px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">＋ Tambah posisi</button>}
+        {rows.length < 12 && <AddButton variant="soft" label="Tambah posisi" className="self-start" onClick={() => setRows((x) => [...x, { name: "", count: "1" }])} />}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button className={btnPrimary} disabled={busy || name.trim().length < 2} onClick={() => void onSave(name.trim(), positions)}>Buat tim</button>
