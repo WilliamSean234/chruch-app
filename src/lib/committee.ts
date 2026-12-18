@@ -26,8 +26,29 @@ async function myGroupIds(u: AuthUser): Promise<string[]> {
   return rows.map((r) => r.groupId);
 }
 
+/** Template yang diurus kelompok akun ini: anggotanya boleh membuat jadwal dari template itu dan mengurus semua acaranya. */
+export async function ownedTemplateIds(u: AuthUser): Promise<string[]> {
+  const groups = await myGroupIds(u);
+  if (!groups.length) return [];
+  const rows = await prisma.eventTemplate.findMany({ where: { tenantId: u.tenantId, deletedAt: null, ownerGroupId: { in: groups } }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Boleh membuat jadwal dari template ini? Template tanpa kelompok pengurus: yang boleh mengatur acara (event.write).
+ * Template yang diurus kelompok: anggota kelompoknya, Superadmin, dan Penjadwal hanya bila template mengizinkan.
+ */
+export async function canGenerateFromTemplate(u: AuthUser, templateId: string): Promise<boolean> {
+  const t = await prisma.eventTemplate.findFirst({ where: { id: templateId, tenantId: u.tenantId, deletedAt: null }, select: { ownerGroupId: true, schedulerCanEdit: true } });
+  if (!t) return can(u, "event.write"); // tidak ada: biar pemanggil menjawab "tidak ditemukan"
+  if (!t.ownerGroupId) return can(u, "event.write");
+  if (isSuperadmin(u)) return true;
+  if ((await myGroupIds(u)).includes(t.ownerGroupId)) return true;
+  return t.schedulerCanEdit && can(u, "event.write");
+}
+
 /** Acara dari template yang diurus kelompok akun ini (akses penuh untuk anggotanya). */
-async function ownedEventIds(u: AuthUser): Promise<string[]> {
+export async function ownedEventIds(u: AuthUser): Promise<string[]> {
   const groups = await myGroupIds(u);
   if (!groups.length) return [];
   const rows = await prisma.event.findMany({ where: { tenantId: u.tenantId, deletedAt: null, template: { ownerGroupId: { in: groups } } }, select: { id: true } });

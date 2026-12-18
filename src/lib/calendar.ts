@@ -1,3 +1,4 @@
+import { ownedEventIds } from "./committee";
 import { inSession } from "./rehearsalRules";
 import { canWriteResultNote } from "./rehearsals";
 import type { Prisma } from "@prisma/client";
@@ -33,8 +34,9 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   if (q.mine && !u.personId) return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[], note: "Akun ini belum dihubungkan ke data orang." };
 
   const drafts = canSeeDrafts(u);
+  const ownIds = drafts ? [] : await ownedEventIds(u); // acara dari template yang diurus kelompok akun ini: drafnya ikut terlihat
   if (q.status === "CANCELLED" && !canSeeCancelled(u)) return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[] };
-  if (q.status && !drafts && q.status !== "PUBLISHED") return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[] };
+  if (q.status && !drafts && q.status !== "PUBLISHED" && !(q.status === "DRAFT" && ownIds.length)) return { items: [] as never[], rehearsals: [] as never[], meetings: [] as never[] };
 
   // Filter "Acara": hanya acara itu (beserta pasangannya, mis. Ibadah Minggu 1 dan 2 di hari yang sama) dan sesi latihannya, tanpa rapat dan ulang tahun.
   const eventIds = q.eventId ? await eventWithPair(u.tenantId, q.eventId) : null;
@@ -48,7 +50,8 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
       tenantId: u.tenantId, deletedAt: null, kind: "IBADAH",
       ...(eventIds ? { id: { in: eventIds } } : {}),
       startsAt: { gte: zonedToUtc(q.from, "00:00"), lte: zonedToUtc(q.to, "23:59") },
-      status: q.status ?? (drafts ? (q.cancelled && canSeeCancelled(u) ? undefined : { not: "CANCELLED" }) : "PUBLISHED"),
+      ...(q.status === "DRAFT" && !drafts ? { id: { in: eventIds ? eventIds.filter((x) => ownIds.includes(x)) : ownIds } } : {}),
+      ...(!q.status && !drafts && ownIds.length ? { OR: [{ status: "PUBLISHED" }, { id: { in: ownIds }, status: { not: "CANCELLED" } }] } : { status: q.status ?? (drafts ? (q.cancelled && canSeeCancelled(u) ? undefined : { not: "CANCELLED" }) : "PUBLISHED") }),
       ...(Object.keys(assignmentFilter).length ? { assignments: { some: assignmentFilter } } : {}),
     },
     include: { room: true, teams: { include: { teamType: true } }, assignments: { include: { ministry: true } }, attendanceSummary: { select: { id: true } }, attendances: { select: { id: true }, take: 1 } },
@@ -64,7 +67,9 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
       startsAt: { gte: zonedToUtc(q.from, "00:00"), lte: zonedToUtc(q.to, "23:59") },
       ...(eventIds ? { eventId: { in: eventIds } } : {}),
       event: {
-        deletedAt: null, kind: "IBADAH", status: q.status ?? (drafts ? { not: "CANCELLED" } : "PUBLISHED"),
+        deletedAt: null, kind: "IBADAH",
+        ...(q.status === "DRAFT" && !drafts ? { id: { in: ownIds } } : {}),
+        ...(!q.status && !drafts && ownIds.length ? { OR: [{ status: "PUBLISHED" }, { id: { in: ownIds }, status: { not: "CANCELLED" } }] } : { status: q.status ?? (drafts ? { not: "CANCELLED" } : "PUBLISHED") }),
         ...(Object.keys(assignmentFilter).length ? { assignments: { some: assignmentFilter } } : {}),
       },
     },

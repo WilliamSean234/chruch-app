@@ -1,14 +1,21 @@
 import { NextResponse } from "next/server";
-import { handle } from "@/lib/errors";
+import { handle, forbidden } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
-import { isSuperadmin, requirePermission } from "@/lib/rbac";
+import { can, isSuperadmin, requirePermission } from "@/lib/rbac";
+import { ownedTemplateIds } from "@/lib/committee";
 import { createTemplate, listTemplates, templateBody } from "@/lib/templates";
 import { audit } from "@/lib/audit";
 
 export const GET = handle(async (req: Request) => {
   const u = await requireUser(req);
-  requirePermission(u, "event.write");
-  return NextResponse.json({ items: await listTemplates(u.tenantId) });
+  const owned = await ownedTemplateIds(u); // template yang diurus kelompok akun ini
+  if (!can(u, "event.write") && !owned.length) throw forbidden();
+  const items = await listTemplates(u.tenantId);
+  // Penjadwal tidak melihat template yang diurus kelompok lain (kecuali diizinkan); anggota kelompok hanya melihat template kelompoknya
+  const usable = can(u, "event.write")
+    ? items.filter((t) => !t.ownerGroupId || isSuperadmin(u) || t.schedulerCanEdit || owned.includes(t.id))
+    : items.filter((t) => owned.includes(t.id));
+  return NextResponse.json({ items: usable });
 });
 
 /** Mengelola template untuk Superadmin dan Penjadwal (permission template.write). */

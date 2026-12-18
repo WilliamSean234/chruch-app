@@ -301,7 +301,6 @@ export async function createOnDate(u: AuthUser, t: TplWithSlots, iso: string): P
 export async function generateFromTemplate(u: AuthUser, templateId: string, range: z.infer<typeof generateBody>) {
   const t = await prisma.eventTemplate.findFirst({ where: { id: templateId, tenantId: u.tenantId, deletedAt: null }, include: { slots: { include: { ministry: true } } } });
   if (!t) throw notFound("Template");
-  assertTemplateAccess(t, u);
   if (!t.isOnline) await assertRoomUsable(u.tenantId, t.roomId);
 
   const created: Created[] = [];

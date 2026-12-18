@@ -87,12 +87,12 @@ function legendEntries(list: { title: string; colorKey?: string | null; status?:
   return [...LEGEND_BASE.map((l) => [l, base[l]!]), ...[...extra].sort(([a], [b]) => a.localeCompare(b, "id")).map(([t, c]) => [t, c])];
 }
 
-export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId, drop = null, canSeeMeetings = false, canSeeCancelled = false, canPublish = false }: {
+export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, hasPerson, myPersonId, drop = null, canSeeMeetings = false, canSeeCancelled = false, canPublish = false }: {
   /** Boleh melihat rapat? (Penjadwal, Superadmin, anggota kelompok). Kalau tidak: tidak ada rapat dan tidak ada tombolnya. */
   canSeeMeetings?: boolean;
   canSeeCancelled?: boolean; // filter "Acara batal" (hanya admin)
   canPublish?: boolean; // kartu dan dialog "Terbitkan jadwal bulan ini" (izin event.publish)
-  canFilter: boolean; canEdit: boolean; hasPerson: boolean; myPersonId: string | null;
+  ownedEventIds?: string[]; canFilter: boolean; canEdit: boolean; hasPerson: boolean; myPersonId: string | null;
   /** Hak untuk menjadwalkan lewat drag & drop (null = tidak boleh). */
   drop?: DropPerms | null;
 }) {
@@ -592,7 +592,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
           ) : !detail || !tone || !st ? (
             <p className="py-10 text-center text-sm font-semibold text-[var(--ink-2)]">{events.length === 0 && (!canSeeMeetings || !showMeetings || shownMeetings.length === 0) && !loading ? "Tidak ada acara pada tampilan ini." : "Pilih acara di kalender untuk melihat detailnya."}</p>
           ) : selRehearsal ? (
-            <RehearsalPanel detail={detail} reh={selRehearsal} label={(() => { const c = rehearsals.find((x) => x.id === selRehearsal.id); return c ? rehearsalTitle(c.seq, c.eventTitle, c.eventStartsAt, c.teamLabel) : rehearsalTitle(selRehearsal.seq, detail.title, detail.startsAt, selRehearsal.teamLabel); })()} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams)} onBack={() => setSelectedRehearsal(null)} />
+            <RehearsalPanel detail={detail} reh={selRehearsal} label={(() => { const c = rehearsals.find((x) => x.id === selRehearsal.id); return c ? rehearsalTitle(c.seq, c.eventTitle, c.eventStartsAt, c.teamLabel) : rehearsalTitle(selRehearsal.seq, detail.title, detail.startsAt, selRehearsal.teamLabel); })()} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams) || ownedEventIds.includes(detail.id)} onBack={() => setSelectedRehearsal(null)} />
           ) : (
             <>
               <div className="flex items-center gap-4">
@@ -694,7 +694,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
               {myPersonId && detail.status === "PUBLISHED" && sections.some((s) => s.seats.some((x) => x.person?.id === myPersonId)) && <AlertSection key={detail.id} kind="SERVICE" targetId={detail.id} />}
               {selEvent && <p className="text-xs font-semibold text-[var(--ink-2)]">{selEvent.seatsFilled} dari {selEvent.seatsTotal} kursi terisi</p>}
               {selEvent?.canAttend && !detail.attendance && <Link href={`/hadir/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl bg-[var(--primary)] text-sm font-bold text-white hover:brightness-110">Isi kehadiran</Link>}
-              {canOpenEvent(canEdit, drop, detail.teams) && <Link href={`/jadwal/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl border border-[#D0D3E8] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Buka &amp; edit jadwal</Link>}
+              {(canOpenEvent(canEdit, drop, detail.teams) || ownedEventIds.includes(detail.id)) && <Link href={`/jadwal/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl border border-[#D0D3E8] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Buka &amp; edit jadwal</Link>}
             </>
           )}
         </aside>

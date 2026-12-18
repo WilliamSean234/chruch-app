@@ -22,7 +22,7 @@ const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const longDate = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T00:00:00Z`));
 const pattern = (t: Tpl) => (t.recurrence === "MONTHLY_NTH" ? `${DAYS[t.weekday]} ke-${t.ordinal === 5 ? "terakhir" : t.ordinal} tiap bulan` : `Tiap hari ${DAYS[t.weekday]}${t.skipOrdinals?.length ? `, kecuali minggu ${t.skipOrdinals.map((n) => (n === 5 ? "terakhir" : `ke-${n}`)).join(" dan ")}` : ""}`);
 
-export default function NewEvent() {
+export default function NewEvent({ templatesOnly = false }: { templatesOnly?: boolean }) { // templatesOnly: anggota kelompok pengurus, tanpa acara khusus
   const router = useRouter();
   const today = ymd(new Date());
   const [tab, setTab] = useState<"template" | "khusus">("template");
@@ -87,10 +87,12 @@ export default function NewEvent() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-5">
-      <div className="flex gap-0.5 self-start rounded-xl bg-[#e7e9f3] p-1" role="group" aria-label="Jenis jadwal">
-        <button className={tab_(tab === "template")} onClick={() => setTab("template")}>Dari template</button>
-        <button className={tab_(tab === "khusus")} onClick={() => setTab("khusus")}>Acara khusus</button>
-      </div>
+      {!templatesOnly && (
+        <div className="flex gap-0.5 self-start rounded-xl bg-[#e7e9f3] p-1" role="group" aria-label="Jenis jadwal">
+          <button className={tab_(tab === "template")} onClick={() => setTab("template")}>Dari template</button>
+          <button className={tab_(tab === "khusus")} onClick={() => setTab("khusus")}>Acara khusus</button>
+        </div>
+      )}
       <Fab quick="create" actions={tab === "template"
         ? [{ key: "create", label: busy ? "Membuat…" : range ? "Buat jadwal" : "Buat dan buka", icon: "check", disabled: busy || !tplId, busy, onClick: () => { void generate(); } }]
         : [
