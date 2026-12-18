@@ -8,7 +8,7 @@ import { btnDanger, btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/co
 import { ROLE_LABEL } from "@/lib/ui";
 
 export type Opt = { id: string; name: string };
-export type Team = { id: string; name: string; ministries: Opt[] };
+export type Team = { id: string; name: string; isCommittee?: boolean; ministries: Opt[] };
 export type PersonDto = {
   id: string; name: string; title: string | null; nickname?: string | null; aliases?: string[]; birthDate: string | null; age: number | null; gender: "L" | "P"; origin: "DALAM" | "LUAR"; originChurch: string | null;
   position: Opt; /** semua posisi di gereja, yang utama lebih dulu */ positions?: Opt[]; cgGroup: Opt | null; communities: Opt[]; ministries: { id: string; name: string; teamTypeId: string; teamName: string }[];
@@ -28,7 +28,7 @@ export async function fetchLookups(): Promise<Lookups | null> {
   ]);
   if (!(p.ok && c.ok && m.ok && t.ok)) return null;
   const byName = (a: Opt, b: Opt) => a.name.localeCompare(b.name);
-  return { positions: (p.data.items as Opt[]).sort(byName), cgs: (c.data.items as CgOpt[]).sort(byName), communities: (m.data.items as Opt[]).sort(byName), teams: t.data.items as Team[] };
+  return { positions: (p.data.items as Opt[]).sort(byName), cgs: (c.data.items as CgOpt[]).sort(byName), communities: (m.data.items as Opt[]).sort(byName), teams: (t.data.items as Team[]).filter((x) => !x.isCommittee) }; // tim panitia hanya ada di acara, bukan pelayanan orang
 }
 
 /** Isian data satu orang. Dipakai formulir satu orang dan panel ubah banyak orang. */

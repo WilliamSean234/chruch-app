@@ -199,7 +199,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
   }
 
   const warnings: string[] = [...verdict.notes];
-  if (!capable && !seat.ministry.teamType.eventId) warnings.push(`${person.name} belum tercatat bisa ${seat.ministry.name}.`);
+  if (!capable && !seat.ministry.teamType.eventId && !seat.ministry.teamType.isCommittee) warnings.push(`${person.name} belum tercatat bisa ${seat.ministry.name}.`);
   if (verdict.ebmWarning) warnings.push(verdict.ebmWarning);
   if (opts.mirror !== false) warnings.push(...(await mirrorToPair(u, seat, person)));
   return { warnings };
@@ -278,7 +278,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
       tenantId: u.tenantId, deletedAt: null,
       ...ebmOnly,
       ...(q.search ? { nameKey: { contains: nameKey(q.search) } } : {}),
-      ...(q.includeOthers || seat.ministry.teamType.eventId ? {} : { AND: [{ ministries: { some: { ministryId: seat.ministryId } } }] }), // posisi tim tambahan belum punya yang "bisa": tampilkan semua
+      ...(q.includeOthers || seat.ministry.teamType.eventId || seat.ministry.teamType.isCommittee ? {} : { AND: [{ ministries: { some: { ministryId: seat.ministryId } } }] }), // posisi tim tambahan belum punya yang "bisa": tampilkan semua
     },
     include: { ministries: { select: { ministryId: true, ministry: { select: { id: true, name: true, sortOrder: true, deletedAt: true, teamType: { select: { name: true, sortOrder: true } } } } } } },
     orderBy: { nameKey: "asc" },
@@ -295,7 +295,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
     return {
       id: p.id, name: p.name, title: p.title,
       services: servicesOf(p.ministries.map((m) => m.ministry), seat.ministryId),
-      capable: !!seat.ministry.teamType.eventId || p.ministries.some((m) => m.ministryId === seat.ministryId),
+      capable: !!seat.ministry.teamType.eventId || seat.ministry.teamType.isCommittee || p.ministries.some((m) => m.ministryId === seat.ministryId),
       isCurrent: seat.personId === p.id,
       conflicts: [...(v.blocked ? [v.blocked] : []), ...list.map((c) => c.label)],
       notes: [...v.notes, ...(v.ebmWarning ? [v.ebmWarning] : [])], // catatan, bukan larangan

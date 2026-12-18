@@ -86,7 +86,7 @@ export default function PeopleView({ scope, canAccount, canMaster, isSuper, canG
       callApi("GET", "/api/v1/lookups/communities"), callApi("GET", "/api/v1/teams"),
     ]);
     const byName = (a: Opt, b: Opt) => a.name.localeCompare(b.name);
-    if (p.ok && c.ok && m.ok && t.ok) setLookups({ positions: (p.data.items as Opt[]).sort(byName), cgs: (c.data.items as CgOpt[]).sort(byName), communities: (m.data.items as Opt[]).sort(byName), teams: t.data.items as Team[] });
+    if (p.ok && c.ok && m.ok && t.ok) setLookups({ positions: (p.data.items as Opt[]).sort(byName), cgs: (c.data.items as CgOpt[]).sort(byName), communities: (m.data.items as Opt[]).sort(byName), teams: (t.data.items as Team[]).filter((x) => !x.isCommittee) }); // tim panitia hanya ada di acara, bukan pelayanan orang
   }, []);
   useEffect(() => { void loadLookups(); }, [loadLookups]);
   // kelompok rapat: keanggotaannya hanya terlihat oleh Superadmin
