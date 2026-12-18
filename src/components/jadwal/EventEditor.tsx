@@ -47,7 +47,16 @@ const daysBefore = (ymdText: string, n: number) => {
   const [y, m, dd] = ymdText.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, dd! - n)).toISOString().slice(0, 10);
 };
-type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string }; note: string | null; shared?: boolean; participantIds: string[]; teamLabel: string; resultNote: string | null; canWriteResult: boolean };
+/** Selisih hari sesi latihan dengan ibadahnya: "H-3", "Hari H", atau "Sesudah ibadah". */
+const hMinus = (sessionYmd: string, eventYmd: string) => {
+  const t = (x: string) => Date.UTC(Number(x.slice(0, 4)), Number(x.slice(5, 7)) - 1, Number(x.slice(8, 10)));
+  const n = Math.round((t(eventYmd) - t(sessionYmd)) / 86400000);
+  return n > 0 ? `H-${n}` : n === 0 ? "Hari H" : "Sesudah ibadah";
+};
+const KINDS = [["LATIHAN", "Latihan"], ["GLADI_KOTOR", "Gladi kotor"], ["GLADI_BERSIH", "Gladi bersih"]] as const;
+const isGladiKind = (k: string | undefined) => k === "GLADI_KOTOR" || k === "GLADI_BERSIH";
+const kindName = (k: string | undefined) => KINDS.find((x) => x[0] === k)?.[1] ?? "Latihan";
+type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; external?: boolean }; kind?: string; note: string | null; shared?: boolean; participantIds: string[]; teamLabel: string; resultNote: string | null; canWriteResult: boolean };
 type Reh = { sessions: RehSession[]; participants: { assignmentId: string; teamTypeId: string; label: string; person: { id: string; name: string }; rehearsalRequired: boolean }[] };
 type TeamFull = { id: string; name: string; ministries: { id: string; name: string; rehearsalRequiredDefault?: boolean }[] };
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
@@ -82,7 +91,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const [f, setF] = useState<{ title: string; date: string; start: string; end: string; roomId: string; venue: string; mode: string; theme: string; padus: string; colorKey: string; marker: string; onl: OnlineValue; aud: AudienceValue }>({ title: "", date: "", start: "", end: "", roomId: "", venue: "", mode: "COUNT", theme: "", padus: "", colorKey: "", marker: "", onl: emptyOnline, aud: emptyAudience });
   const [base, setBase] = useState(f); // isi form terakhir dari server, untuk mengetahui ada perubahan atau tidak
   // form latihan
-  const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; note: string; ids: string[] }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", note: "", ids: [] });
+  const [rf, setRf] = useState<{ open: boolean; editId: string | null; date: string; start: string; dur: number; roomId: string; venue: string; kind: string; note: string; ids: string[] }>({ open: false, editId: null, date: "", start: "19:00", dur: 120, roomId: "", venue: "", kind: "LATIHAN", note: "", ids: [] });
   const [resNote, setResNote] = useState<{ id: string; text: string } | null>(null); // catatan hasil latihan yang sedang ditulis
 
   const load = useCallback(async () => {
@@ -395,11 +404,11 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   // ───────── latihan
   const openRehearsal = (s?: RehSession) => {
     setTimeout(() => document.getElementById("form-latihan")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60); // form terbuka di tempatnya; layar ikut ke sana
-    setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.id, note: s.note ?? "", ids: s.participantIds }
-      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: (d && !d.room.isExternal ? d.room.id : rooms[0]?.id) ?? "", note: "", ids: (reh?.participants ?? []).filter((p) => p.rehearsalRequired).map((p) => p.assignmentId) }); // bawaan: 3 hari sebelum ibadah (Kamis); peserta bawaan = posisi yang wajib latihan (mis. Soundman), bisa diubah per sesi
+    setRf(s ? { open: true, editId: s.id, date: ymd(s.startsAt), start: hmInput(s.startsAt), dur: Math.round((new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60000), roomId: s.room.external ? EXTERNAL_ROOM : s.room.id, venue: s.room.external ? s.room.name : "", kind: s.kind ?? "LATIHAN", note: s.note ?? "", ids: s.participantIds }
+      : { open: true, editId: null, date: d ? daysBefore(ymd(d.startsAt), 3) : "", start: "19:00", dur: 120, roomId: (d && !d.room.isExternal ? d.room.id : rooms[0]?.id) ?? "", venue: "", kind: "LATIHAN", note: "", ids: (reh?.participants ?? []).filter((p) => p.rehearsalRequired).map((p) => p.assignmentId) }); // bawaan: 3 hari sebelum ibadah (Kamis); peserta bawaan = posisi yang wajib latihan (mis. Soundman), bisa diubah per sesi
   };
   const saveRehearsal = (ov?: { reason: string }): Promise<boolean> => {
-    const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, roomId: rf.roomId, note: rf.note || null, assignmentIds: rf.ids, override: ov };
+    const body = { date: rf.date, startTime: rf.start, durationMin: rf.dur, ...(rf.roomId === EXTERNAL_ROOM ? { venue: cleanVenue(rf.venue) } : { roomId: rf.roomId }), kind: rf.kind, note: rf.note || null, ...(isGladiKind(rf.kind) ? {} : { assignmentIds: rf.ids }), override: ov };
     return run(
       () => (rf.editId ? callApi("PATCH", `/api/v1/events/${eventId}/rehearsals/${rf.editId}`, body) : callApi("POST", `/api/v1/events/${eventId}/rehearsals`, body)),
       () => setRf((x) => ({ ...x, open: false })),
@@ -416,20 +425,24 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
     const newTime = `${rf.start}–${addToTime(rf.start, rf.dur)}`;
     const changes: SummaryChange[] = [];
     if (!old) {
-      changes.push({ label: "Tanggal", to: dateText(rf.date) }, { label: "Jam", to: `${newTime} (${rf.dur} menit)` }, { label: "Ruangan", to: roomName(rf.roomId) }, { label: "Wajib hadir", to: who(rf.ids) });
+      changes.push({ label: "Jenis", to: kindName(rf.kind) }, { label: "Tanggal", to: `${dateText(rf.date)}${d ? ` (${hMinus(rf.date, ymd(d.startsAt))})` : ""}` }, { label: "Jam", to: `${newTime} (${rf.dur} menit)` }, { label: "Ruangan", to: roomLabel(rf.roomId, rf.venue) }, { label: "Wajib hadir", to: isGladiKind(rf.kind) ? "Semua petugas (gladi)" : who(rf.ids) });
       if (rf.note.trim()) changes.push({ label: "Catatan", to: rf.note.trim() });
     } else {
       const oldDur = Math.round((new Date(old.endsAt).getTime() - new Date(old.startsAt).getTime()) / 60000);
+      if ((old.kind ?? "LATIHAN") !== rf.kind) changes.push({ label: "Jenis", from: kindName(old.kind), to: kindName(rf.kind) });
       if (rf.date !== ymd(old.startsAt)) changes.push({ label: "Tanggal", from: dateText(ymd(old.startsAt)), to: dateText(rf.date) });
       if (rf.start !== hmInput(old.startsAt) || rf.dur !== oldDur) changes.push({ label: "Jam", from: `${hmInput(old.startsAt)}–${hmInput(old.endsAt)}`, to: `${newTime} (${rf.dur} menit)` });
-      if (rf.roomId !== old.room.id) changes.push({ label: "Ruangan", from: old.room.name, to: roomName(rf.roomId) });
-      if (JSON.stringify([...rf.ids].sort()) !== JSON.stringify([...old.participantIds].sort())) changes.push({ label: "Wajib hadir", from: who(old.participantIds), to: who(rf.ids) });
+      const oldRoomId = old.room.external ? EXTERNAL_ROOM : old.room.id;
+      if (rf.roomId !== oldRoomId || (rf.roomId === EXTERNAL_ROOM && cleanVenue(rf.venue) !== cleanVenue(old.room.name))) changes.push({ label: "Ruangan", from: roomLabel(oldRoomId, old.room.name), to: roomLabel(rf.roomId, rf.venue) });
+      if (!isGladiKind(rf.kind) && JSON.stringify([...rf.ids].sort()) !== JSON.stringify([...old.participantIds].sort())) changes.push({ label: "Wajib hadir", from: who(old.participantIds), to: who(rf.ids) });
       if ((rf.note.trim() || "") !== (old.note ?? "")) changes.push({ label: "Catatan", from: old.note ?? "", to: rf.note.trim() });
       if (changes.length === 0) { setRf((x) => ({ ...x, open: false })); return; }
     }
     const effects: SummaryEffect[] = [];
     const n = reh ? reh.participants.filter((p) => rf.ids.includes(p.assignmentId)).length : 0;
-    if (n > 0) effects.push({ tone: "info", text: `${n} peserta wajib hadir di sesi ini. Ditolak bila ada yang bentrok.` });
+    if (isGladiKind(rf.kind)) effects.push({ tone: "info", text: "Gladi: semua petugas acara ini wajib hadir. Ditolak bila ada yang bentrok." });
+    else if (n > 0) effects.push({ tone: "info", text: `${n} peserta wajib hadir di sesi ini. Ditolak bila ada yang bentrok.` });
+    if (rf.roomId === EXTERNAL_ROOM) effects.push({ tone: "info", text: "Di luar gereja: tidak memakai ruangan, jadi tidak ada cek bentrok ruangan." });
     if (d?.pair) effects.push({ tone: "info", text: `Sesi latihan otomatis berlaku juga untuk ${d.pair.title}.` });
     const res = await askSummary({ title: "Periksa sebelum menyimpan", subtitle: `${old ? "Ubah" : "Tambah"} sesi latihan · ${d?.title ?? ""}`, changes, effects });
     if (res) await saveRehearsal();
@@ -495,20 +508,31 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   /** Form tambah/ubah sesi latihan: sesi yang diubah dibuka di tempat kartunya, sesi baru di bawah daftar. */
   const rehForm = rf.open ? (
     <div id="form-latihan" className="flex flex-col gap-3 rounded-2xl border border-[#D0D3E8] bg-[#FAFAFF] p-4">
-      <span className="text-sm font-extrabold">{rf.editId ? "Ubah sesi latihan" : "Tambah sesi latihan"}</span>
+      <span className="text-sm font-extrabold">{rf.editId ? "Ubah sesi" : "Tambah sesi"} · {kindName(rf.kind)}</span>
       <div className="grid grid-cols-2 gap-3">
-        <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Tanggal<input type="date" className={inputCls} value={rf.date} max={d ? ymd(d.startsAt) : undefined} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
+        <div className="col-span-2 flex gap-0.5 self-start rounded-xl bg-[#e7e9f3] p-1" role="group" aria-label="Jenis sesi">
+          {KINDS.map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setRf((x) => ({ ...x, kind: k }))} className={`h-[34px] flex-1 rounded-[9px] px-3 text-[13px] font-bold ${rf.kind === k ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`}>{label}</button>
+          ))}
+        </div>
+        <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">
+          <span>Tanggal{rf.date && d ? <span className="ml-2 rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11.5px] font-extrabold text-[var(--primary-ink)]">{hMinus(rf.date, ymd(d.startsAt))}</span> : null}</span>
+          <input type="date" className={inputCls} value={rf.date} max={d ? ymd(d.startsAt) : undefined} onChange={(e) => setRf({ ...rf, date: e.target.value })} />
+        </label>
         <label className="flex flex-col gap-1.5 text-[13px] font-bold">Mulai<input type="time" className={inputCls} value={rf.start} onChange={(e) => setRf({ ...rf, start: e.target.value })} /></label>
         <label className="flex flex-col gap-1.5 text-[13px] font-bold">Durasi (menit)<input type="number" min={15} max={480} step={15} className={inputCls} value={rf.dur} onChange={(e) => setRf({ ...rf, dur: Number(e.target.value) })} /></label>
         <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Ruangan
-          <select className={inputCls} value={rf.roomId} onChange={(e) => setRf({ ...rf, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === rf.roomId)} /></select>
+          <select className={inputCls} value={rf.roomId} onChange={(e) => setRf({ ...rf, roomId: e.target.value })}><RoomOptions rooms={rooms.filter((r) => r.isActive || r.id === rf.roomId)} /><option value={EXTERNAL_ROOM}>Di luar gereja…</option></select>
         </label>
-        <RehearsalParticipants teams={d?.teams ?? []} seats={reh?.participants ?? []} value={rf.ids} onChange={(ids) => setRf((x) => ({ ...x, ids }))} canEdit={partEditable} />
+        {rf.roomId === EXTERNAL_ROOM && <VenueInput className="col-span-2" value={rf.venue} onChange={(v) => setRf({ ...rf, venue: v })} />}
+        {isGladiKind(rf.kind)
+          ? <p className="col-span-2 m-0 rounded-xl bg-white px-3 py-2.5 text-[13px] font-bold text-[var(--ink)]">Gladi: semua petugas acara ini wajib hadir.</p>
+          : <RehearsalParticipants teams={d?.teams ?? []} seats={reh?.participants ?? []} value={rf.ids} onChange={(ids) => setRf((x) => ({ ...x, ids }))} canEdit={partEditable} />}
         <label className="col-span-2 flex flex-col gap-1.5 text-[13px] font-bold">Catatan<input className={inputCls} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} placeholder="opsional" /></label>
       </div>
       <p className="text-xs font-medium text-[var(--ink-2)]">Latihan harus sebelum ibadah dimulai.{d?.pair && !rf.editId ? ` Cukup dibuat sekali: otomatis berlaku juga untuk ${d.pair.title}.` : ""}{d?.pair && rf.editId ? ` Perubahan ikut ke ${d.pair.title} bila latihannya sama.` : ""}</p>
       <div className="flex gap-2.5">
-        <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId} onClick={() => void submitRehearsal()}>Simpan sesi</button>
+        <button className={btnPrimary} disabled={busy || !rf.date || !rf.roomId || (rf.roomId === EXTERNAL_ROOM && !!venueProblem(rf.venue))} onClick={() => void submitRehearsal()}>Simpan sesi</button>
         <button className={btnGhost} onClick={() => setRf({ ...rf, open: false })}>Batal</button>
       </div>
     </div>
@@ -889,9 +913,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     <span>{WEEKDAYS[new Date(`${ymd(s.startsAt)}T00:00:00Z`).getUTCDay()]}<br /><span className="text-[17px] font-extrabold text-[var(--ink)]">{ymd(s.startsAt).slice(8)}</span></span>
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col leading-tight">
-                    <span className="text-sm font-bold">Latihan ke-{s.seq}{s.teamLabel ? ` · ${s.teamLabel}` : ""}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
-                    <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.name}</span>
-                    <span className="text-xs font-semibold text-[var(--ink-2)]">{sessionWho(s.participantIds)}</span>
+                    <span className="text-sm font-bold">{isGladiKind(s.kind) ? kindName(s.kind) : `Latihan ke-${s.seq}${s.teamLabel ? ` · ${s.teamLabel}` : ""}`}{d && !(new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime()) && <span className="ml-2 rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(s.startsAt), ymd(d.startsAt))}</span>}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
+                    <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.external ? `Di luar gereja: ${s.room.name}` : s.room.name}</span>
+                    <span className="text-xs font-semibold text-[var(--ink-2)]">{isGladiKind(s.kind) ? "Gladi" : sessionWho(s.participantIds)}</span>
                     {s.shared && d?.pair && <span className="text-xs font-semibold text-[#1B6B34]">Juga berlaku untuk {d.pair.title}</span>}
                     {s.note && <span className="truncate text-xs text-[var(--ink-2)]">{s.note}</span>}
                     {resNote?.id === s.id ? (
@@ -905,7 +929,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     {s.canWriteResult && resNote?.id !== s.id && <button onClick={() => setResNote({ id: s.id, text: s.resultNote ?? "" })} className="mt-1 self-start text-xs font-bold text-[var(--primary-ink)] hover:underline">{s.resultNote ? "Ubah catatan hasil" : "＋ Catatan hasil latihan"}</button>}
                   </div>
                   {perms.rehearsal && editable && (
-                    <div className="self-start"><RowActions onEdit={() => openRehearsal(s)} onDelete={() => delRehearsal(s.id)} editLabel={`Ubah latihan ke-${s.seq}`} deleteLabel={`Hapus latihan ke-${s.seq}`} /></div>
+                    <div className="self-start"><RowActions onEdit={() => openRehearsal(s)} onDelete={() => delRehearsal(s.id)} editLabel={isGladiKind(s.kind) ? `Ubah ${kindName(s.kind).toLowerCase()}` : `Ubah latihan ke-${s.seq}`} deleteLabel={isGladiKind(s.kind) ? `Hapus ${kindName(s.kind).toLowerCase()}` : `Hapus latihan ke-${s.seq}`} /></div>
                   )}
                 </div>
               ))}

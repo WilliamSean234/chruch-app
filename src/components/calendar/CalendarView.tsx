@@ -21,7 +21,7 @@ type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
   colorKey?: string | null; marker?: string | null; teams: string[]; seatsTotal: number; seatsFilled: number; mySeat: string | null; canAttend?: boolean;
 };
-type CalRehearsal = { id: string; eventId: string; eventTitle: string; eventStartsAt: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; mine: boolean; teamLabel?: string };
+type CalRehearsal = { id: string; eventId: string; eventTitle: string; eventStartsAt: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; mine: boolean; teamLabel?: string; rehKind?: string };
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
@@ -29,7 +29,7 @@ type Detail = {
   attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null;
   teams: { teamTypeId: string; name: string }[];
   seats: { id: string; teamTypeId: string; label: string; ministryName: string; rehearsalRequired: boolean; person: { id: string; name: string; origin: string; originChurch: string | null } | null }[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; rehKind?: string; resultNote?: string | null }[];
   /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
   songs?: SetlistView | null;
 };
@@ -283,7 +283,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
     if (!d) return [];
     const rows: AgendaRow[] = [];
     d.e.forEach((e) => rows.push({ key: `e-${e.id}`, kind: "E", id: e.id, title: e.title, sub: `${e.room.name}${e.mySeat ? ` · Saya: ${e.mySeat}` : ""}`, start: e.startsAt, end: e.endsAt, dot: toneFor(e.title, e.colorKey).dot, cancelled: e.status === "CANCELLED", draft: e.status === "DRAFT" }));
-    d.r.forEach((r) => rows.push({ key: `r-${r.id}`, kind: "R", id: r.id, eventId: r.eventId, title: rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel), sub: `${r.room.name}${r.mine ? " · Saya wajib hadir" : ""}`, start: r.startsAt, end: r.endsAt, dot: REHEARSAL_TONE.dot }));
+    d.r.forEach((r) => rows.push({ key: `r-${r.id}`, kind: "R", id: r.id, eventId: r.eventId, title: rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel, r.rehKind), sub: `${r.room.name}${r.mine ? " · Saya wajib hadir" : ""}`, start: r.startsAt, end: r.endsAt, dot: REHEARSAL_TONE.dot }));
     d.m.forEach((x) => rows.push({ key: `m-${x.id}`, kind: "M", id: x.id, title: x.displayTitle, sub: x.room.name, start: x.startsAt, end: x.endsAt, dot: RAPAT_TONE.dot }));
     return rows.sort((a, b) => a.start.localeCompare(b.start));
   }, [byDay, selDay]);
@@ -528,7 +528,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                         </button>
                       ))}
                       {d?.r.map((r) => (
-                        <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`${rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel)} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
+                        <button key={r.id} onClick={() => { setSelected(r.eventId); setSelectedRehearsal(r.id); setSelMeeting(null); setSelBirthday(null); }} title={`${rehearsalTitle(r.seq, r.eventTitle, r.eventStartsAt, r.teamLabel, r.rehKind)} (${r.room.name})${r.mine ? " · Saya wajib hadir" : ""}`}
                           className="flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight hover:brightness-95"
                           style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg, boxShadow: r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: c.iso < today ? 0.62 : 1 }}>
                           <span className="size-[7px] flex-none rounded-full" style={{ background: REHEARSAL_TONE.dot }} aria-hidden="true" />
@@ -592,7 +592,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
           ) : !detail || !tone || !st ? (
             <p className="py-10 text-center text-sm font-semibold text-[var(--ink-2)]">{events.length === 0 && (!canSeeMeetings || !showMeetings || shownMeetings.length === 0) && !loading ? "Tidak ada acara pada tampilan ini." : "Pilih acara di kalender untuk melihat detailnya."}</p>
           ) : selRehearsal ? (
-            <RehearsalPanel detail={detail} reh={selRehearsal} label={(() => { const c = rehearsals.find((x) => x.id === selRehearsal.id); return c ? rehearsalTitle(c.seq, c.eventTitle, c.eventStartsAt, c.teamLabel) : rehearsalTitle(selRehearsal.seq, detail.title, detail.startsAt, selRehearsal.teamLabel); })()} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams) || ownedEventIds.includes(detail.id)} onBack={() => setSelectedRehearsal(null)} />
+            <RehearsalPanel detail={detail} reh={selRehearsal} label={(() => { const c = rehearsals.find((x) => x.id === selRehearsal.id); return c ? rehearsalTitle(c.seq, c.eventTitle, c.eventStartsAt, c.teamLabel, c.rehKind) : rehearsalTitle(selRehearsal.seq, detail.title, detail.startsAt, selRehearsal.teamLabel, selRehearsal.rehKind); })()} myPersonId={myPersonId} canEdit={canOpenEvent(canEdit, drop, detail.teams) || ownedEventIds.includes(detail.id)} onBack={() => setSelectedRehearsal(null)} />
           ) : (
             <>
               <div className="flex items-center gap-4">

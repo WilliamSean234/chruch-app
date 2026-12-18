@@ -26,7 +26,7 @@ export type ScheduleRow = {
   /** Hanya baris latihan: nomor latihan menurut urutan waktu. */
   number?: number;
   /** Hanya baris latihan: tim yang berlatih; kosong = semua tim. Catatan hasil latihan dan siapa yang boleh menulisnya. */
-  teamLabel?: string; participantIds?: string[]; resultNote?: string | null; canWriteResult?: boolean;
+  teamLabel?: string; rehKind?: string; participantIds?: string[]; resultNote?: string | null; canWriteResult?: boolean;
 };
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: TZ, ...o }).format(new Date(iso));

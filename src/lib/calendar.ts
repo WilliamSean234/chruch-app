@@ -117,7 +117,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
     // latihan Ibadah Minggu 1 dan 2 yang kembar (jam dan ruangan sama) tampil sekali
     rehearsals: dedupeTwinRehearsals(onlyScoped.map((r) => ({
       id: r.id, eventId: r.eventId, eventTitle: r.event.title, eventStartsAt: r.event.startsAt.toISOString(), seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(),
-      room: { id: r.room.id, name: r.room.name }, teamLabel: teamLabels.get(r.id) ?? "",
+      room: { id: r.room.id, name: r.room.name }, teamLabel: teamLabels.get(r.id) ?? "", rehKind: r.kind,
       mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && inSession(r, a.id)),
     }))),
     items: rows.map((e) => {
@@ -205,7 +205,7 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       attendanceMode: s.event.attendanceMode, colorKey: s.event.colorKey, marker: s.event.marker,
       canAttend: canRecordAttendance(u, s.event),
       // hanya sesi latihan yang mewajibkan kursi ini; catatan hasil dibaca peserta, ditulis Penjadwal atau PIC tim itu
-      rehearsals: s.event.rehearsals.filter((r) => inSession(r, s.id)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, teamLabel: labels.get(r.id) ?? "", participantIds: r.participantIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+      rehearsals: s.event.rehearsals.filter((r) => inSession(r, s.id)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, rehKind: r.kind, teamLabel: labels.get(r.id) ?? "", participantIds: r.participantIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     })),
   };
 }

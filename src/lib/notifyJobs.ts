@@ -56,7 +56,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, startsAt: range, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } },
-      select: { startsAt: true, participantIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } } },
+      select: { startsAt: true, kind: true, participantIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } } },
     }),
   ]);
   const by = new Map<string, Lines[]>();
@@ -72,7 +72,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
       const k = `${a.personId}|${r.startsAt.getTime()}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      push(by, a.personId!, { at: r.startsAt, text: `${hm(r.startsAt)} Latihan ${r.event.title}` });
+      push(by, a.personId!, { at: r.startsAt, text: `${hm(r.startsAt)} ${r.kind === "GLADI_KOTOR" ? "Gladi kotor" : r.kind === "GLADI_BERSIH" ? "Gladi bersih" : "Latihan"} ${r.event.title}` });
     }
   }
   return sendPerPerson(tenantId, "PELAYAN_H1", by, (lines) => ({ title: "Besok Anda bertugas", body: `${dayShort(range.gte)}: ${limitedList(lines.map((l) => l.text), 4)}.`, url: "/saya" }), `h1:pelayan:${tomorrow}`);

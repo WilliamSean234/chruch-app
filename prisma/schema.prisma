@@ -542,6 +542,7 @@ model RehearsalSession { // peserta = kursi-kursi di participantIds (diatur per 
   endsAt    DateTime  @db.Timestamptz(3)
   roomId    String
   note      String?
+  kind      String    @default("LATIHAN") // LATIHAN, GLADI_KOTOR, atau GLADI_BERSIH; gladi = semua petugas acara ini wajib ikut
   teamTypeIds String[] @default([]) // lama (tidak dipakai lagi): tim yang berlatih; digantikan participantIds
   participantIds String[] @default([]) // id EventAssignment yang wajib hadir di sesi ini
   resultNote String? // catatan hasil latihan (ditulis Penjadwal atau PIC tim, dibaca peserta sesi ini)

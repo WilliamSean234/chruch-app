@@ -5,7 +5,10 @@ const dateLong = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "
 
 /** Nama latihan: nomor (menurut urutan waktu), ibadah mana, dan tanggal ibadahnya tanpa tahun, mis. "Latihan 1, Ibadah Minggu, 20 Desember". */
 /** `team` (opsional): latihan khusus tim tertentu, mis. "Latihan 1 · Drama, Ibadah Natal, 25 Desember". */
-export const rehearsalTitle = (n: number | null | undefined, eventTitle: string, eventStartsAt: string, team?: string | null) => `Latihan${n ? ` ${n}` : ""}${team ? ` · ${team}` : ""}, ${eventTitle}, ${dateLong(eventStartsAt)}`;
+/** `kind`: jenis sesi. Gladi kotor atau bersih tampil sebagai "Gladi kotor" atau "Gladi bersih" (tanpa nomor dan tanpa tim, karena semua petugas ikut). */
+export const GLADI_LABEL: Record<string, string> = { GLADI_KOTOR: "Gladi kotor", GLADI_BERSIH: "Gladi bersih" };
+export const rehearsalTitle = (n: number | null | undefined, eventTitle: string, eventStartsAt: string, team?: string | null, kind?: string | null) =>
+  `${kind && GLADI_LABEL[kind] ? GLADI_LABEL[kind] : `Latihan${n ? ` ${n}` : ""}${team ? ` · ${team}` : ""}`}, ${eventTitle}, ${dateLong(eventStartsAt)}`;
 
 /** Acara yang memakai satu sesi latihan (Ibadah Minggu 1 dan 2 berbagi latihan yang sama). */
 export type RehearsalEvent = { id: string; title: string; startsAt: string; endsAt: string; status: string };
@@ -19,6 +22,8 @@ type Row = {
   number?: number;
   /** Hanya baris latihan: tim yang berlatih ("Drama"); kosong = semua tim. */
   teamLabel?: string;
+  /** Hanya baris latihan: LATIHAN, GLADI_KOTOR, atau GLADI_BERSIH. */
+  rehKind?: string;
 };
 
 /**
@@ -44,7 +49,7 @@ export function mergeTwinRehearsalRows<T extends Row>(rows: T[]): T[] {
     const events = [...new Map(group.flatMap((g) => g.events ?? [{ id: g.eventId, title: g.title, startsAt: g.startsAt, endsAt: g.endsAt, status: g.status }]).map((e) => [e.id, e])).values()]
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     const bases = new Set(events.map((e) => sundayBaseTitle(e.title)));
-    const title = rehearsalTitle(group[0]!.number, bases.size === 1 ? [...bases][0]! : events.map((e) => e.title).join(" & "), events[0]!.startsAt, group[0]!.teamLabel);
+    const title = rehearsalTitle(group[0]!.number, bases.size === 1 ? [...bases][0]! : events.map((e) => e.title).join(" & "), events[0]!.startsAt, group[0]!.teamLabel, group[0]!.rehKind);
     const status = group.every((g) => g.status === "DRAFT") ? "DRAFT" : group.find((g) => g.status !== "DRAFT")!.status;
     out.push({ ...group[0]!, title, status, events, note: group.find((g) => g.note)?.note });
   }

@@ -215,7 +215,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
             {/* Petugas: tim saya terbuka, tim lain dilipat */}
             {view === "petugas" && (
               <>
-                {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
+                {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.title.startsWith("Gladi") ? "Gladi: semua petugas wajib hadir:" : target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
                 {sections.length === 0 && <p className="m-0 text-[13px] text-[var(--ink-2)]">{isRehearsal ? "Belum ada petugas yang wajib latihan." : "Belum ada petugas yang dijadwalkan."}</p>}
                 {sections.map((g) => {
                   const open = teamOpen(g);

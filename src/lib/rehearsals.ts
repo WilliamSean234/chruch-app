@@ -1,3 +1,4 @@
+import { ensureExternalRoom } from "./venue";
 import { requireSeatTeam } from "./ebmAccess";
 import { z } from "zod";
 import { rehearsalNumbers } from "./rehearsalNumbers";
@@ -20,14 +21,25 @@ export const rehearsalBody = z.object({
   date: z.string().regex(DATE_RE),
   startTime: z.string().regex(TIME_RE),
   durationMin: z.number().int().min(15).max(480).default(120),
-  roomId: z.string().uuid(),
+  roomId: z.string().uuid().optional(), // ruangan gereja; kosong bila memakai `venue`
+  venue: z.string().trim().max(80).optional(), // nama tempat bila latihan di luar gedung gereja (tanpa roomId)
   note: z.string().trim().max(200).nullish(),
+  kind: z.enum(["LATIHAN", "GLADI_KOTOR", "GLADI_BERSIH"]).optional(), // jenis sesi; gladi = semua petugas wajib ikut. Tidak dikirim = latihan (saat membuat) atau tidak diubah
   /** Kursi (peserta) yang wajib hadir di sesi ini. Saat membuat: tidak dikirim = kursi bawaan "wajib latihan" (mis. Soundman). Saat mengubah: tidak dikirim = tidak diubah. */
   assignmentIds: z.array(z.string().uuid()).max(300).optional(),
   override: overrideSchema,
 });
 export const resultNoteBody = z.object({ note: z.string().trim().max(1000).nullish() });
 export const rehearsalPatch = rehearsalBody.partial({ date: true, startTime: true, durationMin: true, roomId: true });
+
+/** Ruangan latihan: tempat di luar gereja (venue, dibuat bila belum ada) atau ruangan gereja. Di luar gereja tidak dicek bentrok dan tidak dipesan. */
+async function pickRoom(tenantId: string, b: { roomId?: string; venue?: string }, fallbackRoomId?: string): Promise<{ roomId: string; external: boolean }> {
+  if (b.venue?.trim()) return { roomId: await ensureExternalRoom(prisma, tenantId, b.venue), external: true };
+  const id = b.roomId ?? fallbackRoomId;
+  if (!id) throw badRequest("Pilih ruangan.");
+  const room = await prisma.room.findFirst({ where: { id, tenantId }, select: { isExternal: true } });
+  return { roomId: id, external: !!room?.isExternal };
+}
 
 async function loadEvent(tenantId: string, eventId: string) {
   const e = await prisma.event.findFirst({ where: { id: eventId, tenantId, deletedAt: null, kind: "IBADAH" } });
@@ -84,7 +96,7 @@ export async function listRehearsals(tenantId: string, eventId: string, viewer?:
   const writers = new Set(viewer ? sessions.filter((r) => canWriteResultNote(viewer, r, seats)).map((r) => r.id) : []);
   return {
     sessions: sessions.map((r) => ({
-      id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, shared: tw.twins.has(r.id),
+      id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name, external: r.room.isExternal }, note: r.note, kind: r.kind, shared: tw.twins.has(r.id),
       participantIds: r.participantIds.filter((x) => seatIds.has(x)), teamLabel: labels.get(r.id) ?? "", resultNote: viewer && canReadResultNote(viewer, r, seats) ? r.resultNote : null, resultNoteAt: r.resultNoteAt?.toISOString() ?? null, canWriteResult: writers.has(r.id),
     })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     participants: seats.filter((s) => s.person).map((s) => ({
@@ -123,6 +135,9 @@ async function requireParticipantEdit(u: AuthUser, seats: SeatForPick[], before:
   for (const x of seats) if (changed.has(x.id)) teams.set(x.teamTypeId, { id: x.teamTypeId, name: x.ministry.teamType.name, eventId: x.ministry.teamType.eventId });
   for (const t of teams.values()) await requireSeatTeam(u, t, "rehearsal.write");
 }
+
+/** Gladi (kotor atau bersih): semua petugas acara wajib ikut. */
+export const isGladi = (kind: string | null | undefined) => kind === "GLADI_KOTOR" || kind === "GLADI_BERSIH";
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -196,14 +211,18 @@ export async function createRehearsal(u: AuthUser, eventId: string, b: z.infer<t
   const limit = rehearsalLimit(ev.startsAt, pair?.startsAt);
   const timing = rehearsalTimingError(startsAt, limit, fmtLocal(limit));
   if (timing) throw badRequest(timing);
-  await assertRoomUsable(u.tenantId, b.roomId);
-  await assertRoomFree(u.tenantId, b.roomId, startsAt, endsAt);
+  const { roomId: newRoomId, external } = await pickRoom(u.tenantId, b);
+  if (!external) {
+    await assertRoomUsable(u.tenantId, newRoomId);
+    await assertRoomFree(u.tenantId, newRoomId, startsAt, endsAt);
+  }
 
-  const slot = { startsAt, endsAt, roomId: b.roomId };
+  const slot = { startsAt, endsAt, roomId: newRoomId };
   const mirror = pair && pair.usable && !pair.sessions.some((x) => isTwinSlot(slot, x)) ? pair : null; // sudah ada latihan yang sama di pasangan: tidak dobel
   const seatRows = await seatsOf(eventId);
   const base = seatRows.filter((x) => x.rehearsalRequired).map((x) => x.id);
-  const pids = pickParticipants(seatRows, b.assignmentIds, base);
+  const kind = b.kind ?? "LATIHAN";
+  const pids = isGladi(kind) ? seatRows.map((x) => x.id) : pickParticipants(seatRows, b.assignmentIds, base); // gladi: semua petugas wajib
   await requireParticipantEdit(u, seatRows, base, pids);
   const pairPids = mirror ? await mapSeatIds(eventId, mirror.id, pids) : [];
   const people = await requiredPeople(eventId, pids);
@@ -221,8 +240,8 @@ export async function createRehearsal(u: AuthUser, eventId: string, b: z.infer<t
   const created = await translateOverlap(
     () =>
       prisma.$transaction(async (tx) => {
-        const r = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId, seq, startsAt, endsAt, roomId: b.roomId, note: b.note ?? null, participantIds: pids } });
-        await bookRoom(tx, { tenantId: u.tenantId, roomId: b.roomId, startsAt, endsAt, sourceType: "REHEARSAL", sourceId: r.id });
+        const r = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId, seq, startsAt, endsAt, roomId: newRoomId, note: b.note ?? null, kind, participantIds: pids } });
+        if (!external) await bookRoom(tx, { tenantId: u.tenantId, roomId: newRoomId, startsAt, endsAt, sourceType: "REHEARSAL", sourceId: r.id });
         if (people.length) {
           await tx.booking.createMany({
             data: people.map((p) => ({
@@ -232,7 +251,7 @@ export async function createRehearsal(u: AuthUser, eventId: string, b: z.infer<t
         }
         if (mirror) {
           // kembaran di acara pasangan: tanpa pemesanan ruangan kedua (ruangannya sama dan sudah dipesan); jam orang yang sudah terkunci di atas ditandai override
-          const t = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId: mirror.id, seq: (lastPair!._max.seq ?? 0) + 1, startsAt, endsAt, roomId: b.roomId, note: b.note ?? null, participantIds: pairPids } });
+          const t = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId: mirror.id, seq: (lastPair!._max.seq ?? 0) + 1, startsAt, endsAt, roomId: newRoomId, note: b.note ?? null, kind, participantIds: pairPids } });
           const taken = new Set(people.map((p) => p.personId));
           if (pairPeople.length) {
             await tx.booking.createMany({
@@ -265,13 +284,14 @@ export async function updateRehearsal(u: AuthUser, eventId: string, rid: string,
   const curDur = Math.round((cur.endsAt.getTime() - cur.startsAt.getTime()) / 60_000);
   const startsAt = zonedToUtc(b.date ?? was.date, b.startTime ?? was.time);
   const endsAt = addMinutes(startsAt, b.durationMin ?? curDur);
-  const roomId = b.roomId ?? cur.roomId;
+  const { roomId, external } = await pickRoom(u.tenantId, b, cur.roomId);
   const timeChanged = startsAt.getTime() !== cur.startsAt.getTime() || endsAt.getTime() !== cur.endsAt.getTime();
   const roomChanged = roomId !== cur.roomId;
   const seatRows = await seatsOf(eventId);
   const alive = new Set(seatRows.map((x) => x.id));
   const curIds = cur.participantIds.filter((x) => alive.has(x)); // kursi yang sudah dihapus tidak dihitung
-  const pids = pickParticipants(seatRows, b.assignmentIds, curIds);
+  const kind = b.kind ?? cur.kind;
+  const pids = isGladi(kind) ? seatRows.map((x) => x.id) : pickParticipants(seatRows, b.assignmentIds, curIds); // gladi: semua petugas wajib
   const scopeChanged = !sameSet(pids, curIds); // peserta wajib berubah
   if (scopeChanged) await requireParticipantEdit(u, seatRows, curIds, pids);
 
@@ -286,8 +306,8 @@ export async function updateRehearsal(u: AuthUser, eventId: string, rid: string,
     const timing = rehearsalTimingError(startsAt, limit, fmtLocal(limit));
     if (timing) throw badRequest(timing);
   }
-  if (roomChanged) await assertRoomUsable(u.tenantId, roomId);
-  if (timeChanged || roomChanged) await assertRoomFree(u.tenantId, roomId, startsAt, endsAt, selfSources);
+  if (roomChanged && !external) await assertRoomUsable(u.tenantId, roomId);
+  if ((timeChanged || roomChanged) && !external) await assertRoomFree(u.tenantId, roomId, startsAt, endsAt, selfSources);
 
   let conf = new Map<string, PersonConflict[]>();
   const twinPids = twin ? (scopeChanged ? await mapSeatIds(eventId, pair!.id, pids) : twin.participantIds) : [];
@@ -307,12 +327,12 @@ export async function updateRehearsal(u: AuthUser, eventId: string, rid: string,
   await translateOverlap(
     () =>
       prisma.$transaction(async (tx) => {
-        const data = { startsAt, endsAt, roomId, note: b.note === undefined ? undefined : b.note };
+        const data = { startsAt, endsAt, roomId, kind, note: b.note === undefined ? undefined : b.note };
         await tx.rehearsalSession.update({ where: { id: rid }, data: { ...data, ...(scopeChanged ? { participantIds: pids } : {}) } });
         if (twin) await tx.rehearsalSession.update({ where: { id: twin.id }, data: { ...data, ...(scopeChanged ? { participantIds: twinPids } : {}) } });
         if (timeChanged || roomChanged) {
           await releaseBookings(tx, { sourceType: "REHEARSAL", sourceId: { in: ids }, resourceType: "ROOM" });
-          await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "REHEARSAL", sourceId: rid });
+          if (!external) await bookRoom(tx, { tenantId: u.tenantId, roomId, startsAt, endsAt, sourceType: "REHEARSAL", sourceId: rid });
         }
         if (scopeChanged) {
           // peserta berubah: jam orang dikunci ulang sesuai tim yang ikut (jam, ruangan, dan peserta lama dilepas dulu)
@@ -381,7 +401,7 @@ export async function mirrorSessionsFrom(u: AuthUser, targetEventId: string, sou
     await translateOverlap(
       () =>
         prisma.$transaction(async (tx) => {
-          const t = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId: targetEventId, seq, startsAt: s.startsAt, endsAt: s.endsAt, roomId: s.roomId, note: s.note, participantIds: pids } });
+          const t = await tx.rehearsalSession.create({ data: { tenantId: u.tenantId, eventId: targetEventId, seq, startsAt: s.startsAt, endsAt: s.endsAt, roomId: s.roomId, note: s.note, kind: s.kind, participantIds: pids } });
           if (people.length) {
             await tx.booking.createMany({
               data: people.map((p) => ({

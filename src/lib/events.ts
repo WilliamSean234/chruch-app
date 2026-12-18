@@ -499,8 +499,10 @@ export async function createSeats(tenantId: string, ev: { id: string; isOnline: 
       })),
     });
     // posisi yang wajib latihan secara bawaan (mis. Soundman) langsung ikut semua sesi latihan yang sudah ada; bisa diubah per sesi
-    if (!ev.isOnline && (rehearsalRequired ?? m.rehearsalRequiredDefault)) {
-      const sessions = await tx.rehearsalSession.findMany({ where: { eventId: ev.id, deletedAt: null }, select: { id: true } });
+    if (!ev.isOnline) {
+      const required = !!(rehearsalRequired ?? m.rehearsalRequiredDefault);
+      const all = await tx.rehearsalSession.findMany({ where: { eventId: ev.id, deletedAt: null }, select: { id: true, kind: true } });
+      const sessions = all.filter((x) => required || x.kind !== "LATIHAN"); // gladi: semua petugas wajib, termasuk kursi baru
       if (sessions.length) {
         const made = await tx.eventAssignment.findMany({ where: { eventId: ev.id, ministryId: m.id, slotNo: { gte: start, lt: start + count } }, select: { id: true } });
         for (const x of sessions) await tx.rehearsalSession.update({ where: { id: x.id }, data: { participantIds: { push: made.map((y) => y.id) } } });
