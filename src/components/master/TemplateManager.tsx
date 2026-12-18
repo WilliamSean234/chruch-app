@@ -19,7 +19,7 @@ type TeamMin = { id: string; name: string; rehearsalRequiredDefault: boolean };
 type Team = { id: string; name: string; ministries: TeamMin[] };
 type Slot = { ministryId: string; ministryName: string; teamTypeId: string; teamName: string; count: number; rehearsalRequired: boolean };
 type Tpl = {
-  id: string; name: string; locked?: boolean; colorKey?: string | null; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; startTime: string; durationMin: number;
+  id: string; name: string; locked?: boolean; colorKey?: string | null; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; skipOrdinals?: number[]; startTime: string; durationMin: number;
   room: Opt; isOnline?: boolean; online?: { url: string | null; communityIds: string[]; reminder: boolean } | null; audienceCommunityIds?: string[]; attendanceModeDefault: "COUNT" | "NAMES"; attendanceCommunity: Opt | null; slots: Slot[];
 };
 type Room = Opt & { isActive: boolean; floor?: number | null };
@@ -45,8 +45,8 @@ const parsePat = (v: string) => {
   const [k, w, o] = v.split(":");
   return k === "M" ? { recurrence: "MONTHLY_NTH" as const, weekday: Number(w), ordinal: Number(o) } : { recurrence: "WEEKLY" as const, weekday: Number(w), ordinal: null };
 };
-const subText = (t: { recurrence: string; weekday: number; ordinal: number | null; startTime: string; durationMin: number; room: string }) =>
-  `${DAYS[t.weekday]}${t.recurrence === "MONTHLY_NTH" ? ` ${ordText(t.ordinal)}` : ""} · ${dot(t.startTime)}–${dot(endTime(t.startTime, t.durationMin))} · ${t.room}`;
+const subText = (t: { recurrence: string; weekday: number; ordinal: number | null; skipOrdinals?: number[]; startTime: string; durationMin: number; room: string }) =>
+  `${DAYS[t.weekday]}${t.recurrence === "MONTHLY_NTH" ? ` ${ordText(t.ordinal)}` : t.skipOrdinals?.length ? ` (tanpa minggu ${[...t.skipOrdinals].sort((a, b) => a - b).map((n) => (n === 5 ? "terakhir" : n)).join(", ")})` : ""} · ${dot(t.startTime)}–${dot(endTime(t.startTime, t.durationMin))} · ${t.room}`;
 
 const fld = "h-[46px] w-full rounded-xl border border-[#D9DCEA] bg-white px-3.5 text-[14.5px] font-semibold text-[#171A2C]";
 const card = "flex flex-col gap-[18px] rounded-[20px] border border-[#E2E4EE] bg-white p-6";
@@ -156,6 +156,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
     ? { ...emptyOnline, online: true, url: src.online?.url ?? "", audience: src.online?.communityIds.length ? "COMMUNITIES" : "ALL", communityIds: src.online?.communityIds ?? [], reminder: src.online?.reminder ?? true }
     : emptyOnline);
   const [aud, setAud] = useState<AudienceValue>(audienceFromIds(src?.audienceCommunityIds));
+  const [skip, setSkip] = useState<number[]>(src?.skipOrdinals ?? []); // minggu ke-n dalam bulan yang tidak diadakan (pola mingguan)
   const [color, setColor] = useState(src?.colorKey ?? ""); // kosong = warna otomatis menurut jenis acara
   const [att, setAtt] = useState(src ? (src.attendanceModeDefault === "NAMES" ? `NAMES:${src.attendanceCommunity?.id ?? ""}` : "COUNT") : "COUNT");
   const [slots, setSlots] = useState<SlotState>(Object.fromEntries((src?.slots ?? []).map((s) => [s.ministryId, { count: s.count, rehearsal: s.rehearsalRequired }])));
@@ -165,7 +166,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
   const [error, setError] = useState("");
 
   const minutes = Math.min(720, Math.max(15, Math.round((Number(hours) || 0) * 60)));
-  const snap = () => JSON.stringify({ name: name.trim(), pat, start, minutes, roomId, onl, aud, att, color, slots: Object.entries(slots).sort(([a], [b]) => a.localeCompare(b)) });
+  const snap = () => JSON.stringify({ name: name.trim(), pat, start, minutes, roomId, onl, aud, att, color, skip, slots: Object.entries(slots).sort(([a], [b]) => a.localeCompare(b)) });
   const initial = useRef(snap());
   const isDirty = isNew || snap() !== initial.current;
   useEffect(() => { onDirty(isDirty); }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -197,7 +198,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
     const body = {
       name: name.trim(), ...parsePat(pat), startTime: start, durationMin: minutes, ...(onl.online ? {} : { roomId }),
       online: onl.online, ...(onl.online ? { onlineUrl: onl.url.trim(), onlineCommunityIds: onl.audience === "COMMUNITIES" ? onl.communityIds : [], onlineReminder: onl.reminder } : {}),
-      audienceCommunityIds: audienceBody(aud), colorKey: color || null,
+      audienceCommunityIds: audienceBody(aud), colorKey: color || null, skipOrdinals: pat.startsWith("W:") ? skip : [],
       attendanceModeDefault: mode === "NAMES" ? "NAMES" : "COUNT", attendanceCommunityId: mode === "NAMES" && commId ? commId : null,
       slots: Object.entries(slots).map(([ministryId, s]) => ({ ministryId, count: s.count, rehearsalRequired: s.rehearsal })),
     };
@@ -277,6 +278,23 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
             </select>
           </label>
         </div>
+        {pat.startsWith("W:") && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[12.5px] font-bold text-[#565B76]">Tidak diadakan pada <span className="font-medium">(opsional, mis. digabung ibadah umum)</span></span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Minggu yang dilewati">
+              {[1, 2, 3, 4, 5].map((n) => {
+                const on = skip.includes(n);
+                return (
+                  <button key={n} type="button" aria-pressed={on} onClick={() => setSkip((cur) => (on ? cur.filter((x) => x !== n) : [...cur, n]))}
+                    className={`h-10 rounded-xl border px-3.5 text-[13px] font-bold ${on ? "border-[#9B1C1C] bg-[#FFF5F5] text-[#9B1C1C]" : "border-[#D0D3E8] bg-white text-[var(--primary-ink)] hover:bg-[#f3f4f9]"}`}>
+                    {on ? "✕ " : ""}Minggu {n === 5 ? "terakhir" : `ke-${n}`}
+                  </button>
+                );
+              })}
+            </div>
+            {skip.length > 0 && <span className="text-[12px] font-medium text-[#565B76]">Jadwal tidak dibuat pada {DAYS[parsePat(pat).weekday]} minggu {[...skip].sort((a, b) => a - b).map((n) => (n === 5 ? "terakhir" : `ke-${n}`)).join(" dan ")} tiap bulan.</span>}
+          </div>
+        )}
         <OnlineFields kind="IBADAH" noSpeaker value={onl} onChange={setOnl} hint="Berlaku untuk acara yang dibuat dari template ini; acara yang sudah ada tidak berubah. Pembicara dan tema diisi di tiap acara. Acara online tanpa ruangan dan tanpa latihan." />
         <AudienceFields value={aud} onChange={setAud} />
         <div className="flex flex-col gap-2.5">

@@ -15,12 +15,12 @@ import { EXTERNAL_ROOM, venueProblem } from "@/lib/venueRules";
 import EventLook, { emptyLook, type EventLookValue } from "./EventLook";
 import { emptyOnline, onlineBody, onlineProblem, type OnlineValue } from "@/lib/onlineForm";
 
-type Tpl = { id: string; name: string; weekday: number; recurrence: string; ordinal: number | null; startTime: string; durationMin: number; room: { name: string }; pair: { id: string; name: string } | null };
+type Tpl = { id: string; name: string; weekday: number; recurrence: string; ordinal: number | null; skipOrdinals?: number[]; startTime: string; durationMin: number; room: { name: string }; pair: { id: string; name: string } | null };
 type Team = { id: string; name: string };
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
 const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const longDate = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T00:00:00Z`));
-const pattern = (t: Tpl) => (t.recurrence === "MONTHLY_NTH" ? `${DAYS[t.weekday]} ke-${t.ordinal === 5 ? "terakhir" : t.ordinal} tiap bulan` : `Tiap hari ${DAYS[t.weekday]}`);
+const pattern = (t: Tpl) => (t.recurrence === "MONTHLY_NTH" ? `${DAYS[t.weekday]} ke-${t.ordinal === 5 ? "terakhir" : t.ordinal} tiap bulan` : `Tiap hari ${DAYS[t.weekday]}${t.skipOrdinals?.length ? `, kecuali minggu ${t.skipOrdinals.map((n) => (n === 5 ? "terakhir" : `ke-${n}`)).join(" dan ")}` : ""}`);
 
 export default function NewEvent() {
   const router = useRouter();

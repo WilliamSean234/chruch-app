@@ -20,6 +20,7 @@ export const templateBody = z
     weekday: z.number().int().min(0).max(6), // 0 = Minggu
     recurrence: z.enum(["WEEKLY", "MONTHLY_NTH"]).default("WEEKLY"),
     ordinal: z.number().int().min(1).max(5).nullish(), // 5 = yang terakhir
+    skipOrdinals: z.array(z.number().int().min(1).max(5)).max(5).default([]), // hanya untuk WEEKLY: minggu ke-n dalam bulan yang tidak diadakan
     startTime: z.string().regex(TIME_RE, "Format jam HH:MM"),
     durationMin: z.number().int().min(15).max(720).default(120),
     roomId: z.string().uuid().optional(), // wajib kecuali template online
@@ -61,7 +62,7 @@ const toDto = (t: TemplateFull) => {
     else byMinistry.set(s.ministryId, { ministryId: s.ministryId, ministryName: s.ministry.name, teamTypeId: s.ministry.teamTypeId, teamName: s.ministry.teamType.name, count: 1, rehearsalRequired: s.rehearsalRequired });
   }
   return {
-    id: t.id, name: t.name, locked: t.locked, colorKey: t.colorKey, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, startTime: t.startTime, durationMin: t.durationMin,
+    id: t.id, name: t.name, locked: t.locked, colorKey: t.colorKey, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, skipOrdinals: t.skipOrdinals, startTime: t.startTime, durationMin: t.durationMin,
     room: { id: t.room.id, name: t.room.name },
     isOnline: t.isOnline,
     online: t.isOnline ? { url: safeUrl(t.id, t.onlineUrl), communityIds: t.onlineCommunityIds, reminder: t.onlineReminder } : null,
@@ -125,7 +126,7 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
   if (old && !old.deletedAt) throw conflict(`Template "${b.name}" sudah ada.`);
   const templateId = old?.id ?? randomUUID(); // id dibuat dulu: tautan online disegel dengan id template
   const data = {
-    name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null,
+    name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null, skipOrdinals: b.recurrence === "WEEKLY" ? [...new Set(b.skipOrdinals)].sort((x, y) => x - y) : [],
     startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
     audienceCommunityIds: await checkAudience(tenantId, b.audienceCommunityIds),
     colorKey: b.colorKey,
@@ -162,7 +163,7 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
     const row = await tx.eventTemplate.update({
       where: { id },
       data: {
-        name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null,
+        name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null, skipOrdinals: b.recurrence === "WEEKLY" ? [...new Set(b.skipOrdinals)].sort((x, y) => x - y) : [],
         startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
         audienceCommunityIds: audience,
         colorKey: b.colorKey,
@@ -209,8 +210,10 @@ export const generateBody = z
 
 const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const ORD = (n: number | null) => (n === 5 ? "terakhir" : `ke-${n}`);
-export const patternText = (t: { weekday: number; recurrence: string; ordinal: number | null }) =>
-  t.recurrence === "MONTHLY_NTH" ? `hari ${DAY_NAMES[t.weekday]} ${ORD(t.ordinal)} setiap bulan` : `setiap hari ${DAY_NAMES[t.weekday]}`;
+export const patternText = (t: { weekday: number; recurrence: string; ordinal: number | null; skipOrdinals?: number[] | null }) =>
+  t.recurrence === "MONTHLY_NTH"
+    ? `hari ${DAY_NAMES[t.weekday]} ${ORD(t.ordinal)} setiap bulan`
+    : `setiap hari ${DAY_NAMES[t.weekday]}${t.skipOrdinals?.length ? `, kecuali minggu ${[...t.skipOrdinals].sort((a, b) => a - b).map((n) => (n === 5 ? "yang terakhir" : `ke-${n}`)).join(" dan ")} tiap bulan` : ""}`;
 const longDate = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T00:00:00Z`));
 
 /**

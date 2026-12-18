@@ -382,6 +382,7 @@ model EventTemplate {
   weekday               Int // 0 = Minggu ... 6 = Sabtu
   recurrence            String              @default("WEEKLY") // WEEKLY | MONTHLY_NTH
   ordinal               Int? // MONTHLY_NTH: 1..4 = hari ke-n dalam bulan, 5 = yang terakhir
+  skipOrdinals          Int[]               @default([]) // WEEKLY: minggu ke-n dalam bulan yang tidak diadakan (1..4, 5 = yang terakhir), mis. digabung ibadah umum
   startTime             String // "07:00"
   durationMin           Int                 @default(120)
   roomId                String

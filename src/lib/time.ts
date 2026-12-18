@@ -46,11 +46,14 @@ export function* eachDate(from: string, to: string) {
 
 /** Apakah tanggal ini jatuh pada pola template? ordinal 1..4 = ke-n dalam bulan, 5 = yang terakhir. */
 export function matchesPattern(
-  t: { weekday: number; recurrence: string; ordinal: number | null },
+  t: { weekday: number; recurrence: string; ordinal: number | null; skipOrdinals?: number[] | null },
   d: { weekday: number; dom: number; dim: number },
 ): boolean {
   if (d.weekday !== t.weekday) return false;
-  if (t.recurrence === "WEEKLY") return true;
+  if (t.recurrence === "WEEKLY") {
+    // minggu yang dilewati (mis. minggu ke-1 digabung ibadah umum); 5 = hari itu yang terakhir dalam bulan
+    return !(t.skipOrdinals ?? []).some((n) => (n === 5 ? d.dom + 7 > d.dim : Math.ceil(d.dom / 7) === n));
+  }
   if (t.ordinal === 5) return d.dom + 7 > d.dim;
   return t.ordinal !== null && Math.ceil(d.dom / 7) === t.ordinal;
 }
