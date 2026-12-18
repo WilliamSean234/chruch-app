@@ -14,6 +14,7 @@ import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnDanger, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
 import { colorLabel, dayLong, dayShort, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { hMinus, isGladiKind, kindName, KINDS } from "@/lib/rehearsalKind";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
@@ -47,15 +48,6 @@ const daysBefore = (ymdText: string, n: number) => {
   const [y, m, dd] = ymdText.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, dd! - n)).toISOString().slice(0, 10);
 };
-/** Selisih hari sesi latihan dengan ibadahnya: "H-3", "Hari H", atau "Sesudah ibadah". */
-const hMinus = (sessionYmd: string, eventYmd: string) => {
-  const t = (x: string) => Date.UTC(Number(x.slice(0, 4)), Number(x.slice(5, 7)) - 1, Number(x.slice(8, 10)));
-  const n = Math.round((t(eventYmd) - t(sessionYmd)) / 86400000);
-  return n > 0 ? `H-${n}` : n === 0 ? "Hari H" : "Sesudah ibadah";
-};
-const KINDS = [["LATIHAN", "Latihan"], ["GLADI_KOTOR", "Gladi kotor"], ["GLADI_BERSIH", "Gladi bersih"]] as const;
-const isGladiKind = (k: string | undefined) => k === "GLADI_KOTOR" || k === "GLADI_BERSIH";
-const kindName = (k: string | undefined) => KINDS.find((x) => x[0] === k)?.[1] ?? "Latihan";
 type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { id: string; name: string; external?: boolean }; kind?: string; note: string | null; shared?: boolean; participantIds: string[]; teamLabel: string; resultNote: string | null; canWriteResult: boolean };
 type Reh = { sessions: RehSession[]; participants: { assignmentId: string; teamTypeId: string; label: string; person: { id: string; name: string }; rehearsalRequired: boolean }[] };
 type TeamFull = { id: string; name: string; ministries: { id: string; name: string; rehearsalRequiredDefault?: boolean }[] };

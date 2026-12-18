@@ -16,6 +16,7 @@ import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
 import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
+import { isGladiKind, kindName } from "@/lib/rehearsalKind";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
@@ -29,7 +30,7 @@ type Detail = {
   attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null;
   teams: { teamTypeId: string; name: string }[];
   seats: { id: string; teamTypeId: string; label: string; ministryName: string; rehearsalRequired: boolean; person: { id: string; name: string; origin: string; originChurch: string | null } | null }[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; rehKind?: string; resultNote?: string | null }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string; external?: boolean }; note: string | null; participantIds?: string[]; teamLabel?: string; rehKind?: string; resultNote?: string | null }[];
   /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
   songs?: SetlistView | null;
 };
@@ -532,7 +533,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                           className="flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight hover:brightness-95"
                           style={{ background: REHEARSAL_TONE.bg, color: REHEARSAL_TONE.fg, boxShadow: r.id === selectedRehearsal ? `0 0 0 2px ${REHEARSAL_TONE.dot}` : undefined, opacity: c.iso < today ? 0.62 : 1 }}>
                           <span className="size-[7px] flex-none rounded-full" style={{ background: REHEARSAL_TONE.dot }} aria-hidden="true" />
-                          <span className="min-w-0 truncate">{hm(r.startsAt)} Latihan</span>
+                          <span className="min-w-0 truncate">{hm(r.startsAt)} {isGladiKind(r.rehKind) ? kindName(r.rehKind) : "Latihan"}</span>
                           {r.mine && <span className="whitespace-nowrap ml-auto flex-none rounded-full bg-white/70 px-1.5 text-[10px]">Saya</span>}
                         </button>
                       ))}
@@ -653,7 +654,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                       </div>
                     )}
 
-                    {view === "latihan" && hasReh && <RehearsalTab sessions={detail.rehearsals} seats={detail.seats} teams={detail.teams} myPersonId={myPersonId} onOpen={(id) => setSelectedRehearsal(id)} />}
+                    {view === "latihan" && hasReh && <RehearsalTab sessions={detail.rehearsals} seats={detail.seats} teams={detail.teams} myPersonId={myPersonId} eventStartsAt={detail.startsAt} onOpen={(id) => setSelectedRehearsal(id)} />}
 
                     {view === "lagu" && showSongs && <SongsCard songs={detail.songs!} eventTitle={detail.title} startsAt={detail.startsAt} />}
 
@@ -775,7 +776,7 @@ function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { d
         <div className="flex min-w-0 flex-col gap-1.5">
           <h2 className="text-[19px] font-extrabold leading-tight tracking-tight">{label}</h2>
           <div className="flex flex-wrap gap-1.5">
-            <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: tone.bg, color: tone.fg }}>Latihan</span>
+            <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: tone.bg, color: tone.fg }}>{kindName(reh.rehKind)}</span>
             {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 py-[3px] text-xs font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}
           </div>
         </div>

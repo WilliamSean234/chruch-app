@@ -94,7 +94,7 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
     rehearsalRequired: a.rehearsalRequired, bandOnly: a.ministry.bandOnly,
     person: a.person ? { id: a.person.id, name: a.person.name, origin: a.person.origin, originChurch: a.person.originChurch } : null,
   })),
-  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, participantIds: r.participantIds, teamLabel: labels.get(r.id) ?? "", resultNote: readNote(r) ? r.resultNote : null })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name, external: r.room.isExternal }, note: r.note, rehKind: r.kind, participantIds: r.participantIds, teamLabel: labels.get(r.id) ?? "", resultNote: readNote(r) ? r.resultNote : null })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
 });
 
 async function load(tenantId: string, id: string) {

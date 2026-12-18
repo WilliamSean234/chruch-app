@@ -1,12 +1,13 @@
 "use client";
 
-import { dayShort, hm } from "@/lib/ui";
+import { dayShort, hm, ymd } from "@/lib/ui";
+import { hMinus, isGladiKind, kindName } from "@/lib/rehearsalKind";
 
 /**
  * Tab "Latihan" di rincian ibadah (kalender dan dialog Jadwal saya): satu kartu per sesi latihan,
  * berisi waktu, ruangan, TIM YANG LATIHAN (penanda emas, beserta jumlah orang) dan tim yang tidak ikut.
  */
-export type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null };
+export type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string; external?: boolean }; rehKind?: string; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null };
 type SeatMin = { id: string; teamTypeId: string; person: { id: string } | null };
 type TeamMin = { teamTypeId: string; name: string };
 
@@ -31,8 +32,8 @@ export const teamTone = (teams: TeamMin[], teamTypeId: string) => {
   return { background: c.bg, color: c.fg };
 };
 
-export default function RehearsalTab({ sessions, seats, teams, myPersonId, onOpen }: {
-  sessions: RehSession[]; seats: SeatMin[]; teams: TeamMin[]; myPersonId: string | null; onOpen?: (id: string) => void;
+export default function RehearsalTab({ sessions, seats, teams, myPersonId, eventStartsAt, onOpen }: {
+  sessions: RehSession[]; seats: SeatMin[]; teams: TeamMin[]; myPersonId: string | null; eventStartsAt?: string; onOpen?: (id: string) => void;
 }) {
   const now = Date.now();
   const sorted = [...sessions].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -45,18 +46,22 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, onOpe
           const ss = req.filter((s) => s.teamTypeId === t.teamTypeId);
           return { t, total: ss.length, filled: ss.filter((s) => s.person).length };
         }).filter((x) => x.total > 0);
+        const gladi = isGladiKind(r.rehKind);
         const mine = iAmInSession(r, seats, myPersonId);
         const done = new Date(r.endsAt).getTime() < now;
         const inner = (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-sm font-extrabold">Latihan {r.seq}</span>
+              <span className="text-sm font-extrabold">{gladi ? kindName(r.rehKind) : `Latihan ${r.seq}`}</span>
+              {eventStartsAt && <span className="whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(r.startsAt), ymd(eventStartsAt))}</span>}
               {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}
               {done && <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-2)]">Selesai</span>}
               {onOpen && <span aria-hidden="true" className="ml-auto text-base font-bold text-[var(--ink-2)]">›</span>}
             </div>
-            <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.name}</span></span>
-            {joined.length === 0
+            <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.external ? `Di luar gereja: ${r.room.name}` : r.room.name}</span></span>
+            {gladi
+              ? <span className="text-xs font-semibold text-[var(--ink-2)]">Gladi: semua petugas wajib hadir.</span>
+              : joined.length === 0
               ? <span className="text-xs text-[var(--ink-2)]">Belum ada peserta wajib di sesi ini.</span>
               : <div className="flex flex-wrap gap-1.5">{joined.map((j) => (
                   <span key={j.t.teamTypeId} className={REH_BASE} style={teamTone(teams, j.t.teamTypeId)}>{j.t.name} · {j.filled === j.total ? j.total : `${j.filled}/${j.total}`}</span>

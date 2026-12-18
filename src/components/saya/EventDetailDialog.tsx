@@ -17,7 +17,7 @@ type Detail = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
   theme?: string | null; padus?: string | null; bandMode?: "BAND" | "NO_BAND"; online?: OnlineDto | null;
   teams: TeamLite[]; seats: SeatLite[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string; external?: boolean }; rehKind?: string; note: string | null; participantIds?: string[]; teamLabel?: string }[];
   pair?: { id: string; title: string } | null;
   /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
   songs?: SetlistView | null;
@@ -207,7 +207,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
               </div>
             )}
 
-            {hasTabs && view === "latihan" && first && <RehearsalTab sessions={first.rehearsals} seats={first.seats} teams={first.teams} myPersonId={myPersonId} />}
+            {hasTabs && view === "latihan" && first && <RehearsalTab sessions={first.rehearsals} seats={first.seats} teams={first.teams} myPersonId={myPersonId} eventStartsAt={first.startsAt} />}
 
             {/* Lagu */}
             {showSongs && view === "lagu" && <SongsCard songs={first.songs!} eventTitle={first.title} startsAt={first.startsAt} />}
