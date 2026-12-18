@@ -8,6 +8,7 @@ import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
 import AlertSection from "./AlertSection";
 import SongsCard from "@/components/songs/SongsCard";
+import RehearsalTab, { iAmInSession, REH_PILL } from "@/components/calendar/RehearsalTab";
 import type { SetlistView } from "@/lib/setlist";
 import type { AlertKind } from "@/lib/alertOptions";
 import { dayLong, hm, STATUS_LABEL } from "@/lib/ui";
@@ -54,7 +55,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
   const [details, setDetails] = useState<Detail[]>([]);
   const [hidden, setHidden] = useState<RehearsalEvent[]>([]); // acara yang detailnya belum bisa dilihat (draf)
   const [state, setState] = useState<"loading" | "ok" | "gone" | "error">("loading");
-  const [tab, setTab] = useState<"saya" | "petugas" | "lagu">(initialTab ?? "saya");
+  const [tab, setTab] = useState<"saya" | "petugas" | "latihan" | "lagu">(initialTab ?? "saya");
   const [openT, setOpenT] = useState<Record<string, boolean>>({}); // tim yang dibuka/ditutup manual; bawaan: hanya tim saya yang terbuka
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -125,14 +126,14 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
   const first = details[0];
   const single = details.length === 1;
   const isMe = (seat: SeatLite) => !!myPersonId && seat.person?.id === myPersonId;
-  const mine = sections.flatMap((g) => g.seats.filter(isMe).map((seat) => ({ team: g.title, label: seat.label })));
+  const mine = sections.flatMap((g) => g.seats.filter(isMe).map((seat) => ({ team: g.title, label: seat.label, req: seat.rehearsalRequired })));
   const showSongs = !isRehearsal && single && !!first?.songs && first.status !== "CANCELLED";
   const hasTabs = !isRehearsal && single;
-  const avail: ("saya" | "petugas" | "lagu")[] = hasTabs ? [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(showSongs ? (["lagu"] as const) : [])] : ["petugas"];
+  const hasReh = hasTabs && !!first && first.rehearsals.length > 0;
+  const avail: ("saya" | "petugas" | "latihan" | "lagu")[] = hasTabs ? [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(hasReh ? (["latihan"] as const) : []), ...(showSongs ? (["lagu"] as const) : [])] : ["petugas"];
   const view = avail.includes(tab) ? tab : avail[0]!;
   const teamOpen = (g: { title: string; seats: SeatLite[] }) => openT[g.title] ?? (g.seats.some(isMe) || sections.length === 1);
-  const myTeams = first ? first.seats.filter((x) => myPersonId && x.person?.id === myPersonId).map((x) => x.teamTypeId) : []; // latihan khusus tim lain tidak ditampilkan di jadwal ibadah saya
-  const myRehearsals = !isRehearsal && first ? first.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))) : [];
+  const myReh = hasReh && first ? first.rehearsals.filter((r) => iAmInSession(r, first.seats, myPersonId)) : [];
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-[#171a2c]/45 p-4 backdrop-blur-[2px]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -180,7 +181,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
               <div role="tablist" aria-label="Bagian rincian" className="flex gap-1 rounded-full bg-[var(--bg)] p-1">
                 {avail.map((k) => (
                   <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setTab(k)} className={tabBtn(view === k)}>
-                    {k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : "Lagu"}
+                    {k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : k === "latihan" ? `Latihan${(first?.rehearsals.length ?? 0) > 1 ? ` · ${first!.rehearsals.length}` : ""}` : "Lagu"}
                   </button>
                 ))}
               </div>
@@ -191,9 +192,9 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
               <>
                 <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--primary-soft)] p-3.5">
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.07em] text-[var(--primary-ink)]">Posisi saya</span>
-                  {mine.map((m, i) => <span key={i} className="text-[15px] font-extrabold text-[var(--primary-ink)]">{m.label}<span className="font-semibold"> · {m.team}</span></span>)}
+                  {mine.map((m, i) => <span key={i} className="flex flex-wrap items-center gap-2 text-[15px] font-extrabold text-[var(--primary-ink)]"><span>{m.label}<span className="font-semibold"> · {m.team}</span></span>{m.req && hasReh && <span className={REH_PILL}>Wajib latihan</span>}</span>)}
+                  {myReh.length > 0 && <button type="button" onClick={() => setTab("latihan")} className="mt-1 self-start rounded-lg py-1 text-left text-[13px] font-bold text-[var(--primary-ink)] hover:underline">Latihan saya: {myReh.length} sesi · lihat jadwal ›</button>}
                 </div>
-                <RehearsalList items={myRehearsals} />
               </>
             )}
 
@@ -204,13 +205,14 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
               </div>
             )}
 
+            {hasTabs && view === "latihan" && first && <RehearsalTab sessions={first.rehearsals} seats={first.seats} teams={first.teams} myPersonId={myPersonId} />}
+
             {/* Lagu */}
             {showSongs && view === "lagu" && <SongsCard songs={first.songs!} eventTitle={first.title} startsAt={first.startsAt} />}
 
             {/* Petugas: tim saya terbuka, tim lain dilipat */}
             {view === "petugas" && (
               <>
-                {hasTabs && mine.length === 0 && <RehearsalList items={myRehearsals} />}
                 {isRehearsal && <p className="m-0 text-[13px] font-semibold text-[var(--ink-2)]">{target.session?.teamLabel ? `Yang wajib hadir di latihan ${target.session.teamLabel}:` : "Yang wajib hadir di latihan ini:"}</p>}
                 {sections.length === 0 && <p className="m-0 text-[13px] text-[var(--ink-2)]">{isRehearsal ? "Belum ada petugas yang wajib latihan." : "Belum ada petugas yang dijadwalkan."}</p>}
                 {sections.map((g) => {
@@ -221,6 +223,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                       <button type="button" aria-expanded={open} onClick={() => setOpenT((o) => ({ ...o, [g.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                         <span className={sectionTitle}>{g.title}</span>
                         {g.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                        {hasReh && g.seats.some((x) => x.rehearsalRequired) && <span className={REH_PILL} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                         <span className="h-px flex-1 bg-[#E8E4D6]" />
                         <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                       </button>
@@ -228,6 +231,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                         <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
                           <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                           <span className="flex items-center gap-2 text-right font-bold">
+                            {hasReh && seat.rehearsalRequired && <span className={REH_PILL}>Latihan</span>}
                             {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                             {seat.person?.name}
                             {seat.person && seat.ministryName === "Pembicara" && (
@@ -255,22 +259,6 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
 
         {target.canAttend && <Link href={`/hadir/${target.eventId}`} className="flex h-11 items-center justify-center rounded-xl bg-[var(--primary)] px-4 text-sm font-extrabold text-white hover:brightness-110">Isi kehadiran</Link>}
       </div>
-    </div>
-  );
-}
-
-/** Jadwal latihan yang relevan bagi saya. Tidak menampilkan apa pun bila kosong. */
-function RehearsalList({ items }: { items: Detail["rehearsals"] }) {
-  if (items.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2.5"><span className={sectionTitle}>Latihan</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
-      {items.map((r) => (
-        <div key={r.id} className="flex items-start justify-between gap-3 text-sm">
-          <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
-          <span className="text-right font-bold">{dayLong(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
-        </div>
-      ))}
     </div>
   );
 }

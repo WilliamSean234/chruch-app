@@ -15,6 +15,7 @@ import SongsCard from "@/components/songs/SongsCard";
 import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
+import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
@@ -121,7 +122,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
   const [drafts, setDrafts] = useState<DraftItem[]>([]); // acara draf pada bulan yang tampil (hanya untuk yang boleh menerbitkan)
   const [publishOpen, setPublishOpen] = useState(false);
   const [detailKey, setDetailKey] = useState(0);
-  const [dTab, setDTab] = useState<"saya" | "petugas" | "lagu">("saya"); // tab rincian ibadah di panel kanan
+  const [dTab, setDTab] = useState<"saya" | "petugas" | "latihan" | "lagu">("saya"); // tab rincian ibadah di panel kanan
   const [dOpen, setDOpen] = useState<Record<string, boolean>>({}); // tim yang dibuka/dilipat manual
   useEffect(() => { setDTab("saya"); setDOpen({}); }, [selected]);
   const [flash, setFlash] = useState("");
@@ -607,27 +608,30 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
 
               {(() => {
                 const isMe = (x: { person: { id: string } | null }) => !!myPersonId && x.person?.id === myPersonId;
-                const mine = sections.flatMap((g) => g.seats.filter(isMe).map((x) => ({ team: g.title, label: x.label })));
-                const myTeams = detail.seats.filter(isMe).map((x) => x.teamTypeId);
+                const mine = sections.flatMap((g) => g.seats.filter(isMe).map((x) => ({ team: g.title, label: x.label, req: x.rehearsalRequired })));
+                const hasReh = detail.rehearsals.length > 0;
+                const myReh = detail.rehearsals.filter((r) => iAmInSession(r, detail.seats, myPersonId));
                 const showSongs = !!detail.songs && detail.status !== "CANCELLED";
-                const avail: ("saya" | "petugas" | "lagu")[] = [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(showSongs ? (["lagu"] as const) : [])];
+                const avail: ("saya" | "petugas" | "latihan" | "lagu")[] = [...(mine.length > 0 ? (["saya"] as const) : []), "petugas", ...(hasReh ? (["latihan"] as const) : []), ...(showSongs ? (["lagu"] as const) : [])];
                 const view = avail.includes(dTab) ? dTab : avail[0]!;
-                const rehearsals = mine.length > 0 && view === "saya" ? detail.rehearsals.filter((r) => !r.teamTypeIds?.length || r.teamTypeIds.some((t) => myTeams.includes(t))) : view === "petugas" && mine.length === 0 ? detail.rehearsals : [];
                 const tabBtn = (on: boolean) => `h-9 flex-1 rounded-full text-[13px] font-bold ${on ? "bg-white text-[var(--primary-ink)] shadow-sm" : "text-[var(--ink-2)]"}`;
                 return (
                   <>
                     {avail.length > 1 && (
                       <div role="tablist" aria-label="Bagian rincian" className="flex gap-1 rounded-full bg-[var(--bg)] p-1">
-                        {avail.map((k) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setDTab(k)} className={tabBtn(view === k)}>{k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : "Lagu"}</button>)}
+                        {avail.map((k) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setDTab(k)} className={tabBtn(view === k)}>{k === "saya" ? "Saya" : k === "petugas" ? "Petugas" : k === "latihan" ? `Latihan${detail.rehearsals.length > 1 ? ` · ${detail.rehearsals.length}` : ""}` : "Lagu"}</button>)}
                       </div>
                     )}
 
                     {view === "saya" && mine.length > 0 && (
                       <div className="flex flex-col gap-1.5 rounded-xl bg-[var(--primary-soft)] p-3.5">
                         <span className="text-[11px] font-extrabold uppercase tracking-[0.07em] text-[var(--primary-ink)]">Posisi saya</span>
-                        {mine.map((m, i) => <span key={i} className="text-[15px] font-extrabold text-[var(--primary-ink)]">{m.label}<span className="font-semibold"> · {m.team}</span></span>)}
+                        {mine.map((m, i) => <span key={i} className="flex flex-wrap items-center gap-2 text-[15px] font-extrabold text-[var(--primary-ink)]"><span>{m.label}<span className="font-semibold"> · {m.team}</span></span>{m.req && hasReh && <span className={REH_PILL}>Wajib latihan</span>}</span>)}
+                        {myReh.length > 0 && <button type="button" onClick={() => setDTab("latihan")} className="mt-1 self-start rounded-lg py-1 text-left text-[13px] font-bold text-[var(--primary-ink)] hover:underline">Latihan saya: {myReh.length} sesi · lihat jadwal ›</button>}
                       </div>
                     )}
+
+                    {view === "latihan" && hasReh && <RehearsalTab sessions={detail.rehearsals} seats={detail.seats} teams={detail.teams} myPersonId={myPersonId} onOpen={(id) => setSelectedRehearsal(id)} />}
 
                     {view === "lagu" && showSongs && <SongsCard songs={detail.songs!} eventTitle={detail.title} startsAt={detail.startsAt} />}
 
@@ -641,6 +645,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                               <button type="button" aria-expanded={open} onClick={() => setDOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                                 <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
                                 {s.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                                {hasReh && s.seats.some((x) => x.rehearsalRequired) && <span className={REH_PILL} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                                 <span className="h-px flex-1 bg-[#E8E4D6]" />
                                 <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                               </button>
@@ -648,6 +653,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                                 <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
                                   <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                                   <span className="flex items-center gap-2 text-right font-bold">
+                                    {hasReh && seat.rehearsalRequired && <span className={REH_PILL}>Latihan</span>}
                                     {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                                     {seat.person?.name}
                                     {seat.person && seat.ministryName === "Pembicara" && (
@@ -662,20 +668,6 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                       </>
                     )}
 
-                    {rehearsals.length > 0 && (
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">Latihan</span>
-                          <span className="h-px flex-1 bg-[#E8E4D6]" />
-                        </div>
-                        {rehearsals.map((r) => (
-                          <button key={r.id} type="button" onClick={() => setSelectedRehearsal(r.id)} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--bg)]" title="Lihat detail latihan">
-                            <span className="font-medium text-[var(--ink-2)]">Latihan {r.seq}{r.teamLabel ? ` · ${r.teamLabel}` : ""}</span>
-                            <span className="text-right font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} · {r.room.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </>
                 );
               })()}
