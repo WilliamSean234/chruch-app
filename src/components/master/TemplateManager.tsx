@@ -286,7 +286,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
             </span>
           </span>
           <ColorPicker value={color} onChange={setColor} />
-          <span className="text-[12px] font-medium text-[#565B76]">Dipakai di kalender, jadwal saya, daftar acara, dan keterangan warna. Jadwal mendatang dari template ini ikut berganti; warna yang sudah diatur sendiri di sebuah acara tidak diubah.</span>
+          <span className="text-[12px] font-medium text-[#565B76]">Dipakai di kalender, jadwal saya, daftar acara, dan keterangan warna. Semua jadwal dari template ini ikut berganti, termasuk yang sudah lewat. Ibadah Minggu I dan II selalu sama warnanya.</span>
         </div>
         <span className="text-[13px] font-semibold text-[#565B76]">Selesai otomatis: <span className="font-extrabold text-[#171A2C]">{dot(endTime(start || "00:00", minutes))}</span></span>
       </div>

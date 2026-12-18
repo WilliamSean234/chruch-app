@@ -349,6 +349,11 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
       await prisma.event.update({ where: { id: pair.id }, data: { theme: b.theme, padus: b.padus } });
     }
   }
+  // warna Ibadah Minggu 1 dan 2 selalu sama: ikut ke pasangannya (hanya tampilan, jadi tidak terhalang masa kunci)
+  if (b.colorKey !== undefined && b.colorKey !== cur.colorKey) {
+    const pair = await findPairEvent(u.tenantId, cur);
+    if (pair) await prisma.event.update({ where: { id: pair.id }, data: { colorKey: b.colorKey } });
+  }
   return getEvent(u.tenantId, id, u);
 }
 

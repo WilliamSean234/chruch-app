@@ -65,11 +65,26 @@ function canOpenEvent(canEdit: boolean, drop: DropPerms | null, teams: { teamTyp
   return teams.some((t) => scope.includes(t.teamTypeId));
 }
 
-/** Keterangan warna tambahan: acara yang warnanya dipilih sendiri (dari template atau per acara), satu baris per judul. */
-function legendExtras(list: { title: string; colorKey?: string | null; status?: string }[]): string[][] {
-  const seen = new Map<string, string>();
-  for (const e of list) if (e.colorKey && e.status !== "CANCELLED" && !seen.has(e.title)) seen.set(e.title, toneFor(e.title, e.colorKey).dot);
-  return [...seen].sort(([a], [b]) => a.localeCompare(b, "id")).map(([t, c]) => [t, c]);
+/** Nama di keterangan warna: Ibadah Minggu I dan II satu baris ("Ibadah Minggu"), Mandarin dan Fellowship memakai nama pendeknya. */
+function legendLabel(title: string) {
+  const t = title.toLowerCase();
+  if (/^ibadah minggu\s*[-–]?\s*(ii|i|2|1)$/.test(t)) return "Ibadah Minggu";
+  if (t.includes("mandarin")) return "Mandarin";
+  if (t.includes("fellowship")) return "Fellowship";
+  return title;
+}
+const LEGEND_BASE = ["Ibadah Minggu", "Mandarin", "Fellowship"];
+/** Keterangan warna acara: tiga jenis bawaan, ditambah acara lain yang punya warna sendiri (dari template atau per acara). Warna pilihan menggantikan warna bawaan. */
+function legendEntries(list: { title: string; colorKey?: string | null; status?: string }[]): string[][] {
+  const base: Record<string, string> = { "Ibadah Minggu": "#3037A8", Mandarin: "#B7791F", Fellowship: "#0F766E" };
+  const extra = new Map<string, string>();
+  for (const e of list) {
+    if (!e.colorKey || e.status === "CANCELLED") continue;
+    const label = legendLabel(e.title);
+    const dot = toneFor(e.title, e.colorKey).dot;
+    if (LEGEND_BASE.includes(label)) base[label] = dot; else if (!extra.has(label)) extra.set(label, dot);
+  }
+  return [...LEGEND_BASE.map((l) => [l, base[l]!]), ...[...extra].sort(([a], [b]) => a.localeCompare(b, "id")).map(([t, c]) => [t, c])];
 }
 
 export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId, drop = null, canSeeMeetings = false, canSeeCancelled = false, canPublish = false }: {
@@ -528,7 +543,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-[18px] border-t border-[var(--line)] px-[18px] py-3.5 text-[12.5px] font-semibold text-[var(--ink-2)]">
-            {[["Ibadah Minggu", "#3037A8"], ["Mandarin", "#B7791F"], ["Fellowship", "#0F766E"], ...legendExtras(events), ["Latihan", "#6B7090"], ...(canSeeMeetings && showMeetings ? [["Rapat", "#C0562D"]] : []), ["Ulang tahun", BIRTHDAY_TONE.dot]].map(([l, c]) => (
+            {[...legendEntries(events), ["Latihan", "#6B7090"], ...(canSeeMeetings && showMeetings ? [["Rapat", "#C0562D"]] : []), ["Ulang tahun", BIRTHDAY_TONE.dot]].map(([l, c]) => (
               <span key={l} className="flex items-center gap-[7px]"><span className="size-[9px] rounded-full" style={{ background: c }} />{l}</span>
             ))}
             <span className="flex-1" />

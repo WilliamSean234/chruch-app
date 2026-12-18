@@ -107,6 +107,17 @@ export async function listTemplates(tenantId: string) {
   });
 }
 
+/**
+ * Warna template berlaku untuk SEMUA acara dari template itu (lampau maupun mendatang), dan sama untuk Ibadah Minggu 1 dan 2:
+ * template pasangannya dan acaranya ikut berwarna sama. Warna hanya tampilan, jadi tidak terhalang kunci template.
+ */
+async function syncColor(tx: Prisma.TransactionClient, tenantId: string, id: string, name: string, colorKey: string | null) {
+  const others = await tx.eventTemplate.findMany({ where: { tenantId, deletedAt: null, id: { not: id } }, select: { id: true, name: true } });
+  const mates = others.filter((o) => isSundayPair(name, o.name)).map((o) => o.id);
+  if (mates.length) await tx.eventTemplate.updateMany({ where: { id: { in: mates } }, data: { colorKey } });
+  await tx.event.updateMany({ where: { tenantId, templateId: { in: [id, ...mates] }, deletedAt: null }, data: { colorKey } });
+}
+
 export async function createTemplate(tenantId: string, b: TemplateInput) {
   await checkRefs(tenantId, b);
   const slots = await resolveSlots(tenantId, b);
@@ -123,9 +134,13 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
   const row = await prisma.$transaction(async (tx) => {
     if (old) {
       await tx.eventTemplateSlot.deleteMany({ where: { templateId: old.id } });
-      return tx.eventTemplate.update({ where: { id: old.id }, data: { ...data, locked: false, deletedAt: null, slots: { create: slots } }, include });
+      const back = await tx.eventTemplate.update({ where: { id: old.id }, data: { ...data, locked: false, deletedAt: null, slots: { create: slots } }, include });
+      await syncColor(tx, tenantId, back.id, back.name, b.colorKey);
+      return back;
     }
-    return tx.eventTemplate.create({ data: { id: templateId, tenantId, ...data, slots: { create: slots } }, include });
+    const made = await tx.eventTemplate.create({ data: { id: templateId, tenantId, ...data, slots: { create: slots } }, include });
+    await syncColor(tx, tenantId, made.id, made.name, b.colorKey);
+    return made;
   });
   return toDto(row);
 }
@@ -144,11 +159,7 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
   const audience = await checkAudience(tenantId, b.audienceCommunityIds);
   const row = await prisma.$transaction(async (tx) => {
     await tx.eventTemplateSlot.deleteMany({ where: { templateId: id } });
-    // Warna hanya tampilan: acara mendatang dari template ini yang masih memakai warna lama template ikut berganti (warna yang diatur sendiri per acara tidak disentuh).
-    if (b.colorKey !== cur.colorKey) {
-      await tx.event.updateMany({ where: { tenantId, templateId: id, deletedAt: null, startsAt: { gte: new Date() }, colorKey: cur.colorKey }, data: { colorKey: b.colorKey } });
-    }
-    return tx.eventTemplate.update({
+    const row = await tx.eventTemplate.update({
       where: { id },
       data: {
         name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null,
@@ -160,6 +171,8 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
       },
       include,
     });
+    await syncColor(tx, tenantId, row.id, row.name, b.colorKey); // warna hanya tampilan: semua acara dari template ini (dan pasangannya) ikut
+    return row;
   });
   return toDto(row);
 }
