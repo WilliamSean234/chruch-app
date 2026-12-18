@@ -84,7 +84,7 @@ export async function releaseAutoPositions(db: Db, tenantId: string, groupId: st
   const linked = new Set(g.autoPositionIds);
   if (!before.some((x) => linked.has(x))) return;
   const keep = before.filter((x) => !linked.has(x));
-  let main = keep[0];
+  let main: string | undefined = keep[0];
   if (!main) {
     const base = await db.personPosition.findMany({ where: { tenantId, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
     main = (base.find((x) => BASE_POSITION.test(x.name.trim())) ?? base.find((x) => !linked.has(x.id)))?.id;
