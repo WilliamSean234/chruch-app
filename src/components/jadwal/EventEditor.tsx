@@ -13,7 +13,7 @@ import SeatPicker from "./SeatPicker";
 import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnDanger, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
-import { dayLong, dayShort, EVENT_COLORS, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { colorLabel, dayLong, dayShort, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import RoomOptions from "@/components/ui/RoomOptions";
 import NotifyStaff from "./NotifyStaff";
@@ -172,7 +172,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const roomName = (id: string) => (id === EXTERNAL_ROOM ? `Di luar gereja: ${cleanVenue(f.venue)}` : rooms.find((r) => r.id === id)?.name ?? (id === d?.room.id ? d.room.name : ""));
   const roomLabel = (roomId: string, venue: string) => (roomId === EXTERNAL_ROOM ? `Di luar gereja: ${cleanVenue(venue)}` : roomName(roomId));
   const dateText = (ymdText: string) => (ymdText ? dayLong(`${ymdText}T12:00:00Z`) : "");
-  const colorName = (k: string) => (k && k in EVENT_COLORS ? EVENT_COLORS[k as keyof typeof EVENT_COLORS].label : "Otomatis");
+  const colorName = (k: string) => colorLabel(k);
   const markerName = (k: string) => (k && k in EVENT_MARKERS ? EVENT_MARKERS[k as keyof typeof EVENT_MARKERS] : "Polos");
   const assignedCount = d ? d.seats.filter((x) => x.person).length : 0;
 

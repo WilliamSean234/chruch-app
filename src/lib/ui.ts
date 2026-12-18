@@ -51,6 +51,16 @@ export type EventColorKey = keyof typeof EVENT_COLORS;
 export const EVENT_COLOR_KEYS = Object.keys(EVENT_COLORS) as [EventColorKey, ...EventColorKey[]];
 export const isEventColor = (k: unknown): k is EventColorKey => typeof k === "string" && k in EVENT_COLORS;
 
+/** Warna bebas: kode hex #RRGGBB (dari pemilih warna lengkap). Disimpan apa adanya di colorKey, huruf besar. */
+export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+export const isHexColor = (k: unknown): k is string => typeof k === "string" && HEX_COLOR_RE.test(k);
+const mixHex = (hex: string, to: number, t: number) =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - t) + to * t).toString(16).padStart(2, "0")).join("");
+/** Latar = warna sangat muda, teks = warna gelap, titik = warna aslinya. */
+export const toneFromHex = (hex: string) => ({ bg: mixHex(hex, 255, 0.86), fg: mixHex(hex, 0, 0.58), dot: hex.toUpperCase() });
+/** Nama warna untuk ditampilkan: preset punya nama, warna bebas memakai kodenya. */
+export const colorLabel = (k: string | null | undefined) => (isEventColor(k) ? EVENT_COLORS[k].label : isHexColor(k) ? k.toUpperCase() : "Otomatis");
+
 /** Warna yang sudah dipakai jenis kegiatan bawaan, ditampilkan di pemilih warna sebagai info. */
 export const RESERVED_COLORS: { label: string; dot: string }[] = [
   { label: "Minggu", dot: "#3037A8" },
@@ -80,6 +90,7 @@ export const isEventMarker = (k: unknown): k is EventMarker => typeof k === "str
 export function toneFor(title: string, colorKey?: string | null): EventTone {
   const short0 = title.replace(/^ibadah\s+/i, "");
   if (isEventColor(colorKey)) { const c = EVENT_COLORS[colorKey]; return { bg: c.bg, fg: c.fg, dot: c.dot, short: short0 }; }
+  if (isHexColor(colorKey)) return { ...toneFromHex(colorKey), short: short0 };
   const t = title.toLowerCase();
   const short = title.replace(/^ibadah\s+/i, "");
   if (t.includes("fellowship")) return { bg: "#DDF3EF", fg: "#0B5F57", dot: "#0F766E", short };

@@ -394,6 +394,7 @@ model EventTemplate {
   audienceCommunityIds  String[]            @default([]) // acara dari template ini khusus komunitas ini; kosong = acara umum
   onlineReminder        Boolean             @default(true)
   locked                Boolean             @default(false) // dikunci Superadmin: tidak bisa diubah atau dihapus sampai dibuka
+  colorKey              String? // warna acara dari template ini di kalender: nama preset (lib/ui EVENT_COLORS) atau #RRGGBB; kosong = warna menurut jenis acara
   deletedAt             DateTime?
   room                  Room                @relation(fields: [roomId], references: [id])
   attendanceCommunity   Community?          @relation(fields: [attendanceCommunityId], references: [id])

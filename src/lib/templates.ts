@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { ensureOnlineRoom } from "./online";
 import { cleanOnlineUrl } from "./onlineRules";
 import { audienceCommunityIds, checkAudience } from "./audience";
+import { colorField } from "./eventLook";
 import { openTemplateUrl, sealOnlineUrl, sealTemplateUrl } from "./meetingCrypto";
 
 export const templateBody = z
@@ -28,6 +29,7 @@ export const templateBody = z
     onlineCommunityIds: z.array(z.string().uuid()).max(30).default([]),
     onlineReminder: z.boolean().default(true),
     audienceCommunityIds: audienceCommunityIds.default([]), // acara dari template ini khusus komunitas ini; kosong = umum
+    colorKey: colorField.transform((v) => v ?? null), // warna di kalender; kosong = menurut jenis acara
     attendanceModeDefault: z.enum(["COUNT", "NAMES"]).default("COUNT"),
     attendanceCommunityId: z.string().uuid().nullish(),
     slots: z
@@ -59,7 +61,7 @@ const toDto = (t: TemplateFull) => {
     else byMinistry.set(s.ministryId, { ministryId: s.ministryId, ministryName: s.ministry.name, teamTypeId: s.ministry.teamTypeId, teamName: s.ministry.teamType.name, count: 1, rehearsalRequired: s.rehearsalRequired });
   }
   return {
-    id: t.id, name: t.name, locked: t.locked, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, startTime: t.startTime, durationMin: t.durationMin,
+    id: t.id, name: t.name, locked: t.locked, colorKey: t.colorKey, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, startTime: t.startTime, durationMin: t.durationMin,
     room: { id: t.room.id, name: t.room.name },
     isOnline: t.isOnline,
     online: t.isOnline ? { url: safeUrl(t.id, t.onlineUrl), communityIds: t.onlineCommunityIds, reminder: t.onlineReminder } : null,
@@ -115,6 +117,7 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
     name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null,
     startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
     audienceCommunityIds: await checkAudience(tenantId, b.audienceCommunityIds),
+    colorKey: b.colorKey,
     ...(await onlineData(tenantId, templateId, b, null)),
   };
   const row = await prisma.$transaction(async (tx) => {
@@ -141,12 +144,17 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
   const audience = await checkAudience(tenantId, b.audienceCommunityIds);
   const row = await prisma.$transaction(async (tx) => {
     await tx.eventTemplateSlot.deleteMany({ where: { templateId: id } });
+    // Warna hanya tampilan: acara mendatang dari template ini yang masih memakai warna lama template ikut berganti (warna yang diatur sendiri per acara tidak disentuh).
+    if (b.colorKey !== cur.colorKey) {
+      await tx.event.updateMany({ where: { tenantId, templateId: id, deletedAt: null, startsAt: { gte: new Date() }, colorKey: cur.colorKey }, data: { colorKey: b.colorKey } });
+    }
     return tx.eventTemplate.update({
       where: { id },
       data: {
         name: b.name, weekday: b.weekday, recurrence: b.recurrence, ordinal: b.recurrence === "MONTHLY_NTH" ? b.ordinal! : null,
         startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
         audienceCommunityIds: audience,
+        colorKey: b.colorKey,
         ...onl,
         slots: { create: slots },
       },
@@ -227,7 +235,7 @@ export async function createOnDate(u: AuthUser, t: TplWithSlots, iso: string): P
           data: {
             id: eventId, ...online,
             tenantId: u.tenantId, number, templateId: t.id, title: t.name, startsAt, endsAt, roomId: t.roomId, status: "DRAFT",
-            attendanceMode: t.attendanceModeDefault, createdById: u.userId, audienceCommunityIds: t.audienceCommunityIds,
+            attendanceMode: t.attendanceModeDefault, createdById: u.userId, audienceCommunityIds: t.audienceCommunityIds, colorKey: t.colorKey,
             teams: { create: teamIds.map((teamTypeId) => ({ teamTypeId })) },
             assignments: {
               create: t.slots.map((s, i) => ({ tenantId: u.tenantId, teamTypeId: s.ministry.teamTypeId, ministryId: s.ministryId, slotNo: s.slotNo, rehearsalRequired: s.rehearsalRequired, sortOrder: i })),

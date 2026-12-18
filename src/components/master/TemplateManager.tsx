@@ -1,5 +1,6 @@
 "use client";
 
+import ColorPicker from "@/components/ui/ColorPicker";
 import { AddButton, IconButton } from "@/components/ui/Actions";
 import { toneFor } from "@/lib/ui";
 import OnlineFields from "@/components/online/OnlineFields";
@@ -18,7 +19,7 @@ type TeamMin = { id: string; name: string; rehearsalRequiredDefault: boolean };
 type Team = { id: string; name: string; ministries: TeamMin[] };
 type Slot = { ministryId: string; ministryName: string; teamTypeId: string; teamName: string; count: number; rehearsalRequired: boolean };
 type Tpl = {
-  id: string; name: string; locked?: boolean; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; startTime: string; durationMin: number;
+  id: string; name: string; locked?: boolean; colorKey?: string | null; weekday: number; recurrence: "WEEKLY" | "MONTHLY_NTH"; ordinal: number | null; startTime: string; durationMin: number;
   room: Opt; isOnline?: boolean; online?: { url: string | null; communityIds: string[]; reminder: boolean } | null; audienceCommunityIds?: string[]; attendanceModeDefault: "COUNT" | "NAMES"; attendanceCommunity: Opt | null; slots: Slot[];
 };
 type Room = Opt & { isActive: boolean; floor?: number | null };
@@ -29,7 +30,7 @@ const WD3 = ["MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB"];
 const MON3 = ["JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES"];
 // Warna tiap template (dipakai bergilir): latar, teks, dan garis saat dipilih.
 // Warna template sama dengan warna acaranya di kalender (Ibadah Minggu I dan II selalu sama).
-const palFor = (name: string) => { const t = toneFor(name); return { bg: t.bg, fg: t.fg, border: t.dot }; };
+const palFor = (name: string, colorKey?: string | null) => { const t = toneFor(name, colorKey); return { bg: t.bg, fg: t.fg, border: t.dot }; };
 type Pal = ReturnType<typeof palFor>;
 
 const dot = (hhmm: string) => hhmm.replace(":", ".");
@@ -101,7 +102,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
           {/* Daftar template */}
           <section className="flex min-w-[280px] max-md:min-w-0 max-w-[340px] flex-[1_1_300px] flex-col gap-3 lg:sticky lg:top-[calc(var(--header-h)+16px)]">
             {items.map((t, i) => {
-              const p = palFor(t.name); const on = sel === t.id;
+              const p = palFor(t.name, t.colorKey); const on = sel === t.id;
               return (
                 <button key={t.id} type="button" onClick={() => pick(t.id)} aria-current={on} className="flex items-center gap-3.5 rounded-[18px] bg-white p-3.5 text-left"
                   style={{ border: `1.5px solid ${on ? p.border : "#E2E4EE"}`, boxShadow: on ? "0 4px 14px rgba(48,55,168,0.12)" : "none" }}>
@@ -126,7 +127,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
 
           {/* Editor */}
           {sel && (
-            <Editor key={`${sel}:${ver}`} tpl={current} seed={sel === "NEW" ? seed : null} canLock={canLock} onCopy={(t) => pick("NEW", t)} onLockChanged={load} pal={palFor(items.find((t) => t.id === sel)?.name ?? "")} teams={teams} rooms={rooms} comms={comms}
+            <Editor key={`${sel}:${ver}`} tpl={current} seed={sel === "NEW" ? seed : null} canLock={canLock} onCopy={(t) => pick("NEW", t)} onLockChanged={load} pal={palFor(items.find((t) => t.id === sel)?.name ?? "", items.find((t) => t.id === sel)?.colorKey)} teams={teams} rooms={rooms} comms={comms}
               onDirty={(d) => { dirty.current = d; }}
               onSaved={async (id) => { dirty.current = false; await load(); setSel(id); setVer((v) => v + 1); }}
               onDeleted={async () => { dirty.current = false; await load(); setSel(null); setVer((v) => v + 1); }}
@@ -155,6 +156,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
     ? { ...emptyOnline, online: true, url: src.online?.url ?? "", audience: src.online?.communityIds.length ? "COMMUNITIES" : "ALL", communityIds: src.online?.communityIds ?? [], reminder: src.online?.reminder ?? true }
     : emptyOnline);
   const [aud, setAud] = useState<AudienceValue>(audienceFromIds(src?.audienceCommunityIds));
+  const [color, setColor] = useState(src?.colorKey ?? ""); // kosong = warna otomatis menurut jenis acara
   const [att, setAtt] = useState(src ? (src.attendanceModeDefault === "NAMES" ? `NAMES:${src.attendanceCommunity?.id ?? ""}` : "COUNT") : "COUNT");
   const [slots, setSlots] = useState<SlotState>(Object.fromEntries((src?.slots ?? []).map((s) => [s.ministryId, { count: s.count, rehearsal: s.rehearsalRequired }])));
   const [extra, setExtra] = useState<string[]>([]); // tim yang baru ditambahkan dan belum punya posisi
@@ -163,7 +165,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
   const [error, setError] = useState("");
 
   const minutes = Math.min(720, Math.max(15, Math.round((Number(hours) || 0) * 60)));
-  const snap = () => JSON.stringify({ name: name.trim(), pat, start, minutes, roomId, onl, aud, att, slots: Object.entries(slots).sort(([a], [b]) => a.localeCompare(b)) });
+  const snap = () => JSON.stringify({ name: name.trim(), pat, start, minutes, roomId, onl, aud, att, color, slots: Object.entries(slots).sort(([a], [b]) => a.localeCompare(b)) });
   const initial = useRef(snap());
   const isDirty = isNew || snap() !== initial.current;
   useEffect(() => { onDirty(isDirty); }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,7 +197,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
     const body = {
       name: name.trim(), ...parsePat(pat), startTime: start, durationMin: minutes, ...(onl.online ? {} : { roomId }),
       online: onl.online, ...(onl.online ? { onlineUrl: onl.url.trim(), onlineCommunityIds: onl.audience === "COMMUNITIES" ? onl.communityIds : [], onlineReminder: onl.reminder } : {}),
-      audienceCommunityIds: audienceBody(aud),
+      audienceCommunityIds: audienceBody(aud), colorKey: color || null,
       attendanceModeDefault: mode === "NAMES" ? "NAMES" : "COUNT", attendanceCommunityId: mode === "NAMES" && commId ? commId : null,
       slots: Object.entries(slots).map(([ministryId, s]) => ({ ministryId, count: s.count, rehearsalRequired: s.rehearsal })),
     };
@@ -277,6 +279,15 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
         </div>
         <OnlineFields kind="IBADAH" noSpeaker value={onl} onChange={setOnl} hint="Berlaku untuk acara yang dibuat dari template ini; acara yang sudah ada tidak berubah. Pembicara dan tema diisi di tiap acara. Acara online tanpa ruangan dan tanpa latihan." />
         <AudienceFields value={aud} onChange={setAud} />
+        <div className="flex flex-col gap-2.5">
+          <span className="flex flex-wrap items-center gap-2 text-[12.5px] font-bold text-[#565B76]">Warna di kalender
+            <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-md px-2 py-[3px] text-[11.5px] font-bold" style={{ background: toneFor(name, color || undefined).bg, color: toneFor(name, color || undefined).fg }}>
+              <span className="size-[7px] flex-none rounded-full" style={{ background: toneFor(name, color || undefined).dot }} />{name.trim() || "Acara"}
+            </span>
+          </span>
+          <ColorPicker value={color} onChange={setColor} />
+          <span className="text-[12px] font-medium text-[#565B76]">Dipakai di kalender, jadwal saya, daftar acara, dan keterangan warna. Jadwal mendatang dari template ini ikut berganti; warna yang sudah diatur sendiri di sebuah acara tidak diubah.</span>
+        </div>
         <span className="text-[13px] font-semibold text-[#565B76]">Selesai otomatis: <span className="font-extrabold text-[#171A2C]">{dot(endTime(start || "00:00", minutes))}</span></span>
       </div>
 
