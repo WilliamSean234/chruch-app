@@ -7,8 +7,8 @@ import { ebmOutsideWarning, judgePair, teamKind, type OutsideSeat } from "./seat
 import { assertNotLocked, isEditable, isLockedByAge } from "./eventStatusFlow";
 import { audit } from "./audit";
 import { addSeats, findPairEvent, getEvent } from "./events";
-import { inScope } from "./rehearsalRules";
-import { mirrorSessionsFrom, setSeatRequired, twinInfo } from "./rehearsals";
+import { inSession } from "./rehearsalRules";
+import { joinTwinSessions, mirrorSessionsFrom, twinInfo } from "./rehearsals";
 import { can, canSeeDraftEvents, requirePermission, requireTeamAccess, type AuthUser } from "./rbac";
 import { nameKey } from "./names";
 import { afterResponse } from "./notify";
@@ -34,14 +34,13 @@ async function loadSeat(u: AuthUser, eventId: string, assignmentId: string, perm
 }
 
 /** Waktu yang dipakai seorang pelayan di kursi ini: acara, plus sesi latihan bila kursinya wajib latihan. */
-async function seatRanges(seat: { eventId: string; teamTypeId: string; rehearsalRequired: boolean; event: { startsAt: Date; endsAt: Date } }) {
+async function seatRanges(seat: { id: string; eventId: string; event: { startsAt: Date; endsAt: Date } }) {
   const ranges: (Range & { sourceType: "EVENT" | "REHEARSAL"; sourceId: string })[] = [
     { startsAt: seat.event.startsAt, endsAt: seat.event.endsAt, sourceType: "EVENT", sourceId: seat.eventId },
   ];
-  if (seat.rehearsalRequired) {
-    const rs = await prisma.rehearsalSession.findMany({ where: { eventId: seat.eventId, deletedAt: null }, orderBy: { seq: "asc" } });
-    for (const r of rs.filter((x) => inScope(x.teamTypeIds, seat.teamTypeId))) ranges.push({ startsAt: r.startsAt, endsAt: r.endsAt, sourceType: "REHEARSAL", sourceId: r.id });
-  }
+  // sesi latihan yang mewajibkan kursi ini (diatur per sesi)
+  const rs = await prisma.rehearsalSession.findMany({ where: { eventId: seat.eventId, deletedAt: null, participantIds: { has: seat.id } }, orderBy: { seq: "asc" } });
+  for (const r of rs) ranges.push({ startsAt: r.startsAt, endsAt: r.endsAt, sourceType: "REHEARSAL", sourceId: r.id });
   return ranges;
 }
 
@@ -119,7 +118,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
   if (body.personId !== null && seat.event.bandMode === "NO_BAND" && seat.ministry.bandOnly) throw conflict(`Ibadah ini No Band, jadi posisi ${seat.ministry.name} tidak dipakai. Ubah ke Band dulu bila perlu.`);
 
   // latihan Ibadah Minggu 1 dan 2 di hari yang sama adalah satu latihan ("kembar"): bukan bentrok satu sama lain
-  const tw = seat.rehearsalRequired ? await twinInfo(u.tenantId, seat.event, seat.teamTypeId) : { pairId: null, twins: new Map<string, string>() };
+  const tw = await twinInfo(u.tenantId, seat.event, seat.id);
   const promoteIn = tw.pairId ? [eventId, tw.pairId] : eventId;
 
   if (body.personId === null) {
@@ -222,7 +221,7 @@ async function mirrorToPair(u: AuthUser, seat: Awaited<ReturnType<typeof loadSea
   if (!twin && person && can(u, "event.write")) {
     // posisinya belum ada di acara pasangan (mis. baru ditambahkan di sini): buat dulu, lalu isi
     try {
-      await addSeats(u, pair.id, { ministryId: seat.ministryId, count: 1, rehearsalRequired: seat.rehearsalRequired });
+      await addSeats(u, pair.id, { ministryId: seat.ministryId, count: 1, rehearsalRequired: false }); // ikut sesi latihan menurut kursi sumbernya (di bawah)
     } catch (err) {
       if (err instanceof ApiError) return [`Tidak ikut diubah di ${pair.title} (${seat.ministry.name}): ${err.message}`];
       throw err;
@@ -231,6 +230,7 @@ async function mirrorToPair(u: AuthUser, seat: Awaited<ReturnType<typeof loadSea
     if (!made) return [];
     twin = made;
     fresh = true;
+    await joinTwinSessions(u.tenantId, seat.eventId, seat.id, pair.id, made.id); // kursi kembar ikut sesi yang sama sebelum diisi, supaya jam latihannya terkunci
   }
   if (!twin || (!fresh && twin.personId !== before)) return []; // tidak ada kursi kembar, atau sudah dibedakan
   try {
@@ -304,7 +304,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
   });
   const sortCapableFirst = (a: (typeof rows)[number], b: (typeof rows)[number]) => Number(b.capable) - Number(a.capable);
   return {
-    seat: { id: seat.id, ministryId: seat.ministryId, ministry: seat.ministry.name, slotNo: seat.slotNo, rehearsalRequired: seat.rehearsalRequired },
+    seat: { id: seat.id, ministryId: seat.ministryId, ministry: seat.ministry.name, slotNo: seat.slotNo },
     available: rows.filter((r) => r.conflicts.length === 0).sort(sortCapableFirst),
     unavailable: rows.filter((r) => r.conflicts.length > 0).sort(sortCapableFirst),
   };
@@ -358,7 +358,6 @@ export async function copyPersonnel(u: AuthUser, targetEventId: string, sourceEv
   let filled = 0;
   const skipped: { label: string; person: string; reason: string }[] = [];
   const notes = new Set<string>(seatNotes);
-  const needRequired: { seatId: string; label: string }[] = [];
   for (const seat of target.assignments) {
     if (seat.personId) continue;
     const src = from.get(`${seat.ministryId}:${seat.slotNo}`);
@@ -367,21 +366,14 @@ export async function copyPersonnel(u: AuthUser, targetEventId: string, sourceEv
     try {
       const r = await assignCore(u, targetEventId, seat.id, { personId: src.personId }, { mirror: false, notify: false });
       filled++;
-      if (src.rehearsalRequired) needRequired.push({ seatId: seat.id, label });
       for (const w of r.warnings) if (!w.includes("belum tercatat bisa")) notes.add(w);
     } catch (e) {
       if (e instanceof ApiError) skipped.push({ label, person: src.person!.name, reason: e.message });
       else throw e;
     }
   }
-  // Sesi latihan dibuat dulu, baru status "wajib latihan" dipasang supaya jam kursi itu langsung terkunci di semua sesi.
-  // Hanya untuk pasangannya di hari yang sama (Ibadah Minggu 1 dan 2): sumber di hari lain tidak pernah berbagi sesi latihan.
+  // Sesi latihan pasangannya (Ibadah Minggu 1 dan 2 di hari yang sama) disalin lengkap dengan pesertanya (kursi yang sama); sumber di hari lain tidak pernah berbagi sesi latihan.
   const isPair = !target.isOnline && (await findPairEvent(u.tenantId, target))?.id === sourceEventId; // acara online tanpa latihan
   const rehearsals = isPair ? await mirrorSessionsFrom(u, targetEventId, sourceEventId) : { added: 0, skipped: [] as string[] };
-  let required = 0;
-  for (const n of isPair ? needRequired : []) {
-    try { await setSeatRequired(u, targetEventId, n.seatId, true); required++; }
-    catch (e) { if (e instanceof ApiError) rehearsals.skipped.push(`${n.label}: tidak diwajibkan latihan. ${e.message}`); else throw e; }
-  }
-  return { filled, seatsAdded, skipped, notes: [...notes], rehearsals: { added: rehearsals.added, skipped: rehearsals.skipped, required }, event: await getEvent(u.tenantId, targetEventId, u) };
+  return { filled, seatsAdded, skipped, notes: [...notes], rehearsals: { added: rehearsals.added, skipped: rehearsals.skipped }, event: await getEvent(u.tenantId, targetEventId, u) };
 }

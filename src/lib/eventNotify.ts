@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sayaEventUrl } from "./notifyLinks";
 import { excerpt } from "./devotionRules";
-import { inScope } from "./rehearsalRules";
+import { inSession } from "./rehearsalRules";
 import { seatName } from "./seatRules";
 import { prisma } from "./prisma";
 import { conflict, notFound } from "./errors";
@@ -21,7 +21,7 @@ async function loadEvent(tenantId: string, eventId: string) {
     where: { id: eventId, tenantId, deletedAt: null, kind: "IBADAH" },
     include: {
       room: { select: { name: true } },
-      rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true, endsAt: true, room: { select: { name: true } } } },
+      rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true, endsAt: true, participantIds: true, room: { select: { name: true } } } },
       assignments: { where: { personId: { not: null } }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } }, orderBy: { sortOrder: "asc" } },
     },
   });
@@ -42,7 +42,8 @@ async function loadWithPair(tenantId: string, eventId: string, onlyPublished: bo
   return [e, pair].sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
 }
 
-type PersonSeats = { parts: { event: LoadedEvent; positions: string[] }[]; rehearsal: boolean };
+type RehRow = { startsAt: Date; endsAt: Date; room: { name: string } };
+type PersonSeats = { parts: { event: LoadedEvent; positions: string[] }[]; rehearsals: RehRow[] };
 
 /** Orang yang punya kursi di acara-acara ini untuk satu kelompok penerima, beserta posisinya per ibadah. */
 function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
@@ -50,12 +51,12 @@ function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
   for (const e of events) {
     for (const s of e.assignments) {
       if (!s.personId || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
-      const cur = out.get(s.personId) ?? { parts: [], rehearsal: false };
+      const cur = out.get(s.personId) ?? { parts: [], rehearsals: [] };
       let part = cur.parts.find((x) => x.event.id === e.id);
       if (!part) { part = { event: e, positions: [] }; cur.parts.push(part); }
       const pos = seatName(s.ministry, s.ministry.teamType);
       if (!part.positions.includes(pos)) part.positions.push(pos);
-      cur.rehearsal ||= s.rehearsalRequired;
+      cur.rehearsals.push(...e.rehearsals.filter((r) => inSession(r, s.id))); // hanya latihan yang mewajibkan kursi ini
       out.set(s.personId, cur);
     }
   }
@@ -73,10 +74,11 @@ function positionsText(parts: PersonSeats["parts"], total: number): string {
 }
 
 /** Latihan semua acara digabung; sesi kembar (jam dan ruangan sama) dihitung satu. */
-function mergedRehearsals(events: LoadedEvent[]) {
+function mergedRehearsals(events: LoadedEvent[]) { return mergeRehearsalRows(events.flatMap((e) => e.rehearsals)); }
+function mergeRehearsalRows(rows: RehRow[]) {
   const seen = new Set<string>();
   const out: { startsAt: Date; endsAt: Date; room: string }[] = [];
-  for (const e of events) for (const r of e.rehearsals) {
+  for (const r of rows) {
     const key = `${r.startsAt.getTime()}|${r.endsAt.getTime()}|${r.room.name}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -166,7 +168,6 @@ export async function sendStaffNotice(u: AuthUser, eventId: string, audience: St
   if (people.size === 0) throw conflict("Belum ada pelayan yang terjadwal untuk kelompok ini di acara tersebut.");
 
   const accounts = await userIdsForPersons(u.tenantId, [...people.keys()]);
-  const rehearsals = mergedRehearsals(events).slice(0, 3).map((r) => `${dayShort(r.startsAt)} ${hm(r.startsAt)}`).join("; ");
   const stamp = Date.now();
   const out = { total: people.size, sent: 0, noAccount: 0, noDevice: 0, off: 0, failed: 0 };
 
@@ -175,7 +176,8 @@ export async function sendStaffNotice(u: AuthUser, eventId: string, audience: St
     await Promise.all(entries.slice(i, i + 5).map(async ([personId, info]) => {
       const userId = accounts.get(personId);
       if (!userId) { out.noAccount++; return; }
-      const rehearsalText = info.rehearsal && rehearsals ? ` Latihan: ${rehearsals}.` : "";
+      const rehearsals = mergeRehearsalRows(info.rehearsals).slice(0, 3).map((r) => `${dayShort(r.startsAt)} ${hm(r.startsAt)}`).join("; ");
+      const rehearsalText = rehearsals ? ` Latihan: ${rehearsals}.` : "";
       const mine = info.parts.map((x) => x.event); // ibadah tempat orang ini bertugas
       // satu ibadah: "Min, 20 Des, 08.00–10.00 · Ruang. Posisi: A." Dua ibadah: jam keduanya sekali jalan, ruangan dan posisi tidak diulang.
       const sameRoom = mine.every((x) => x.room.name === mine[0]!.room.name);
@@ -297,15 +299,15 @@ export async function notifyEventStaff(
 }
 
 /**
- * Catatan hasil latihan baru: kabari peserta sesinya (kursi wajib latihan pada tim yang berlatih), kecuali penulisnya.
+ * Catatan hasil latihan baru: kabari peserta sesinya (kursi yang diwajibkan di sesi itu), kecuali penulisnya.
  * Hanya acara terbit yang belum selesai. Kunci pesan memuat isi catatan, jadi menyimpan ulang catatan yang sama tidak mengirim lagi.
  */
 export async function notifyRehearsalNote(tenantId: string, sessionIds: string[], writerPersonId: string | null, text: string) {
   const sessions = await prisma.rehearsalSession.findMany({
     where: { id: { in: sessionIds }, tenantId, deletedAt: null },
     select: {
-      id: true, startsAt: true, teamTypeIds: true,
-      event: { select: { id: true, title: true, status: true, endsAt: true, deletedAt: true, assignments: { where: { personId: { not: null }, rehearsalRequired: true }, select: { personId: true, teamTypeId: true } } } },
+      id: true, startsAt: true, participantIds: true,
+      event: { select: { id: true, title: true, status: true, endsAt: true, deletedAt: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } },
     },
   });
   const per = new Map<string, { sessionId: string; eventId: string; title: string; startsAt: Date }>();
@@ -313,7 +315,7 @@ export async function notifyRehearsalNote(tenantId: string, sessionIds: string[]
     const e = s.event;
     if (e.deletedAt || e.status !== "PUBLISHED" || e.endsAt.getTime() < Date.now()) continue;
     for (const a of e.assignments) {
-      if (!a.personId || a.personId === writerPersonId || per.has(a.personId) || !inScope(s.teamTypeIds, a.teamTypeId)) continue;
+      if (!a.personId || a.personId === writerPersonId || per.has(a.personId) || !inSession(s, a.id)) continue;
       per.set(a.personId, { sessionId: s.id, eventId: e.id, title: e.title, startsAt: s.startsAt });
     }
   }

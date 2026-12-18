@@ -80,7 +80,7 @@ const include = {
 } satisfies Prisma.EventInclude;
 type EventFull = Prisma.EventGetPayload<{ include: typeof include }>;
 
-export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), labels: Map<string, string> = new Map(), readNote: (r: { teamTypeIds: string[] }) => boolean = () => false) => ({
+export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), labels: Map<string, string> = new Map(), readNote: (r: { participantIds: string[] }) => boolean = () => false) => ({
   id: e.id, number: e.number, title: e.title, status: e.status, attendanceMode: e.attendanceMode,
   isOnline: e.isOnline, theme: e.theme, padus: e.padus, colorKey: e.colorKey, marker: e.marker, bandMode: e.bandMode, locked: isLockedByAge(e.startsAt),
   startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
@@ -94,7 +94,7 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
     rehearsalRequired: a.rehearsalRequired, bandOnly: a.ministry.bandOnly,
     person: a.person ? { id: a.person.id, name: a.person.name, origin: a.person.origin, originChurch: a.person.originChurch } : null,
   })),
-  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, teamTypeIds: r.teamTypeIds, teamLabel: labels.get(r.id) ?? "", resultNote: readNote(r) ? r.resultNote : null })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+  rehearsals: e.rehearsals.map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: { id: r.room.id, name: r.room.name }, note: r.note, participantIds: r.participantIds, teamLabel: labels.get(r.id) ?? "", resultNote: readNote(r) ? r.resultNote : null })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
 });
 
 async function load(tenantId: string, id: string) {
@@ -493,6 +493,14 @@ export async function createSeats(tenantId: string, ev: { id: string; isOnline: 
         tenantId, eventId: ev.id, teamTypeId: m.teamTypeId, ministryId: m.id, slotNo: start + i, sortOrder: o + i, rehearsalRequired: ev.isOnline ? false : rehearsalRequired ?? m.rehearsalRequiredDefault,
       })),
     });
+    // posisi yang wajib latihan secara bawaan (mis. Soundman) langsung ikut semua sesi latihan yang sudah ada; bisa diubah per sesi
+    if (!ev.isOnline && (rehearsalRequired ?? m.rehearsalRequiredDefault)) {
+      const sessions = await tx.rehearsalSession.findMany({ where: { eventId: ev.id, deletedAt: null }, select: { id: true } });
+      if (sessions.length) {
+        const made = await tx.eventAssignment.findMany({ where: { eventId: ev.id, ministryId: m.id, slotNo: { gte: start, lt: start + count } }, select: { id: true } });
+        for (const x of sessions) await tx.rehearsalSession.update({ where: { id: x.id }, data: { participantIds: { push: made.map((y) => y.id) } } });
+      }
+    }
   });
 }
 

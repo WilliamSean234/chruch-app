@@ -29,7 +29,7 @@ type Detail = {
   attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null;
   teams: { teamTypeId: string; name: string }[];
   seats: { id: string; teamTypeId: string; label: string; ministryName: string; rehearsalRequired: boolean; person: { id: string; name: string; origin: string; originChurch: string | null } | null }[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string; resultNote?: string | null }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null }[];
   /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
   songs?: SetlistView | null;
 };
@@ -608,7 +608,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
 
               {(() => {
                 const isMe = (x: { person: { id: string } | null }) => !!myPersonId && x.person?.id === myPersonId;
-                const mine = sections.flatMap((g) => g.seats.filter(isMe).map((x) => ({ team: g.title, label: x.label, req: x.rehearsalRequired })));
+                const mine = sections.flatMap((g) => g.seats.filter(isMe).map((x) => ({ team: g.title, label: x.label, req: detail.rehearsals.some((r) => r.participantIds?.includes(x.id)) })));
                 const hasReh = detail.rehearsals.length > 0;
                 const myReh = detail.rehearsals.filter((r) => iAmInSession(r, detail.seats, myPersonId));
                 const showSongs = !!detail.songs && detail.status !== "CANCELLED";
@@ -645,7 +645,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                               <button type="button" aria-expanded={open} onClick={() => setDOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                                 <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
                                 {s.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                                {hasReh && s.seats.some((x) => x.rehearsalRequired) && <span className={REH_BASE} style={teamTone(detail.teams, s.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
+                                {hasReh && s.seats.some((x) => detail.rehearsals.some((r) => r.participantIds?.includes(x.id))) && <span className={REH_BASE} style={teamTone(detail.teams, s.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                                 <span className="h-px flex-1 bg-[#E8E4D6]" />
                                 <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                               </button>
@@ -653,7 +653,7 @@ export default function CalendarView({ canFilter, canEdit, hasPerson, myPersonId
                                 <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
                                   <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                                   <span className="flex items-center gap-2 text-right font-bold">
-                                    {hasReh && seat.rehearsalRequired && <span className={REH_BASE} style={teamTone(detail.teams, seat.teamTypeId)}>Latihan</span>}
+                                    {hasReh && detail.rehearsals.some((r) => r.participantIds?.includes(seat.id)) && <span className={REH_BASE} style={teamTone(detail.teams, seat.teamTypeId)}>Latihan</span>}
                                     {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                                     {seat.person?.name}
                                     {seat.person && seat.ministryName === "Pembicara" && (
@@ -740,7 +740,7 @@ function BirthdayPanel({ b }: { b: CalBirthday }) {
 
 function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { detail: Detail; reh: Detail["rehearsals"][number]; label: string; myPersonId: string | null; canEdit: boolean; onBack: () => void }) {
   const tone = REHEARSAL_TONE;
-  const required = detail.seats.filter((s) => s.rehearsalRequired && (!reh.teamTypeIds?.length || reh.teamTypeIds.includes(s.teamTypeId))); // latihan khusus tim: hanya timnya
+  const required = detail.seats.filter((s) => reh.participantIds?.includes(s.id)); // peserta wajib sesi ini
   const sections = detail.teams.map((t) => ({ title: t.name, seats: required.filter((s) => s.teamTypeId === t.teamTypeId && s.person) })).filter((x) => x.seats.length > 0);
   const mine = !!myPersonId && required.some((s) => s.person?.id === myPersonId);
   const filled = required.filter((s) => s.person).length;

@@ -6,15 +6,15 @@ import { dayShort, hm } from "@/lib/ui";
  * Tab "Latihan" di rincian ibadah (kalender dan dialog Jadwal saya): satu kartu per sesi latihan,
  * berisi waktu, ruangan, TIM YANG LATIHAN (penanda emas, beserta jumlah orang) dan tim yang tidak ikut.
  */
-export type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string; resultNote?: string | null };
-type SeatMin = { teamTypeId: string; rehearsalRequired: boolean; person: { id: string } | null };
+export type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null };
+type SeatMin = { id: string; teamTypeId: string; person: { id: string } | null };
 type TeamMin = { teamTypeId: string; name: string };
 
-/** Kursi yang wajib hadir di sesi ini: wajib latihan, dan timnya ikut (sesi tanpa batas tim = semua tim). */
-export const sessionSeats = <S extends SeatMin>(r: Pick<RehSession, "teamTypeIds">, seats: S[]): S[] =>
-  seats.filter((s) => s.rehearsalRequired && (!r.teamTypeIds?.length || r.teamTypeIds.includes(s.teamTypeId)));
+/** Kursi yang wajib hadir di sesi ini (peserta diatur per sesi). */
+export const sessionSeats = <S extends SeatMin>(r: Pick<RehSession, "participantIds">, seats: S[]): S[] =>
+  seats.filter((s) => r.participantIds?.includes(s.id));
 
-export const iAmInSession = (r: Pick<RehSession, "teamTypeIds">, seats: SeatMin[], myPersonId: string | null) =>
+export const iAmInSession = (r: Pick<RehSession, "participantIds">, seats: SeatMin[], myPersonId: string | null) =>
   !!myPersonId && sessionSeats(r, seats).some((s) => s.person?.id === myPersonId);
 
 /** Bentuk penanda; warnanya mengikuti tim (teamTone) atau emas untuk penanda umum. */
@@ -57,7 +57,7 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, onOpe
             </div>
             <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.name}</span></span>
             {joined.length === 0
-              ? <span className="text-xs text-[var(--ink-2)]">Belum ada posisi yang ditandai wajib latihan.</span>
+              ? <span className="text-xs text-[var(--ink-2)]">Belum ada peserta wajib di sesi ini.</span>
               : <div className="flex flex-wrap gap-1.5">{joined.map((j) => (
                   <span key={j.t.teamTypeId} className={REH_BASE} style={teamTone(teams, j.t.teamTypeId)}>{j.t.name} · {j.filled === j.total ? j.total : `${j.filled}/${j.total}`}</span>
                 ))}</div>}

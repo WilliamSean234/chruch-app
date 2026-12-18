@@ -1,5 +1,5 @@
 import { seatName } from "./seatRules";
-import { inScope } from "./rehearsalRules";
+import { inSession } from "./rehearsalRules";
 import { prisma } from "./prisma";
 import { notifyUsers, userIdsForPersons } from "./notify";
 import { localParts, zonedToUtc } from "./time";
@@ -56,7 +56,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, startsAt: range, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } },
-      select: { startsAt: true, teamTypeIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null }, rehearsalRequired: true }, select: { personId: true, teamTypeId: true } } } } },
+      select: { startsAt: true, participantIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } } },
     }),
   ]);
   const by = new Map<string, Lines[]>();
@@ -68,7 +68,7 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
   }
   const seen = new Set<string>(); // latihan kembar (Ibadah Minggu 1 dan 2) di jam yang sama dihitung satu
   for (const r of rehearsals) {
-    for (const a of r.event.assignments.filter((x) => inScope(r.teamTypeIds, x.teamTypeId))) { // hanya tim yang ikut latihan ini
+    for (const a of r.event.assignments.filter((x) => inSession(r, x.id))) { // hanya yang diwajibkan di latihan ini
       const k = `${a.personId}|${r.startsAt.getTime()}`;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -323,7 +323,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
   const [seats, meetings] = await Promise.all([
     prisma.eventAssignment.findMany({
       where: { tenantId, personId: { not: null }, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range } },
-      select: { personId: true, teamTypeId: true, rehearsalRequired: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, teamTypeIds: true } } } } },
+      select: { id: true, personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, participantIds: true } } } } },
     }),
     prisma.meetingParticipant.findMany({
       where: { personId: { not: null }, status: { in: ["INVITED", "PRESENT"] }, event: { tenantId, deletedAt: null, kind: "RAPAT", status: "PUBLISHED", startsAt: range } },
@@ -342,13 +342,11 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
     const pos = seatName(s.ministry, s.ministry.teamType);
     if (!cur.positions.includes(pos)) cur.positions.push(pos);
     perEvent.set(k, cur);
-    if (s.rehearsalRequired) {
-      for (const r of s.event.rehearsals.filter((x) => inScope(x.teamTypeIds, s.teamTypeId))) {
-        const rk = `${s.personId}|${r.startsAt.getTime()}`;
-        if (rehSeen.has(rk)) continue; // latihan kembar dihitung satu
-        rehSeen.add(rk);
-        add(s.personId!, { type: "latihan", at: r.startsAt, text: `${shortDay(r.startsAt)} latihan ${s.event.title}` });
-      }
+    for (const r of s.event.rehearsals.filter((x) => inSession(x, s.id))) {
+      const rk = `${s.personId}|${r.startsAt.getTime()}`;
+      if (rehSeen.has(rk)) continue; // latihan kembar dihitung satu
+      rehSeen.add(rk);
+      add(s.personId!, { type: "latihan", at: r.startsAt, text: `${shortDay(r.startsAt)} latihan ${s.event.title}` });
     }
   }
   for (const e of perEvent.values()) add(e.personId, { type: "acara", at: e.startsAt, text: `${shortDay(e.startsAt)} ${e.title} (${e.positions.join(", ")})` });

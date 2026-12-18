@@ -48,6 +48,9 @@ export function dedupeTwinRehearsals<T extends CalRow>(rows: T[]): T[] {
   return out;
 }
 
+/** Kursi ini wajib hadir di sesi latihan ini? Peserta diatur per sesi (daftar id kursi). */
+export const inSession = (session: { participantIds?: readonly string[] | null }, assignmentId: string) => !!session.participantIds?.includes(assignmentId);
+
 /** Sesi latihan untuk tim ini? `scope` kosong atau tidak ada = semua tim. */
 export const inScope = (scope: readonly string[] | null | undefined, teamTypeId: string) => !scope || scope.length === 0 || scope.includes(teamTypeId);
 /** Kunci kelompok tim sebuah sesi (urutan tidak berpengaruh); kosong = semua tim. */
@@ -64,11 +67,10 @@ const ms = (d: Date | string) => new Date(d).getTime();
  * Nomor latihan menurut urutan waktu, bukan urutan dibuat: sesi yang paling awal = Latihan 1, dan seterusnya.
  * Satu kelompok (acara itu sendiri, atau Ibadah Minggu 1 dan 2 di hari yang sama) memakai satu daftar nomor,
  * jadi latihan kembar (jam sama) selalu bernomor sama di kedua ibadah. `groupOf` memberi kunci kelompok per acara.
- * Sesi untuk tim tertentu dihitung terpisah per kelompok tim: "Latihan 1 · Drama" dan "Latihan 1 · Penatalayan" masing-masing mulai dari 1,
- * dan sesi semua tim punya urutannya sendiri.
+ * Semua sesi satu acara (apa pun pesertanya) memakai satu urutan: Latihan 1, 2, 3 menurut waktu.
  */
 export function numberRehearsals(sessions: NumSession[], groupOf: (eventId: string) => string): Map<string, number> {
-  const keyOf = (s: NumSession) => `${groupOf(s.eventId)}#${scopeKey(s.teamTypeIds)}`;
+  const keyOf = (s: NumSession) => groupOf(s.eventId);
   const slots = new Map<string, Map<string, [number, number]>>();
   for (const s of sessions) {
     const g = keyOf(s);

@@ -58,7 +58,7 @@ export async function buildBackup(u: AuthUser, now = new Date()) {
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId: t, deletedAt: null, event: eventWhere }, orderBy: [{ startsAt: "asc" }], take: CAP,
-      select: { id: true, eventId: true, seq: true, startsAt: true, endsAt: true, note: true, teamTypeIds: true, resultNote: true, room: { select: { name: true } }, event: { select: { number: true, title: true } } },
+      select: { id: true, eventId: true, seq: true, startsAt: true, endsAt: true, note: true, participantIds: true, resultNote: true, room: { select: { name: true } }, event: { select: { number: true, title: true } } },
     }),
     prisma.user.findMany({
       where: { tenantId: t, deletedAt: null }, orderBy: { email: "asc" }, take: CAP,
@@ -95,8 +95,9 @@ export async function buildBackup(u: AuthUser, now = new Date()) {
     seats.map((s) => [s.event.number, s.event.title, dateText(s.event.startsAt), s.ministry.teamType.name, s.ministry.name, s.slotNo, s.person?.name, yn(s.rehearsalRequired)]));
   const rehearsalNo = await rehearsalNumbers(t, rehearsals.map((r) => r.eventId));
   const rehearsalTeams = await rehearsalTeamLabels(t, rehearsals);
-  add("Latihan", [{ head: "Nomor acara", width: 16 }, { head: "Acara", width: 28 }, { head: "Latihan ke", width: 11 }, { head: "Tim", width: 18 }, { head: "Tanggal", width: 12 }, { head: "Mulai", width: 8 }, { head: "Selesai", width: 8 }, { head: "Ruangan", width: 14 }, { head: "Catatan", width: 30 }, { head: "Catatan hasil latihan", width: 36 }],
-    rehearsals.map((r) => [r.event.number, r.event.title, rehearsalNo.get(r.id) ?? r.seq, rehearsalTeams.get(r.id) ?? "Semua tim", dateText(r.startsAt), timeText(r.startsAt), timeText(r.endsAt), r.room.name, r.note, r.resultNote]));
+  const who = new Map((await prisma.eventAssignment.findMany({ where: { tenantId: t, id: { in: [...new Set(rehearsals.flatMap((r) => r.participantIds))] } }, select: { id: true, person: { select: { name: true } }, ministry: { select: { name: true } } } })).map((x) => [x.id, x.person?.name ?? `${x.ministry.name} (kosong)`]));
+  add("Latihan", [{ head: "Nomor acara", width: 16 }, { head: "Acara", width: 28 }, { head: "Latihan ke", width: 11 }, { head: "Tim", width: 18 }, { head: "Tanggal", width: 12 }, { head: "Mulai", width: 8 }, { head: "Selesai", width: 8 }, { head: "Ruangan", width: 14 }, { head: "Peserta wajib", width: 36 }, { head: "Catatan", width: 30 }, { head: "Catatan hasil latihan", width: 36 }],
+    rehearsals.map((r) => [r.event.number, r.event.title, rehearsalNo.get(r.id) ?? r.seq, rehearsalTeams.get(r.id) ?? "Semua tim", dateText(r.startsAt), timeText(r.startsAt), timeText(r.endsAt), r.room.name, joinNames(r.participantIds.map((x) => who.get(x) ?? "").filter(Boolean)), r.note, r.resultNote]));
   add("Akun", [{ head: "Nama", width: 28 }, { head: "Email", width: 32 }, { head: "Peran", width: 36 }, { head: "Aktif", width: 8 }, { head: "Email terverifikasi", width: 18 }],
     users.map((x) => [x.person?.name, x.email, joinNames(x.roles.map((r) => `${ROLE_LABEL[r.role.code] ?? r.role.name}${r.teamType ? ` (${r.teamType.name})` : ""}`)), yn(x.isActive), yn(!!x.emailVerifiedAt)]));
 

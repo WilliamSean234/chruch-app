@@ -33,21 +33,33 @@ export async function rehearsalNumbers(tenantId: string, eventIds: string[]): Pr
   }
   const sessions = await prisma.rehearsalSession.findMany({
     where: { tenantId, deletedAt: null, eventId: { in: [...all] } },
-    select: { id: true, eventId: true, startsAt: true, endsAt: true, teamTypeIds: true },
+    select: { id: true, eventId: true, startsAt: true, endsAt: true },
   });
   return numberRehearsals(sessions, (eid) => group.get(eid) ?? eid);
 }
 
 /**
- * Label tim untuk judul latihan (id sesi → "Drama" atau "Drama & Handmime"); sesi semua tim tidak masuk peta.
- * Dipakai bersama nomor: "Latihan 1 · Drama".
+ * Label tim untuk judul latihan (id sesi → "Drama" atau "Drama & Handmime"). Hanya diisi bila sesi-sesi satu acara
+ * melibatkan tim yang berbeda-beda (mis. Natal: latihan Ukulele dan latihan Drama); bila semua sesi melibatkan tim yang sama
+ * (ibadah biasa), label kosong dan judulnya cukup "Latihan 1". Sesi tanpa peserta tidak diberi label.
  */
-export async function rehearsalTeamLabels(tenantId: string, sessions: { id: string; teamTypeIds: string[] }[]): Promise<Map<string, string>> {
-  const scoped = sessions.filter((s) => s.teamTypeIds.length);
+export async function rehearsalTeamLabels(tenantId: string, sessions: { id: string; eventId: string; participantIds: string[] }[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  if (!scoped.length) return out;
-  const ids = [...new Set(scoped.flatMap((s) => s.teamTypeIds))];
-  const names = new Map((await prisma.teamType.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
-  for (const s of scoped) out.set(s.id, scopeLabel(s.teamTypeIds.map((id) => names.get(id)).filter((n): n is string => !!n)));
+  const ids = [...new Set(sessions.flatMap((s) => s.participantIds))];
+  if (!ids.length) return out;
+  const seats = await prisma.eventAssignment.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, teamTypeId: true, ministry: { select: { teamType: { select: { name: true } } } } } });
+  const teamOf = new Map(seats.map((x) => [x.id, { id: x.teamTypeId, name: x.ministry.teamType.name }]));
+  // semua sesi acara itu (bukan hanya yang diminta), supaya label tidak berubah menurut rentang tanggal yang sedang dilihat
+  const all = await prisma.rehearsalSession.findMany({ where: { tenantId, deletedAt: null, eventId: { in: [...new Set(sessions.map((s) => s.eventId))] } }, select: { id: true, eventId: true, participantIds: true } });
+  const extra = [...new Set(all.flatMap((s) => s.participantIds))].filter((x) => !teamOf.has(x));
+  if (extra.length) for (const x of await prisma.eventAssignment.findMany({ where: { tenantId, id: { in: extra } }, select: { id: true, teamTypeId: true, ministry: { select: { teamType: { select: { name: true } } } } } })) teamOf.set(x.id, { id: x.teamTypeId, name: x.ministry.teamType.name });
+  const teamsOf = (s: { participantIds: string[] }) => new Map(s.participantIds.map((x) => teamOf.get(x)).filter((t): t is { id: string; name: string } => !!t).map((t) => [t.id, t.name] as const));
+  const union = new Map<string, Set<string>>(); // eventId → tim yang pernah ikut latihan mana pun
+  for (const s of all) { const u = union.get(s.eventId) ?? new Set<string>(); for (const id of teamsOf(s).keys()) u.add(id); union.set(s.eventId, u); }
+  for (const s of sessions) {
+    const mine = teamsOf(s);
+    if (!mine.size || mine.size >= (union.get(s.eventId)?.size ?? 0)) continue; // semua tim yang berlatih ikut: tanpa label
+    out.set(s.id, scopeLabel([...mine.values()]));
+  }
   return out;
 }

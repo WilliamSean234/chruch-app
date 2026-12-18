@@ -8,7 +8,7 @@ import { localParts, zonedToUtc } from "./time";
 import { sundayPair } from "./seatRules";
 import { pairTitle } from "./announcement";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
-import { inScope } from "./rehearsalRules";
+import { inSession } from "./rehearsalRules";
 import { eventYears } from "./years";
 import { buildXlsx } from "./xlsxWrite";
 import { dateText, noteSheet, tableSheet, timeText } from "./backupSheets";
@@ -60,7 +60,7 @@ export async function canViewLoad(u: AuthUser): Promise<boolean> {
 }
 
 
-type RehearsalHit = { personId: string; personName: string; sessionId: string; eventId: string; at: Date; endsAt: Date; titles: string[]; teamTypeId: string; teamName: string; scope: string[] };
+type RehearsalHit = { personId: string; personName: string; sessionId: string; eventId: string; at: Date; endsAt: Date; titles: string[]; teamTypeId: string; teamName: string; participantIds: string[] };
 
 /**
  * Latihan (yang belum dihapus) milik ibadah terbit di rentang waktu itu, satu baris per orang per waktu latihan.
@@ -75,16 +75,16 @@ async function rehearsalsOf(tenantId: string, teamFilter: string[] | null, range
       event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" },
     },
     select: {
-      id: true, eventId: true, startsAt: true, endsAt: true, teamTypeIds: true,
+      id: true, eventId: true, startsAt: true, endsAt: true, participantIds: true,
       event: {
         select: {
           title: true,
           assignments: {
             where: {
-              personId: only ? { in: only } : { not: null }, rehearsalRequired: true,
+              personId: only ? { in: only } : { not: null },
               ...(teamFilter ? { teamTypeId: { in: teamFilter } } : {}),
             },
-            select: { personId: true, teamTypeId: true, person: { select: { name: true, title: true } }, ministry: { select: { teamType: { select: { name: true } } } } },
+            select: { id: true, personId: true, teamTypeId: true, person: { select: { name: true, title: true } }, ministry: { select: { teamType: { select: { name: true } } } } },
             orderBy: [{ teamTypeId: "asc" }, { slotNo: "asc" }],
           },
         },
@@ -96,13 +96,13 @@ async function rehearsalsOf(tenantId: string, teamFilter: string[] | null, range
   const out = new Map<string, RehearsalHit>();
   for (const x of sessions) {
     for (const a of x.event.assignments) {
-      if (!a.personId || !inScope(x.teamTypeIds, a.teamTypeId)) continue; // hanya tim yang ikut latihan ini
+      if (!a.personId || !inSession(x, a.id)) continue; // hanya yang diwajibkan di latihan ini
       const key = `${a.personId}|${x.startsAt.getTime()}`;
       const hit = out.get(key);
       if (hit) { if (!hit.titles.includes(x.event.title)) hit.titles.push(x.event.title); continue; }
       out.set(key, {
         personId: a.personId, personName: a.person ? displayName(a.person) : "Pelayan", sessionId: x.id, eventId: x.eventId, at: x.startsAt, endsAt: x.endsAt,
-        titles: [x.event.title], teamTypeId: a.teamTypeId, teamName: a.ministry.teamType.name, scope: x.teamTypeIds,
+        titles: [x.event.title], teamTypeId: a.teamTypeId, teamName: a.ministry.teamType.name, participantIds: x.participantIds,
       });
     }
   }
@@ -166,7 +166,7 @@ async function compute(u: AuthUser, q: LoadQuery) {
   if (q.rehearsal) {
     const hits = await rehearsalsOf(u.tenantId, teamFilter, { gte, lte });
     const nums = await rehearsalNumbers(u.tenantId, [...new Set(hits.map((h) => h.eventId))]);
-    const labels = await rehearsalTeamLabels(u.tenantId, hits.map((h) => ({ id: h.sessionId, teamTypeIds: h.scope })));
+    const labels = await rehearsalTeamLabels(u.tenantId, hits.map((h) => ({ id: h.sessionId, eventId: h.eventId, participantIds: h.participantIds })));
     for (const h of hits) {
       const n = nums.get(h.sessionId);
       const names = pairTitle([...h.titles].sort()).replace(/^ibadah\s+/i, "");

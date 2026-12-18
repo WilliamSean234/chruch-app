@@ -17,7 +17,7 @@ type Detail = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { name: string };
   theme?: string | null; padus?: string | null; bandMode?: "BAND" | "NO_BAND"; online?: OnlineDto | null;
   teams: TeamLite[]; seats: SeatLite[];
-  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; teamTypeIds?: string[]; teamLabel?: string }[];
+  rehearsals: { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string }; note: string | null; participantIds?: string[]; teamLabel?: string }[];
   pair?: { id: string; title: string } | null;
   /** Daftar lagu: hanya ada bila saya pelayan acara ini, PIC, atau Penjadwal. */
   songs?: SetlistView | null;
@@ -30,7 +30,7 @@ export type DialogTarget = {
   /** Hanya baris ibadah milik sendiri: kursinya, boleh tidaknya minta pengganti, dan status permintaan terakhir. */
   assignmentId?: string; role?: string; canSwap?: boolean; swap?: SwapState;
   /** Hanya latihan: tim yang berlatih (kosong = semua tim), serta catatan hasil latihan dan boleh tidaknya saya menulisnya (Penjadwal atau PIC tim). */
-  session?: { id: string; teamLabel: string; teamTypeIds: string[]; resultNote: string | null; canWriteResult: boolean };
+  session?: { id: string; teamLabel: string; participantIds: string[]; resultNote: string | null; canWriteResult: boolean };
   /** Jadwal yang bisa diberi alert: jenisnya dan id sasarannya (acara, atau sesi latihan). */
   alert?: { kind: AlertKind; id: string };
 };
@@ -99,8 +99,8 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
     const by = new Map<string, { title: string; seats: (SeatLite & { k: string })[] }>();
     const seen = new Set<string>();
     for (const d of details) {
-      const seatsHere = isRehearsal && target.session?.teamTypeIds.length ? d.seats.filter((x) => target.session!.teamTypeIds.includes(x.teamTypeId)) : d.seats; // latihan khusus tim: hanya timnya
-      for (const s of seatSections(d.teams, seatsHere, isRehearsal)) {
+      const seatsHere = isRehearsal && target.session ? d.seats.filter((x) => target.session!.participantIds.includes(x.id)) : d.seats; // latihan: hanya peserta wajib sesi itu
+      for (const s of seatSections(d.teams, seatsHere, false)) {
         const g = by.get(s.title) ?? { title: s.title, seats: [] };
         for (const seat of s.seats) {
           const k = `${s.title}|${seat.label}|${seat.person?.id}`;
@@ -126,7 +126,9 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
   const first = details[0];
   const single = details.length === 1;
   const isMe = (seat: SeatLite) => !!myPersonId && seat.person?.id === myPersonId;
-  const mine = sections.flatMap((g) => g.seats.filter(isMe).map((seat) => ({ team: g.title, label: seat.label, req: seat.rehearsalRequired })));
+  const d0RehOf = (d: { rehearsals: { participantIds?: string[] }[] }, seatId: string) => d.rehearsals.some((r) => r.participantIds?.includes(seatId)); // kursi ini wajib hadir di salah satu sesi latihan
+  const d0Reh = (seatId: string) => details.some((d) => d0RehOf(d, seatId));
+  const mine = sections.flatMap((g) => g.seats.filter(isMe).map((seat) => ({ team: g.title, label: seat.label, req: d0Reh(seat.id) })));
   const showSongs = !isRehearsal && single && !!first?.songs && first.status !== "CANCELLED";
   const hasTabs = !isRehearsal && single;
   const hasReh = hasTabs && !!first && first.rehearsals.length > 0;
@@ -223,7 +225,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                       <button type="button" aria-expanded={open} onClick={() => setOpenT((o) => ({ ...o, [g.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                         <span className={sectionTitle}>{g.title}</span>
                         {g.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                        {hasReh && g.seats.some((x) => x.rehearsalRequired) && <span className={REH_BASE} style={teamTone(first!.teams, g.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
+                        {hasReh && g.seats.some((x) => d0RehOf(first!, x.id)) && <span className={REH_BASE} style={teamTone(first!.teams, g.seats[0]!.teamTypeId)} title="Ada posisi di tim ini yang wajib latihan">Latihan</span>}
                         <span className="h-px flex-1 bg-[#E8E4D6]" />
                         <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
                       </button>
@@ -231,7 +233,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                         <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
                           <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                           <span className="flex items-center gap-2 text-right font-bold">
-                            {hasReh && seat.rehearsalRequired && <span className={REH_BASE} style={teamTone(first!.teams, seat.teamTypeId)}>Latihan</span>}
+                            {hasReh && d0RehOf(first!, seat.id) && <span className={REH_BASE} style={teamTone(first!.teams, seat.teamTypeId)}>Latihan</span>}
                             {isMe(seat) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                             {seat.person?.name}
                             {seat.person && seat.ministryName === "Pembicara" && (

@@ -30,7 +30,7 @@ export default async function SayaPage({ searchParams }: { searchParams: Promise
     });
     for (const h of it.rehearsals) {
       rows.push({
-        key: `r-${h.id}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, number: h.seq, teamLabel: h.teamLabel, teamTypeIds: h.teamTypeIds, resultNote: h.resultNote, canWriteResult: h.canWriteResult, title: rehearsalTitle(h.seq, it.title, it.startsAt, h.teamLabel), startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
+        key: `r-${h.id}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, number: h.seq, teamLabel: h.teamLabel, participantIds: h.participantIds, resultNote: h.resultNote, canWriteResult: h.canWriteResult, title: rehearsalTitle(h.seq, it.title, it.startsAt, h.teamLabel), startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
         role: it.role, status: it.status, rehearsalRequired: true, canAttend: false, attendanceMode: it.attendanceMode, note: h.note ?? undefined,
         events: [{ id: it.eventId, title: it.title, startsAt: it.startsAt, endsAt: it.endsAt, status: it.status }],
       });

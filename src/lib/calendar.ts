@@ -1,4 +1,4 @@
-import { inScope } from "./rehearsalRules";
+import { inSession } from "./rehearsalRules";
 import { canWriteResultNote } from "./rehearsals";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -65,10 +65,10 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
       ...(eventIds ? { eventId: { in: eventIds } } : {}),
       event: {
         deletedAt: null, kind: "IBADAH", status: q.status ?? (drafts ? { not: "CANCELLED" } : "PUBLISHED"),
-        ...(Object.keys(assignmentFilter).length ? { assignments: { some: { ...assignmentFilter, ...(personId ? { rehearsalRequired: true } : {}) } } } : {}),
+        ...(Object.keys(assignmentFilter).length ? { assignments: { some: assignmentFilter } } : {}),
       },
     },
-    include: { room: true, event: { include: { assignments: { select: { personId: true, teamTypeId: true, rehearsalRequired: true } } } } },
+    include: { room: true, event: { include: { assignments: { select: { id: true, personId: true, teamTypeId: true } } } } },
     orderBy: { startsAt: "asc" },
     take: 500,
   });
@@ -100,8 +100,8 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
 
   // latihan khusus tim tertentu: saat difilter per tim atau per orang, hanya sesi yang melibatkan mereka
   const onlyScoped = rehearsalRows.filter((r) => {
-    if (q.teamTypeId && !inScope(r.teamTypeIds, q.teamTypeId)) return false;
-    if (personId && !r.event.assignments.some((a) => a.personId === personId && a.rehearsalRequired && inScope(r.teamTypeIds, a.teamTypeId))) return false;
+    if (q.teamTypeId && !r.event.assignments.some((a) => a.teamTypeId === q.teamTypeId && inSession(r, a.id))) return false;
+    if (personId && !r.event.assignments.some((a) => a.personId === personId && inSession(r, a.id))) return false;
     return true;
   });
   const [nums, teamLabels] = await Promise.all([rehearsalNumbers(u.tenantId, onlyScoped.map((r) => r.eventId)), rehearsalTeamLabels(u.tenantId, onlyScoped)]);
@@ -113,7 +113,7 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
     rehearsals: dedupeTwinRehearsals(onlyScoped.map((r) => ({
       id: r.id, eventId: r.eventId, eventTitle: r.event.title, eventStartsAt: r.event.startsAt.toISOString(), seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(),
       room: { id: r.room.id, name: r.room.name }, teamLabel: teamLabels.get(r.id) ?? "",
-      mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && a.rehearsalRequired && inScope(r.teamTypeIds, a.teamTypeId)),
+      mine: !!u.personId && r.event.assignments.some((a) => a.personId === u.personId && inSession(r, a.id)),
     }))),
     items: rows.map((e) => {
       const myOwn = u.personId ? e.assignments.find((a) => a.personId === u.personId) : undefined;
@@ -194,11 +194,13 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
       isOnline: s.event.isOnline,
       // petugas acara online selalu boleh melihat tautannya (ia ditugaskan di acara itu)
       onlineUrl: s.event.isOnline ? safeOnlineUrl(s.event.id, s.event.onlineUrl) : null,
-      role: seatName(s.ministry, s.ministry.teamType), rehearsalRequired: s.rehearsalRequired,
+      role: seatName(s.ministry, s.ministry.teamType),
+      // wajib latihan = ikut minimal satu sesi; belum ada sesi: ikut bawaan kursi (jadwalnya belum ditetapkan)
+      rehearsalRequired: s.event.rehearsals.length ? s.event.rehearsals.some((r) => inSession(r, s.id)) : s.rehearsalRequired,
       attendanceMode: s.event.attendanceMode, colorKey: s.event.colorKey, marker: s.event.marker,
       canAttend: canRecordAttendance(u, s.event),
-      // hanya sesi latihan yang melibatkan tim kursi ini; catatan hasil dibaca peserta, ditulis Penjadwal atau PIC tim itu
-      rehearsals: s.rehearsalRequired ? s.event.rehearsals.filter((r) => inScope(r.teamTypeIds, s.teamTypeId)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, teamLabel: labels.get(r.id) ?? "", teamTypeIds: r.teamTypeIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [],
+      // hanya sesi latihan yang mewajibkan kursi ini; catatan hasil dibaca peserta, ditulis Penjadwal atau PIC tim itu
+      rehearsals: s.event.rehearsals.filter((r) => inSession(r, s.id)).map((r) => ({ id: r.id, seq: nums.get(r.id) ?? r.seq, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString(), room: r.room.name, note: r.note, teamLabel: labels.get(r.id) ?? "", participantIds: r.participantIds, resultNote: r.resultNote, canWriteResult: canWriteResultNote(u, r, [s]) })).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     })),
   };
 }

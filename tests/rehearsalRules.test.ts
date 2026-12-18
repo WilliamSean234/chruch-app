@@ -73,16 +73,23 @@ test("latihan per tim: kosong = semua tim; tim lain tidak ikut", () => {
   assert.equal(rehearsalName(1, ""), "Latihan 1");
 });
 
-test("nomor latihan dihitung per kelompok tim: Latihan 1 · Drama dan Latihan 1 · Penatalayan", () => {
+test("nomor latihan satu acara menurut waktu, apa pun pesertanya; jam yang sama = nomor sama", () => {
   const d = (h: number) => new Date(Date.UTC(2026, 11, 10, h));
   const nums = numberRehearsals([
-    { id: "all1", eventId: "e", startsAt: d(10), endsAt: d(11) },
-    { id: "dr1", eventId: "e", startsAt: d(12), endsAt: d(13), teamTypeIds: ["drama"] },
-    { id: "pn1", eventId: "e", startsAt: d(12), endsAt: d(13), teamTypeIds: ["pena"] }, // jam sama, tim lain: tetap nomor 1 untuk timnya
-    { id: "dr2", eventId: "e", startsAt: d(14), endsAt: d(15), teamTypeIds: ["drama"] },
-    { id: "all2", eventId: "e", startsAt: d(16), endsAt: d(17), teamTypeIds: [] },
-  ], () => "e");
-  assert.deepEqual([nums.get("all1"), nums.get("all2")], [1, 2]);
-  assert.deepEqual([nums.get("dr1"), nums.get("dr2")], [1, 2]);
-  assert.equal(nums.get("pn1"), 1);
+    { id: "a", eventId: "e", startsAt: d(10), endsAt: d(11) },
+    { id: "b1", eventId: "e", startsAt: d(12), endsAt: d(13) },
+    { id: "b2", eventId: "e", startsAt: d(12), endsAt: d(13) },
+    { id: "c", eventId: "e", startsAt: d(14), endsAt: d(15) },
+    { id: "x", eventId: "other", startsAt: d(9), endsAt: d(10) },
+  ], (e) => e);
+  assert.deepEqual([nums.get("a"), nums.get("b1"), nums.get("b2"), nums.get("c"), nums.get("x")], [1, 2, 2, 3, 1]);
+});
+
+import { inSession } from "../src/lib/rehearsalRules";
+test("peserta latihan diatur per sesi: kursi a dan b di latihan 1, a dan c di latihan 2, tidak ada di latihan 3", () => {
+  const l1 = { participantIds: ["a", "b"] }, l2 = { participantIds: ["a", "c"] }, l3 = { participantIds: [] as string[] };
+  assert.deepEqual(["a", "b", "c", "d", "e"].map((x) => inSession(l1, x)), [true, true, false, false, false]);
+  assert.deepEqual(["a", "b", "c", "d", "e"].map((x) => inSession(l2, x)), [true, false, true, false, false]);
+  assert.equal(["a", "b", "c", "d", "e"].some((x) => inSession(l3, x)), false);
+  assert.equal(inSession({}, "a"), false);
 });
