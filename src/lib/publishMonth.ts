@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { prisma } from "./prisma";
-import { ApiError } from "./errors";
+import { ApiError, forbidden } from "./errors";
+import { asCommittee } from "./committee";
 import { zonedToUtc } from "./time";
 import { isLockedByAge } from "./eventStatusFlow";
 import { publishEvent } from "./eventStatus";
 import { audit } from "./audit";
-import type { AuthUser } from "./rbac";
+import { can, type AuthUser } from "./rbac";
 
 export const monthQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) });
 export const publishManyBody = z.object({ ids: z.array(z.string().uuid()).min(1, "Pilih minimal satu acara").max(200) });
@@ -41,7 +42,9 @@ export async function publishMany(u: AuthUser, ids: string[]): Promise<PublishMa
   const done: string[] = [];
   for (const id of uniq) {
     try {
-      await publishEvent(u, id);
+      const eu = await asCommittee(u, id); // acara yang diurus kelompok lain: Penjadwal tidak boleh menerbitkan
+      if (!can(eu, "event.publish")) throw forbidden("Acara ini diurus kelompok lain; kamu hanya bisa melihatnya.");
+      await publishEvent(eu, id);
       out.published++;
       done.push(id);
     } catch (e) {

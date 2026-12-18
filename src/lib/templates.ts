@@ -31,6 +31,8 @@ export const templateBody = z
     onlineReminder: z.boolean().default(true),
     audienceCommunityIds: audienceCommunityIds.default([]), // acara dari template ini khusus komunitas ini; kosong = umum
     colorKey: colorField.transform((v) => v ?? null), // warna di kalender; kosong = menurut jenis acara
+    ownerGroupId: z.string().uuid().nullish(), // kelompok yang mengurus acara dari template ini; tidak dikirim = tidak diubah, null = tidak ada
+    schedulerCanEdit: z.boolean().optional(), // dengan kelompok pengurus: Penjadwal tetap boleh mengubah (bawaan: hanya melihat)
     attendanceModeDefault: z.enum(["COUNT", "NAMES"]).default("COUNT"),
     attendanceCommunityId: z.string().uuid().nullish(),
     slots: z
@@ -62,7 +64,7 @@ const toDto = (t: TemplateFull) => {
     else byMinistry.set(s.ministryId, { ministryId: s.ministryId, ministryName: s.ministry.name, teamTypeId: s.ministry.teamTypeId, teamName: s.ministry.teamType.name, count: 1, rehearsalRequired: s.rehearsalRequired });
   }
   return {
-    id: t.id, name: t.name, locked: t.locked, colorKey: t.colorKey, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, skipOrdinals: t.skipOrdinals, startTime: t.startTime, durationMin: t.durationMin,
+    id: t.id, name: t.name, locked: t.locked, colorKey: t.colorKey, ownerGroupId: t.ownerGroupId, schedulerCanEdit: t.schedulerCanEdit, weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, skipOrdinals: t.skipOrdinals, startTime: t.startTime, durationMin: t.durationMin,
     room: { id: t.room.id, name: t.room.name },
     isOnline: t.isOnline,
     online: t.isOnline ? { url: safeUrl(t.id, t.onlineUrl), communityIds: t.onlineCommunityIds, reminder: t.onlineReminder } : null,
@@ -108,6 +110,24 @@ export async function listTemplates(tenantId: string) {
   });
 }
 
+/** Kelompok pengurus template (dicek ada); bila kelompok dilepas, izin Penjadwal ikut dikembalikan ke bawaan. Tidak dikirim = tidak diubah. */
+async function ownerData(tenantId: string, b: TemplateInput) {
+  const out: { ownerGroupId?: string | null; schedulerCanEdit?: boolean } = {};
+  if (b.ownerGroupId !== undefined) {
+    if (b.ownerGroupId && !(await prisma.meetingGroup.count({ where: { id: b.ownerGroupId, tenantId, deletedAt: null } }))) throw badRequest("Kelompok pengurus tidak valid.");
+    out.ownerGroupId = b.ownerGroupId;
+    if (!b.ownerGroupId) out.schedulerCanEdit = false;
+  }
+  if (b.schedulerCanEdit !== undefined && b.ownerGroupId !== null) out.schedulerCanEdit = b.schedulerCanEdit;
+  return out;
+}
+
+/** Template yang diurus kelompok: hanya Superadmin, atau Penjadwal bila diizinkan, yang boleh mengubah, menghapus, atau membuat jadwalnya. */
+function assertTemplateAccess(t: { name: string; ownerGroupId: string | null; schedulerCanEdit: boolean }, actor: AuthUser | undefined) {
+  if (!actor || !t.ownerGroupId || t.schedulerCanEdit || isSuperadmin(actor)) return;
+  throw forbidden(`Template "${t.name}" diurus kelompok lain. Hanya Superadmin yang bisa mengubahnya.`);
+}
+
 /**
  * Warna template berlaku untuk SEMUA acara dari template itu (lampau maupun mendatang), dan sama untuk Ibadah Minggu 1 dan 2:
  * template pasangannya dan acaranya ikut berwarna sama. Warna hanya tampilan, jadi tidak terhalang kunci template.
@@ -130,6 +150,7 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
     startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
     audienceCommunityIds: await checkAudience(tenantId, b.audienceCommunityIds),
     colorKey: b.colorKey,
+    ...(await ownerData(tenantId, b)),
     ...(await onlineData(tenantId, templateId, b, null)),
   };
   const row = await prisma.$transaction(async (tx) => {
@@ -147,9 +168,10 @@ export async function createTemplate(tenantId: string, b: TemplateInput) {
 }
 
 /** Ubah template. Acara yang sudah dibuat dari template ini tidak ikut berubah. */
-export async function updateTemplate(tenantId: string, id: string, b: TemplateInput) {
+export async function updateTemplate(tenantId: string, id: string, b: TemplateInput, actor?: AuthUser) {
   const cur = await prisma.eventTemplate.findFirst({ where: { id, tenantId, deletedAt: null } });
   if (!cur) throw notFound("Template");
+  assertTemplateAccess(cur, actor);
   assertUnlocked(cur);
   await checkRefs(tenantId, b);
   const slots = await resolveSlots(tenantId, b);
@@ -167,6 +189,7 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
         startTime: b.startTime, durationMin: b.durationMin, attendanceModeDefault: b.attendanceModeDefault, attendanceCommunityId: b.attendanceCommunityId ?? null,
         audienceCommunityIds: audience,
         colorKey: b.colorKey,
+        ...(await ownerData(tenantId, b)),
         ...onl,
         slots: { create: slots },
       },
@@ -178,9 +201,10 @@ export async function updateTemplate(tenantId: string, id: string, b: TemplateIn
   return toDto(row);
 }
 
-export async function deleteTemplate(tenantId: string, id: string) {
+export async function deleteTemplate(tenantId: string, id: string, actor?: AuthUser) {
   const cur = await prisma.eventTemplate.findFirst({ where: { id, tenantId, deletedAt: null } });
   if (!cur) throw notFound("Template");
+  assertTemplateAccess(cur, actor);
   assertUnlocked(cur);
   await prisma.eventTemplate.update({ where: { id }, data: { deletedAt: new Date() } });
 }
@@ -277,6 +301,7 @@ export async function createOnDate(u: AuthUser, t: TplWithSlots, iso: string): P
 export async function generateFromTemplate(u: AuthUser, templateId: string, range: z.infer<typeof generateBody>) {
   const t = await prisma.eventTemplate.findFirst({ where: { id: templateId, tenantId: u.tenantId, deletedAt: null }, include: { slots: { include: { ministry: true } } } });
   if (!t) throw notFound("Template");
+  assertTemplateAccess(t, u);
   if (!t.isOnline) await assertRoomUsable(u.tenantId, t.roomId);
 
   const created: Created[] = [];

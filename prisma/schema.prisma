@@ -395,6 +395,8 @@ model EventTemplate {
   audienceCommunityIds  String[]            @default([]) // acara dari template ini khusus komunitas ini; kosong = acara umum
   onlineReminder        Boolean             @default(true)
   locked                Boolean             @default(false) // dikunci Superadmin: tidak bisa diubah atau dihapus sampai dibuka
+  ownerGroupId          String? // kelompok rapat yang mengurus acara dari template ini (akses penuh); kosong = diurus Penjadwal seperti biasa
+  schedulerCanEdit      Boolean             @default(false) // hanya berlaku bila ada ownerGroupId: true = Penjadwal tetap boleh mengubah; false = Penjadwal hanya melihat
   colorKey              String? // warna acara dari template ini di kalender: nama preset (lib/ui EVENT_COLORS) atau #RRGGBB; kosong = warna menurut jenis acara
   deletedAt             DateTime?
   room                  Room                @relation(fields: [roomId], references: [id])

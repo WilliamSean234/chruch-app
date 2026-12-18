@@ -1,7 +1,7 @@
 import { prisma } from "./prisma";
 import { requireUser } from "./session";
 import type { AuthUser } from "./rbac";
-import { can } from "./rbac";
+import { can, isSuperadmin } from "./rbac";
 
 /**
  * Tim panitia (acara khusus): orang yang bertugas di kursi tim panitia pada sebuah acara otomatis menjadi penjadwal khusus acara itu.
@@ -16,27 +16,71 @@ const committeeSeat = (u: AuthUser) => ({
   ministry: { deletedAt: null, teamType: { isCommittee: true, deletedAt: null, eventId: null } },
 });
 
-/** Acara-acara yang akun ini jadi panitianya (sudah terbit atau masih draf, tidak termasuk acara yang dihapus). */
-export async function committeeEventIds(u: AuthUser): Promise<string[]> {
+/** Izin tulis yang dicabut dari Penjadwal pada acara yang diurus kelompok lain (Penjadwal hanya melihat). */
+const WRITE_PERMISSIONS = ["event.write", "assignment.write", "rehearsal.write", "event.publish", "attendance.write"];
+
+/** Kelompok yang akun ini ikuti (anggota aktif). */
+async function myGroupIds(u: AuthUser): Promise<string[]> {
   if (!u.personId) return [];
-  const rows = await prisma.eventAssignment.findMany({ where: committeeSeat(u), select: { eventId: true }, distinct: ["eventId"] });
-  return rows.map((r) => r.eventId);
+  const rows = await prisma.groupMember.findMany({ where: { personId: u.personId, leftAt: null, group: { tenantId: u.tenantId, deletedAt: null } }, select: { groupId: true } });
+  return rows.map((r) => r.groupId);
 }
 
-export async function isCommitteeOf(u: AuthUser, eventId: string): Promise<boolean> {
+/** Acara dari template yang diurus kelompok akun ini (akses penuh untuk anggotanya). */
+async function ownedEventIds(u: AuthUser): Promise<string[]> {
+  const groups = await myGroupIds(u);
+  if (!groups.length) return [];
+  const rows = await prisma.event.findMany({ where: { tenantId: u.tenantId, deletedAt: null, template: { ownerGroupId: { in: groups } } }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+/** Pengurus acara ini lewat template: kelompok pemiliknya, dan apakah Penjadwal masih boleh mengubah. Null bila acara tidak diurus kelompok. */
+async function ownerOf(eventId: string): Promise<{ groupId: string; schedulerCanEdit: boolean } | null> {
+  const e = await prisma.event.findFirst({ where: { id: eventId }, select: { template: { select: { ownerGroupId: true, schedulerCanEdit: true } } } });
+  const t = e?.template;
+  return t?.ownerGroupId ? { groupId: t.ownerGroupId, schedulerCanEdit: t.schedulerCanEdit } : null;
+}
+
+/** Acara-acara yang akun ini urus: jadi panitia (sudah terbit atau masih draf) atau anggota kelompok pengurusnya; tidak termasuk acara yang dihapus. */
+export async function committeeEventIds(u: AuthUser): Promise<string[]> {
+  const seats = u.personId ? (await prisma.eventAssignment.findMany({ where: committeeSeat(u), select: { eventId: true }, distinct: ["eventId"] })).map((r) => r.eventId) : [];
+  return [...new Set([...seats, ...(await ownedEventIds(u))])];
+}
+
+async function isSeatCommitteeOf(u: AuthUser, eventId: string): Promise<boolean> {
   if (!u.personId) return false;
   return !!(await prisma.eventAssignment.findFirst({ where: { ...committeeSeat(u), eventId }, select: { id: true } }));
 }
 
+export async function isCommitteeOf(u: AuthUser, eventId: string): Promise<boolean> {
+  if (await isSeatCommitteeOf(u, eventId)) return true;
+  const owner = await ownerOf(eventId);
+  return !!owner && (await myGroupIds(u)).includes(owner.groupId);
+}
+
+const elevate = (u: AuthUser): AuthUser => ({
+  ...u,
+  permissions: [...new Set([...u.permissions, ...COMMITTEE_PERMISSIONS])],
+  roles: [...u.roles, { code: "PENJADWAL", isSuperadmin: false, teamTypeId: null }],
+});
+const demote = (u: AuthUser): AuthUser => ({
+  ...u,
+  permissions: u.permissions.filter((p) => !WRITE_PERMISSIONS.includes(p)),
+  roles: u.roles.filter((r) => r.code !== "PENJADWAL"),
+});
+
 /** Pengguna yang sama, tetapi untuk acara ini diberi izin Penjadwal bila ia panitianya. Hanya berlaku untuk satu acara; jangan dipakai di luar acara itu. */
 export async function asCommittee(u: AuthUser, eventId: string): Promise<AuthUser> {
-  if (can(u, "event.write") && can(u, "assignment.write")) return u; // sudah Penjadwal atau Superadmin
+  if (isSuperadmin(u)) return u;
+  // acara dari template yang diurus sebuah kelompok: anggotanya penuh, Penjadwal hanya melihat (kecuali template mengizinkan)
+  const owner = await ownerOf(eventId);
+  if (owner) {
+    if ((await myGroupIds(u)).includes(owner.groupId) || (await isSeatCommitteeOf(u, eventId))) return elevate(u);
+    if (!owner.schedulerCanEdit) return demote(u);
+  }
+  if (can(u, "event.write") && can(u, "assignment.write")) return u; // sudah Penjadwal
   if (!(await isCommitteeOf(u, eventId))) return u;
-  return {
-    ...u,
-    permissions: [...new Set([...u.permissions, ...COMMITTEE_PERMISSIONS])],
-    roles: [...u.roles, { code: "PENJADWAL", isSuperadmin: false, teamTypeId: null }],
-  };
+  return elevate(u);
 }
 
 /** Pengganti `requireUser` untuk rute di bawah /events/[id]: panitia acara itu diperlakukan sebagai penjadwal acara ini saja. */
