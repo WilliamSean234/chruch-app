@@ -41,7 +41,15 @@ function dataFor(kind: LookupKind, b: z.infer<typeof lookupBody>) {
   return data;
 }
 
-export const listLookup = (kind: LookupKind, tenantId: string) =>
+/** Daftar posisi dilengkapi nama kelompok rapat yang terhubung (pemegangnya otomatis masuk kelompok itu), untuk keterangan di formulir orang. */
+export async function listLookup(kind: LookupKind, tenantId: string) {
+  const rows = await listRows(kind, tenantId);
+  if (kind !== "positions") return rows;
+  const groups = await prisma.meetingGroup.findMany({ where: { tenantId, deletedAt: null, NOT: { autoPositionIds: { isEmpty: true } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { name: true, autoPositionIds: true } });
+  return rows.map((r) => ({ ...r, groupName: groups.find((g) => g.autoPositionIds.includes(r.id as string))?.name ?? null }));
+}
+
+const listRows = (kind: LookupKind, tenantId: string) =>
   d(kind).findMany({
     where: { tenantId, deletedAt: null, ...(kind === "rooms" ? { isOnline: false, isExternal: false } : {}) }, // ruangan maya "Online" dan tempat di luar gereja tidak ikut daftar
     // ruangan diurutkan per lantai (yang belum berlantai di akhir), lalu kode

@@ -735,6 +735,7 @@ model MeetingGroup {
   tenantId  String
   name      String
   quorumMin Int? // persen kehadiran minimal supaya rapat sah (1..100); kosong = tanpa kuorum
+  autoPositionIds String[]    @default([]) // posisi gereja yang terhubung: pemegangnya otomatis anggota, dan sebaliknya (yang pertama = utama)
   sortOrder Int               @default(0)
   createdAt DateTime          @default(now())
   deletedAt DateTime?

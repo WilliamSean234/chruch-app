@@ -7,6 +7,7 @@ import { ministryCreateTeamIds } from "./teams";
 import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, elevatedChanged, isElevatedPosition, canEditGroupMembers, canManageGroupPositions, isAdminTimName, memberKey } from "./groupRules";
 import { EBM_GROUP } from "./ebmGroup";
 import { teamKind } from "./seatRules";
+import { grantAutoPosition, joinHolders, releaseAutoPositions } from "./positionGroups";
 
 /**
  * Kelompok rapat (Majelis, Pengurus Pemuda, Tim EBM, ...).
@@ -127,10 +128,12 @@ const quorum = z.number().int().min(1, "Kuorum 1 sampai 100 persen.").max(100, "
 export const groupBody = z.object({
   name: z.string().trim().min(1, "Nama kelompok wajib diisi").max(80),
   quorumMin: quorum.optional(),
+  autoPositionIds: z.array(z.string().uuid()).max(10).optional(), // posisi gereja yang terhubung (pemegangnya otomatis anggota); yang pertama = utama
 });
 export const groupPatch = z.object({
   name: z.string().trim().min(1, "Nama kelompok wajib diisi").max(80).optional(),
   quorumMin: quorum.optional(),
+  autoPositionIds: z.array(z.string().uuid()).max(10).optional(),
 });
 
 const caps = {
@@ -144,7 +147,7 @@ const seats = z.number().int("Jumlah orang harus bilangan bulat.").min(1, "Jumla
 export const positionBody = z.object({ name: z.string().trim().min(1, "Nama jabatan wajib diisi").max(60), seats: seats.optional(), ...caps });
 export const positionPatch = z.object({ name: z.string().trim().min(1, "Nama jabatan wajib diisi").max(60).optional(), seats: seats.optional(), ...caps });
 
-export const memberBody = z.object({ personId: z.string().uuid(), positionIds: z.array(z.string().uuid()).max(20).default([]) });
+export const memberBody = z.object({ personId: z.string().uuid(), positionIds: z.array(z.string().uuid()).max(20).default([]), churchPositionId: z.string().uuid().nullish() }); // churchPositionId: posisi gereja yang diberikan bila kelompok terhubung ke lebih dari satu posisi
 export const memberPatch = z.object({ positionIds: z.array(z.string().uuid()).max(20) });
 
 // ───────── Baca ─────────
@@ -191,10 +194,12 @@ export async function getGroup(u: AuthUser, id: string) {
   const filled = new Map<string, number>(); // berapa orang memegang tiap jabatan
   for (const m of items) for (const pid of m.positionIds) filled.set(pid, (filled.get(pid) ?? 0) + 1);
   const ebm = EBM_GROUP.test(g.name.trim()) ? await ebmInfo(u, items.map((m) => m.personId)) : null;
+  const linked = g.autoPositionIds.length ? await prisma.personPosition.findMany({ where: { id: { in: g.autoPositionIds }, tenantId: u.tenantId, deletedAt: null }, select: { id: true, name: true } }) : [];
   return {
     id: g.id,
     name: g.name,
     quorumMin: g.quorumMin,
+    autoPositions: g.autoPositionIds.map((pid) => linked.find((x) => x.id === pid)).filter((x): x is { id: string; name: string } => !!x), // posisi gereja yang terhubung, yang pertama = utama
     ebm: ebm ? { canEdit: ebm.canEdit, ministries: ebm.ministries, createTeamId: ebm.createTeamId } : null, // null = bukan kelompok EBM
     canAdmin: sa, // ubah nama/kuorum, hapus kelompok
     canPositions: await canEditPositions(u, id), // buat/ubah/hapus jabatan
@@ -238,18 +243,27 @@ async function ebmInfo(u: AuthUser, personIds: string[]) {
 }
 
 // ───────── Kelompok ─────────
+/** Posisi gereja yang dipilih harus milik gereja ini; urutan dipertahankan, tanpa duplikat. */
+async function validChurchPositions(tenantId: string, ids: string[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length && (await prisma.personPosition.count({ where: { id: { in: unique }, tenantId, deletedAt: null } })) !== unique.length) throw badRequest("Ada posisi gereja yang tidak valid.");
+  return unique;
+}
+
 export async function createGroup(u: AuthUser, input: z.infer<typeof groupBody>) {
   requireSuperadmin(u);
+  const auto = await validChurchPositions(u.tenantId, input.autoPositionIds ?? []);
   const dup = await prisma.meetingGroup.findFirst({ where: { tenantId: u.tenantId, name: input.name } });
   if (dup) throw conflict("Sudah ada kelompok dengan nama itu.");
   const last = await prisma.meetingGroup.aggregate({ where: { tenantId: u.tenantId }, _max: { sortOrder: true } });
   const g = await prisma.meetingGroup.create({
     data: {
-      tenantId: u.tenantId, name: input.name, quorumMin: input.quorumMin ?? null, sortOrder: (last._max.sortOrder ?? 0) + 1,
+      tenantId: u.tenantId, name: input.name, quorumMin: input.quorumMin ?? null, autoPositionIds: auto, sortOrder: (last._max.sortOrder ?? 0) + 1,
       positions: { create: [{ name: ADMIN_TIM_POSITION, sortOrder: 0, seats: null, ...ADMIN_TIM_CAPS }, { name: "Anggota", sortOrder: 99 }] }, // Pengelola Kelompok wajib ada; Anggota = jabatan dasar tanpa hak khusus
     },
   });
-  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.create", entity: "MeetingGroup", entityId: g.id, payload: { name: g.name, quorumMin: g.quorumMin } });
+  await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.create", entity: "MeetingGroup", entityId: g.id, payload: { name: g.name, quorumMin: g.quorumMin, autoPositionIds: auto } });
+  if (auto.length) await joinHolders(prisma, u.tenantId, g.id, u.userId); // pemegang posisi yang sudah ada langsung masuk
   return g;
 }
 
@@ -260,10 +274,12 @@ export async function updateGroup(u: AuthUser, id: string, input: z.infer<typeof
     const dup = await prisma.meetingGroup.findFirst({ where: { tenantId: u.tenantId, name: input.name, NOT: { id } } });
     if (dup) throw conflict("Sudah ada kelompok dengan nama itu.");
   }
+  const auto = input.autoPositionIds ? await validChurchPositions(u.tenantId, input.autoPositionIds) : null;
   const row = await prisma.meetingGroup.update({
     where: { id },
-    data: { ...(input.name ? { name: input.name } : {}), ...(input.quorumMin !== undefined ? { quorumMin: input.quorumMin } : {}) },
+    data: { ...(input.name ? { name: input.name } : {}), ...(input.quorumMin !== undefined ? { quorumMin: input.quorumMin } : {}), ...(auto ? { autoPositionIds: auto } : {}) },
   });
+  if (auto?.length && auto.join() !== g.autoPositionIds.join()) await joinHolders(prisma, u.tenantId, id, u.userId); // hanya menambah: anggota lama tidak dikeluarkan
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.update", entity: "MeetingGroup", entityId: id, payload: { from: { name: g.name, quorumMin: g.quorumMin }, to: { name: row.name, quorumMin: row.quorumMin } } });
   return row;
 }
@@ -380,6 +396,7 @@ export async function addMember(u: AuthUser, groupId: string, input: z.infer<typ
     if (positionIds.length) await tx.groupMemberPosition.createMany({ data: positionIds.map((positionId) => ({ memberId: m.id, positionId })) });
     return m;
   });
+  await grantAutoPosition(prisma, u.tenantId, groupId, person.id, input.churchPositionId, u.userId); // kelompok terhubung ke posisi gereja: orangnya ikut mendapat posisinya
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.add", entity: "MeetingGroup", entityId: groupId, payload: { personId: person.id, name: person.name, positionIds, rejoin: !!existing } });
   return member;
 }
@@ -444,6 +461,7 @@ export async function removeMember(u: AuthUser, groupId: string, memberId: strin
   const current = (await prisma.groupMemberPosition.findMany({ where: { memberId }, select: { positionId: true } })).map((x) => x.positionId);
   await requireElevatedChange(u, groupId, current, []); // mengeluarkan Pengelola Kelompok sama dengan mencabut jabatannya
   const released = await endMembership(groupId, memberId, m.personId);
+  await releaseAutoPositions(prisma, u.tenantId, groupId, m.personId, u.userId); // posisi gereja yang terhubung ikut dilepas
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.remove", entity: "MeetingGroup", entityId: groupId, payload: { personId: m.personId, name: m.person.name, positions: released } });
 }
 
@@ -459,6 +477,7 @@ export async function leaveGroup(u: AuthUser, groupId: string) {
   const m = await prisma.groupMember.findFirst({ where: { groupId, personId: u.personId, leftAt: null }, select: { id: true } });
   if (!m) throw notFound("Keanggotaan");
   const released = await endMembership(groupId, m.id, u.personId);
+  await releaseAutoPositions(prisma, u.tenantId, groupId, u.personId, u.userId);
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.member.leave", entity: "MeetingGroup", entityId: groupId, payload: { personId: u.personId, group: g.name, positions: released } });
 }
 

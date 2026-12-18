@@ -20,7 +20,7 @@ type GroupRow = { id: string; name: string; quorumMin: number | null; memberCoun
 type Position = { id: string; name: string; seats: number | null; filled: number; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean };
 type Member = { id: string; personId: string; name: string; title: string | null; positionIds: string[]; ebmMinistryIds?: string[] };
 type EbmInfo = { canEdit: boolean; ministries: { id: string; name: string }[]; createTeamId: string | null };
-type Detail = { id: string; name: string; quorumMin: number | null; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; members: Member[] };
+type Detail = { id: string; name: string; quorumMin: number | null; autoPositions: { id: string; name: string }[]; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; members: Member[] };
 type PersonHit = { id: string; name: string; title: string | null };
 
 const CAPS: { key: "canSchedule" | "canWriteMinutes" | "canFinalize" | "canManageMembers"; head: string; label: string; hint: string }[] = [
@@ -159,7 +159,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                   </div>
                   {detail.canAdmin && (
                     <button type="button" onClick={() => setModal({ t: "group", create: false })} className="h-10 flex-none whitespace-nowrap rounded-xl border border-[#d0d3e8] bg-white px-4 text-[13.5px] font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:h-9 max-md:px-3.5">
-                      <span className="max-md:hidden">Ubah nama &amp; kuorum</span><span className="md:hidden">Ubah</span>
+                      <span className="max-md:hidden">Ubah kelompok</span><span className="md:hidden">Ubah</span>
                     </button>
                   )}
                 </div>
@@ -410,21 +410,24 @@ function ErrorLine({ text }: { text: string }) {
   return text ? <p role="alert" className="mt-4 rounded-xl border border-[#f0c7c7] bg-[#fdf1f1] px-3.5 py-2.5 text-sm font-semibold text-[#9b1c1c]">{text}</p> : null;
 }
 
-/** Buat kelompok baru, atau ubah nama dan kuorum. */
+/** Buat kelompok baru, atau ubah nama, kuorum, dan posisi gereja yang terhubung. */
 function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; detail: Detail | null; onClose: () => void; onDone: (newId?: string) => void }) {
   const [name, setName] = useState(detail?.name ?? "");
   const [useQuorum, setUseQuorum] = useState(!!detail?.quorumMin);
   const [pct, setPct] = useState(String(detail?.quorumMin ?? 50));
+  const [auto, setAuto] = useState<string[]>(detail?.autoPositions.map((x) => x.id) ?? []); // posisi gereja yang terhubung; yang pertama = utama
+  const [churchPositions, setChurchPositions] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void callApi("GET", "/api/v1/lookups/positions").then((r) => { if (r.ok) setChurchPositions(r.data.items as { id: string; name: string }[]); }); }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const sig = JSON.stringify([name, useQuorum, pct]);
+  const sig = JSON.stringify([name, useQuorum, pct, auto]);
   const [initialSig] = useState(sig);
   const dirty = sig !== initialSig;
   const cancel = async () => { if (await confirmDiscard(dirty)) onClose(); };
 
   const save = async () => {
     setBusy(true); setErr("");
-    const body = { name: name.trim(), quorumMin: useQuorum ? Number(pct) : null };
+    const body = { name: name.trim(), quorumMin: useQuorum ? Number(pct) : null, autoPositionIds: auto };
     const r = create ? await callApi("POST", "/api/v1/groups", body) : await callApi("PATCH", `/api/v1/groups/${detail!.id}`, body);
     setBusy(false);
     if (r.ok) onDone(create ? r.data.id : undefined); else setErr(errMsg(r.data));
@@ -438,7 +441,7 @@ function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; det
   };
 
   return (
-    <Modal title={create ? "Kelompok baru" : "Ubah nama & kuorum"} onClose={onClose} dirty={dirty}
+    <Modal title={create ? "Kelompok baru" : "Ubah kelompok"} onClose={onClose} dirty={dirty}
       footer={<>
         {!create && <button type="button" onClick={remove} disabled={busy} className={`${btnDanger} mr-auto`}>Hapus kelompok</button>}
         <button type="button" onClick={() => void cancel()} className={btnGhost}>Batal</button>
@@ -460,6 +463,21 @@ function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; det
             </label>
           )}
         </div>
+        {churchPositions.length > 0 && (
+          <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--line)] p-3.5">
+            <span className="text-sm font-bold">Otomatis dari posisi gereja</span>
+            <span className="text-xs font-medium text-[var(--ink-2)]">Siapa pun yang memegang posisi ini otomatis jadi anggota, dan keluar dari kelompok berarti posisinya dilepas. Yang pertama dipilih jadi posisi utama.</span>
+            <div className="flex flex-wrap gap-2">
+              {churchPositions.map((x) => {
+                const on = auto.includes(x.id);
+                return (
+                  <button key={x.id} type="button" onClick={() => setAuto(on ? auto.filter((i) => i !== x.id) : [...auto, x.id])}
+                    className={`h-9 rounded-full border px-3.5 text-[13px] font-bold ${on ? "border-[var(--primary)] bg-[#f1f2fd] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)] hover:bg-[#f6f7fe]"}`}>{x.name}</button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
       <ErrorLine text={err} />
     </Modal>
@@ -556,6 +574,7 @@ function AddMemberDialog({ detail, canAddPerson, onClose, onDone }: { detail: De
   const [creating, setCreating] = useState(false);
   const defaultPos = detail.positions.find((p) => p.name === "Anggota")?.id;
   const [positionIds, setPositionIds] = useState<string[]>(defaultPos ? [defaultPos] : []);
+  const [churchPos, setChurchPos] = useState(detail.autoPositions[0]?.id ?? ""); // posisi gereja yang diberikan; ditanya hanya bila kelompok terhubung ke lebih dari satu
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const taken = new Set(detail.members.map((m) => m.personId));
@@ -576,7 +595,7 @@ function AddMemberDialog({ detail, canAddPerson, onClose, onDone }: { detail: De
     if (!picked) return;
     if (!(await confirmFirstAdminTim(detail, positionIds, fullName(picked)))) return;
     setBusy(true); setErr("");
-    const r = await callApi("POST", `/api/v1/groups/${detail.id}/members`, { personId: picked.id, positionIds });
+    const r = await callApi("POST", `/api/v1/groups/${detail.id}/members`, { personId: picked.id, positionIds, churchPositionId: churchPos || null });
     setBusy(false);
     if (r.ok) onDone(); else setErr(errMsg(r.data));
   };
@@ -613,6 +632,14 @@ function AddMemberDialog({ detail, canAddPerson, onClose, onDone }: { detail: De
               <IconButton label="Ganti" icon="swap" size="sm" onClick={() => setPicked(null)} />
             </div>
             <PositionChecks positions={detail.positions} value={positionIds} onChange={setPositionIds} canElevate={detail.canPositions} />
+            {detail.autoPositions.length > 1 && (
+              <Field label="Posisi di gereja">
+                <select className={inputCls} value={churchPos} onChange={(e) => setChurchPos(e.target.value)}>
+                  {detail.autoPositions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </Field>
+            )}
+            {detail.autoPositions.length === 1 && <span className="text-xs font-medium text-[var(--ink-2)]">Posisinya di gereja otomatis jadi {detail.autoPositions[0]!.name}.</span>}
           </>
         )}
       </div>
@@ -635,7 +662,7 @@ function MemberDialog({ detail, member, onClose, onDone }: { detail: Detail; mem
     if (r.ok) onDone(); else setErr(errMsg(r.data));
   };
   const remove = async () => {
-    if (!(await askConfirm(`Keluarkan ${fullName(member)} dari ${detail.name}? Ia tidak bisa membuka isi rapat lagi.`))) return;
+    if (!(await askConfirm(`Keluarkan ${fullName(member)} dari ${detail.name}? Ia tidak bisa membuka isi rapat lagi.${detail.autoPositions.length ? ` Posisinya di gereja (${detail.autoPositions.map((x) => x.name).join(", ")}) juga dilepas.` : ""}`))) return;
     setBusy(true);
     const r = await callApi("DELETE", `/api/v1/groups/${detail.id}/members/${member.id}`);
     setBusy(false);

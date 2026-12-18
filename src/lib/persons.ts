@@ -1,3 +1,4 @@
+import { syncGroupsForPositionChange } from "./positionGroups";
 import { positionIdsOf } from "./personPositions";
 import { Prisma } from "@prisma/client";
 import { onlineAmong, onlinePersonIds } from "./presence";
@@ -224,13 +225,14 @@ export async function createPerson(u: AuthUser, b: PersonInput) {
     });
     // yang melayani di EBM otomatis masuk kelompok EBM
     await syncEbmGroup(tx, u.tenantId, { only: [created.id], rejoin: true, userId: u.userId });
+    await syncGroupsForPositionChange(tx, u.tenantId, created.id, [], positionIdsOf(b), u.userId); // posisi yang terhubung ke kelompok
     return created;
   });
   return toDto(p);
 }
 
 export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
-  const cur = await prisma.person.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null }, include: { ministries: { include: { ministry: { select: { teamTypeId: true } } } } } });
+  const cur = await prisma.person.findFirst({ where: { id, tenantId: u.tenantId, deletedAt: null }, include: { ministries: { include: { ministry: { select: { teamTypeId: true } } } }, extraPositions: { select: { positionId: true } } } });
   if (!cur) throw notFound("Orang");
   await checkRefs(u.tenantId, b);
   const key = nameKey(b.name);
@@ -266,6 +268,7 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
       include,
     });
     if ([...after].some((x) => !before.has(x))) await syncEbmGroup(tx, u.tenantId, { only: [id], rejoin: true, userId: u.userId }); // baru ditambahkan ke satu posisi
+    await syncGroupsForPositionChange(tx, u.tenantId, id, [cur.positionId, ...cur.extraPositions.map((x) => x.positionId)], positionIdsOf(b), u.userId); // posisi gereja berubah: kelompok yang terhubung ikut
     return updated;
   });
   return toDto(p);

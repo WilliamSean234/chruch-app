@@ -7,7 +7,7 @@ import PasswordField, { genPassword, IssuedPassword } from "./PasswordField";
 import { btnDanger, btnGhost, btnPrimary, callApi, errMsg, inputCls } from "@/components/jadwal/api";
 import { ROLE_LABEL } from "@/lib/ui";
 
-export type Opt = { id: string; name: string };
+export type Opt = { id: string; name: string; groupName?: string | null }; // groupName: untuk posisi, kelompok rapat yang terhubung
 export type Team = { id: string; name: string; isCommittee?: boolean; ministries: Opt[] };
 export type PersonDto = {
   id: string; name: string; title: string | null; nickname?: string | null; aliases?: string[]; birthDate: string | null; age: number | null; gender: "L" | "P"; origin: "DALAM" | "LUAR"; originChurch: string | null;
@@ -92,9 +92,14 @@ export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact,
             {lookups.positions.map((x) => {
               const on = draft.positionIds.includes(x.id);
               // minimal satu posisi tetap terpilih
-              return <Chip key={x.id} on={on} onClick={() => { if (on && draft.positionIds.length === 1) return; onChange({ positionIds: toggle(draft.positionIds, x.id) }); }}>{x.name}</Chip>;
+              return <Chip key={x.id} on={on} onClick={() => { if (on && draft.positionIds.length === 1) return; onChange({ positionIds: toggle(draft.positionIds, x.id) }); }}>{x.name}{x.groupName ? " ⇄" : ""}</Chip>;
             })}
           </div>
+          {lookups.positions.some((x) => x.groupName) && (() => {
+            // ⇄ = posisi yang terhubung ke kelompok: otomatis masuk kelompoknya bila dipilih, dan keluar bila dilepas
+            const g = [...new Set(lookups.positions.filter((x) => x.groupName && draft.positionIds.includes(x.id)).map((x) => x.groupName!))];
+            return <span className="text-xs font-medium text-[var(--ink-2)]">{g.length ? `Otomatis jadi anggota kelompok ${g.join(", ")}. Bila posisi ini dilepas, ia juga keluar dari kelompok.` : "Tanda ⇄ = posisi yang otomatis memasukkan orangnya ke kelompok."}</span>;
+          })()}
         </fieldset>
       </div>
       <div className={`grid grid-cols-1 gap-4 ${three}`}>
