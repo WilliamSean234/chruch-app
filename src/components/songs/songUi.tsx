@@ -1,7 +1,8 @@
 "use client";
 
 import { AddButton } from "@/components/ui/Actions";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { callApi, errMsg } from "@/components/jadwal/api";
 import { dayShort } from "@/lib/ui";
 import type { LibraryDetail, UsageSummary } from "@/lib/songLibrary";
@@ -36,23 +37,124 @@ export function KeySelect({ value, onChange, emptyLabel = "Tanpa nada dasar", cl
   );
 }
 
-/** Alur lagu: urutan bagian sebagai chip (ketuk untuk menghapus), tombol bagian umum, dan isian bagian lain. */
+/** Tahan sebentar sebelum chip bisa digeser di layar sentuh (sebelum itu, geser jari = menggulir dialog). */
+const HOLD_MS = 220;
+
+/**
+ * Alur lagu: urutan bagian sebagai chip, tombol bagian umum, dan isian bagian lain.
+ * Chip diurutkan dengan drag & drop: mouse langsung digeser, layar sentuh ditahan sebentar lalu digeser. ✕ menghapus; di keyboard fokus ke chip lalu ← →.
+ */
 export function ArrangementEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const [custom, setCustom] = useState("");
   const add = (name: string) => { const v = name.trim().slice(0, LIMIT.step); if (v && value.length < MAX_ARRANGEMENT) onChange([...value, nextStepName(value, v)]); };
+
+  const [drag, setDrag] = useState<{ from: number; x: number; y: number; label: string } | null>(null);
+  const cells = useRef<(HTMLLIElement | null)[]>([]);
+  const press = useRef<{ idx: number; sx: number; sy: number; touch: boolean; timer: number | null; active: boolean } | null>(null);
+  const live = useRef({ value, onChange });
+  live.current = { value, onChange };
+
+  const finish = () => {
+    const p = press.current;
+    if (p?.timer) window.clearTimeout(p.timer);
+    press.current = null;
+    document.body.style.userSelect = "";
+    setDrag(null);
+  };
+  const activate = (x: number, y: number) => {
+    const p = press.current;
+    if (!p || p.active) return;
+    p.active = true;
+    p.timer = null;
+    document.body.style.userSelect = "none"; // geser dengan mouse jangan ikut menyeleksi teks
+    try { navigator.vibrate?.(8); } catch { /* tidak didukung */ }
+    setDrag({ from: p.idx, x, y, label: live.current.value[p.idx] ?? "" });
+  };
+  const moveTo = (to: number) => {
+    const p = press.current;
+    if (!p || to === p.idx) return;
+    const v = [...live.current.value];
+    const [m] = v.splice(p.idx, 1);
+    v.splice(to, 0, m!);
+    p.idx = to;
+    live.current.onChange(v);
+  };
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const p = press.current;
+      if (!p) return;
+      if (!p.active) {
+        const dist = Math.hypot(e.clientX - p.sx, e.clientY - p.sy);
+        if (p.touch) { if (dist > 10) finish(); return; } // jari bergeser sebelum cukup lama ditahan: itu menggulir
+        if (dist < 4) return;
+        activate(e.clientX, e.clientY);
+      }
+      setDrag((d) => (d ? { ...d, from: p.idx, x: e.clientX, y: e.clientY } : d));
+      // pindah ke chip yang dilewati setelah melewati tengahnya, supaya tidak bolak-balik
+      for (let j = 0; j < live.current.value.length; j++) {
+        if (j === p.idx) continue;
+        const r = cells.current[j]?.getBoundingClientRect();
+        if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+        const mid = r.left + r.width / 2;
+        if ((j > p.idx && e.clientX > mid) || (j < p.idx && e.clientX < mid)) moveTo(j);
+        break;
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => { if (press.current?.active && e.cancelable) e.preventDefault(); }; // selama menggeser chip, layar jangan ikut menggulir
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("touchmove", onTouchMove);
+      finish();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const onDown = (e: React.PointerEvent, k: number) => {
+    if (e.button !== 0 || press.current) return;
+    const touch = e.pointerType !== "mouse";
+    const x = e.clientX, y = e.clientY;
+    press.current = { idx: k, sx: x, sy: y, touch, timer: touch ? window.setTimeout(() => activate(x, y), HOLD_MS) : null, active: false };
+  };
+  const onKey = (e: React.KeyboardEvent, k: number) => {
+    const to = e.key === "ArrowLeft" ? k - 1 : e.key === "ArrowRight" ? k + 1 : -1;
+    if (to < 0 || to >= value.length) return;
+    e.preventDefault();
+    const v = [...value];
+    const [m] = v.splice(k, 1);
+    v.splice(to, 0, m!);
+    onChange(v);
+    setTimeout(() => cells.current[to]?.querySelector<HTMLElement>("[data-grip]")?.focus(), 0);
+  };
+
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[12px] font-bold text-[var(--ink-2)]">Alur lagu <span className="font-medium">(ketuk bagian untuk menambah ke urutan)</span></span>
+      <span className="text-[12px] font-bold text-[var(--ink-2)]">Alur lagu <span className="font-medium">({value.length > 1 ? "ketuk bagian untuk menambah · tahan lalu geser untuk mengurutkan" : "ketuk bagian untuk menambah ke urutan"})</span></span>
       {value.length > 0 && (
         <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
           {value.map((a, k) => (
-            <li key={k} className="flex items-center gap-1">
+            <li key={k} ref={(el) => { cells.current[k] = el; }} className="flex items-center gap-1" style={{ opacity: drag && drag.from === k ? 0.35 : 1 }}>
               {k > 0 && <span aria-hidden="true" className="text-xs text-[var(--ink-2)]">›</span>}
-              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== k))} aria-label={`Hapus ${a} dari alur`}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary-soft)] pl-2.5 pr-2 text-[13px] font-extrabold text-[var(--primary-ink)]">{a}<span aria-hidden="true" className="text-[11px] opacity-60">✕</span></button>
+              <span className="flex h-8 items-center rounded-lg bg-[var(--primary-soft)] text-[13px] font-extrabold text-[var(--primary-ink)]">
+                <span data-grip tabIndex={0} role="button" aria-label={`${a}, urutan ${k + 1} dari ${value.length}. Tahan dan geser, atau tombol panah kiri dan kanan, untuk memindah`}
+                  onPointerDown={(e) => onDown(e, k)} onKeyDown={(e) => onKey(e, k)} onContextMenu={(e) => e.preventDefault()}
+                  className="flex h-8 cursor-grab select-none items-center rounded-l-lg pl-2.5 pr-1 [-webkit-touch-callout:none] active:cursor-grabbing">{a}</span>
+                <button type="button" onClick={() => onChange(value.filter((_, j) => j !== k))} aria-label={`Hapus ${a} dari alur`}
+                  className="grid h-8 w-7 place-items-center rounded-r-lg text-[11px] opacity-60 hover:opacity-100"><span aria-hidden="true">✕</span></button>
+              </span>
             </li>
           ))}
         </ol>
+      )}
+      {drag && typeof document !== "undefined" && createPortal(
+        <div className="pointer-events-none fixed z-[90] flex h-8 items-center rounded-lg bg-[var(--primary)] px-3 text-[13px] font-extrabold text-white shadow-lg" style={{ left: drag.x, top: drag.y, transform: "translate(-50%, -140%)" }}>{drag.label}</div>,
+        document.body,
       )}
       <div className="flex flex-wrap gap-1.5">
         {SECTIONS.map((x) => <AddButton key={x} variant="chip" label={x} onClick={() => add(x)} />)}
