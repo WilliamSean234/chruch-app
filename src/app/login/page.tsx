@@ -31,7 +31,7 @@ export default function LoginPage() {
     else if (res?.code === "2fa_required") { setCreds({ email, password }); setStep("code"); setRecovery(false); }
     else if (res?.code === "2fa_invalid") setError(recovery ? "Kode cadangan salah atau sudah pernah dipakai." : "Kode salah atau sudah kedaluwarsa. Kode berganti tiap 30 detik: tunggu kode baru muncul lalu coba lagi. Pastikan jam HP Anda diatur otomatis.");
     else if (res?.error) { setStep("login"); setError("Email atau kata sandi salah."); }
-    else { announceSessionChange(); window.location.href = "/"; } // tab lain yang masih membuka akun sebelumnya otomatis keluar
+    else { announceSessionChange(); try { sessionStorage.setItem("from-login", "1"); } catch { /* abaikan */ } window.location.href = "/"; } // tab lain yang masih membuka akun sebelumnya otomatis keluar
   }
 
   return (
