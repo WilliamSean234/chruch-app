@@ -3,8 +3,9 @@
  * teks, angka, gabung sel, lebar kolom, beberapa gaya, dan daftar pilihan (validasi data).
  */
 
-export type XStyle = "plain" | "title" | "head" | "cell" | "center" | "note" | "bold" | "wrap";
-export type XCell = { r: number; c: number; v: string | number; s?: XStyle };
+export type XStyle = "plain" | "title" | "head" | "cell" | "center" | "note" | "bold" | "wrap" | "date" | "sub" | "subnum";
+/** `f` = rumus (tanpa tanda =); `v` tetap diisi sebagai nilai tersimpan supaya terbaca di aplikasi yang tidak menghitung ulang. */
+export type XCell = { r: number; c: number; v: string | number; s?: XStyle; f?: string };
 export type XSheetSpec = {
   name: string;
   cols?: number[]; // lebar kolom mulai kolom A
@@ -12,9 +13,10 @@ export type XSheetSpec = {
   merges?: string[]; // "C3:J3"
   lists?: { sqref: string; formula: string }[]; // validasi daftar pilihan; isi lain tetap boleh
   hidden?: boolean;
+  freezeRows?: number; // baris teratas yang dibekukan
 };
 
-const STYLE_ID: Record<XStyle, number> = { plain: 0, title: 1, head: 2, cell: 3, center: 4, note: 5, bold: 6, wrap: 7 };
+const STYLE_ID: Record<XStyle, number> = { plain: 0, title: 1, head: 2, cell: 3, center: 4, note: 5, bold: 6, wrap: 7, date: 8, sub: 9, subnum: 10 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 // karakter kontrol tidak boleh ada di XML
@@ -23,6 +25,7 @@ export const colLetter = (n: number) => { let s = ""; for (let x = n; x > 0; x =
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="d mmm yyyy"/></numFmts>
 <fonts count="4">
 <font><sz val="11"/><name val="Calibri"/></font>
 <font><b/><sz val="11"/><name val="Calibri"/></font>
@@ -40,7 +43,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><left style="thin"><color rgb="FFB9BCE0"/></left><right style="thin"><color rgb="FFB9BCE0"/></right><top style="thin"><color rgb="FFB9BCE0"/></top><bottom style="thin"><color rgb="FFB9BCE0"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="8">
+<cellXfs count="11">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
@@ -49,6 +52,9 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -64,6 +70,7 @@ function sheetXml(sh: XSheetSpec): string {
         .map((c) => {
           const ref = `${colLetter(c.c)}${r}`;
           const s = STYLE_ID[c.s ?? "plain"];
+          if (c.f) return `<c r="${ref}" s="${s}"><f>${esc(c.f)}</f><v>${typeof c.v === "number" ? c.v : 0}</v></c>`;
           if (typeof c.v === "number") return `<c r="${ref}" s="${s}"><v>${c.v}</v></c>`;
           if (c.v === "") return `<c r="${ref}" s="${s}"/>`;
           return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(clean(c.v))}</t></is></c>`;
@@ -72,12 +79,13 @@ function sheetXml(sh: XSheetSpec): string {
       return `<row r="${r}">${cells}</row>`;
     })
     .join("");
+  const views = sh.freezeRows ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${sh.freezeRows}" topLeftCell="A${sh.freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` : "";
   const cols = sh.cols?.length ? `<cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
   const merges = sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : "";
   const lists = sh.lists?.length
     ? `<dataValidations count="${sh.lists.length}">${sh.lists.map((l) => `<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${l.sqref}"><formula1>${esc(l.formula)}</formula1></dataValidation>`).join("")}</dataValidations>`
     : "";
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${body}</sheetData>${merges}${lists}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${views}<sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${body}</sheetData>${merges}${lists}</worksheet>`;
 }
 
 // ───────── zip tanpa kompresi ─────────

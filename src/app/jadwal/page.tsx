@@ -7,6 +7,7 @@ import JadwalTabs from "@/components/jadwal/JadwalTabs";
 import { can, teamScope } from "@/lib/rbac";
 import { editableEbmTeamIds } from "@/lib/ebmAccess";
 import { committeeEventIds, ownedTemplateIds } from "@/lib/committee";
+import { reportScope } from "@/lib/attendanceReport";
 
 export default async function JadwalPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const u = await currentUser();
@@ -18,6 +19,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
   // acara yang bisa dibuka: tim yang diatur akun ini ditambah tim EBM-nya
   const base = teamScope(u);
   const scope = base === null || ebm.all ? null : [...new Set([...base, ...ebm.ids])];
+  const canExport = !!(await reportScope(u)); // ekspor kehadiran: Penjadwal, atau anggota kelompok pengurus acara
   const { tab } = await searchParams;
   return (
     <AppShell
@@ -25,10 +27,11 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       actions={
         <>
           {can(u, "assignment.write") ? <Link href="/jadwal/tim" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Jadwal tim</Link> : null}
+          {canExport ? <Link href="/jadwal/kehadiran" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Kehadiran</Link> : null}
           {manager ? <Link href="/jadwal/pemeriksaan" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Pemeriksaan aturan</Link> : null}
           {(can(u, "assignment.write") || ebm.ids.length > 0) ? <Link href="/jadwal/ritme" className="flex h-[46px] items-center gap-2 rounded-xl border border-[#D0D3E8] bg-white px-5 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Ritme pelayanan</Link> : null}
           {canCreate ? <AddLink href="/jadwal/baru" label="Buat jadwal" className="max-md:hidden" /> : null}
-          <Fab actions={[...(canCreate ? [{ key: "new", label: "Buat jadwal", icon: "plus" as const, href: "/jadwal/baru" }] : []), ...(can(u, "assignment.write") ? [{ key: "tim", label: "Jadwal tim", icon: "edit" as const, tone: "neutral" as const, href: "/jadwal/tim" }] : []), ...(manager ? [{ key: "aturan", label: "Pemeriksaan aturan", icon: "check" as const, tone: "neutral" as const, href: "/jadwal/pemeriksaan" }] : []), ...((can(u, "assignment.write") || ebm.ids.length > 0) ? [{ key: "ritme", label: "Ritme pelayanan", icon: "more" as const, tone: "neutral" as const, href: "/jadwal/ritme" }] : [])]} />
+          <Fab actions={[...(canCreate ? [{ key: "new", label: "Buat jadwal", icon: "plus" as const, href: "/jadwal/baru" }] : []), ...(can(u, "assignment.write") ? [{ key: "tim", label: "Jadwal tim", icon: "edit" as const, tone: "neutral" as const, href: "/jadwal/tim" }] : []), ...(canExport ? [{ key: "hadir", label: "Ekspor kehadiran", icon: "more" as const, tone: "neutral" as const, href: "/jadwal/kehadiran" }] : []), ...(manager ? [{ key: "aturan", label: "Pemeriksaan aturan", icon: "check" as const, tone: "neutral" as const, href: "/jadwal/pemeriksaan" }] : []), ...((can(u, "assignment.write") || ebm.ids.length > 0) ? [{ key: "ritme", label: "Ritme pelayanan", icon: "more" as const, tone: "neutral" as const, href: "/jadwal/ritme" }] : [])]} />
         </>
       }
     >
