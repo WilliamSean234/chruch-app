@@ -45,7 +45,7 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, event
         const joined = teams.map((t) => {
           const ss = req.filter((s) => s.teamTypeId === t.teamTypeId);
           return { t, total: ss.length, filled: ss.filter((s) => s.person).length };
-        }).filter((x) => x.total > 0);
+        }).filter((x) => x.filled > 0);
         const gladi = isGladiKind(r.rehKind);
         const mine = iAmInSession(r, seats, myPersonId);
         const done = new Date(r.endsAt).getTime() < now;
