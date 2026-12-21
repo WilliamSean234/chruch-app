@@ -70,7 +70,7 @@ function sheetXml(sh: XSheetSpec): string {
         .map((c) => {
           const ref = `${colLetter(c.c)}${r}`;
           const s = STYLE_ID[c.s ?? "plain"];
-          if (c.f) return `<c r="${ref}" s="${s}"><f>${esc(c.f)}</f><v>${typeof c.v === "number" ? c.v : 0}</v></c>`;
+          if (c.f) return typeof c.v === "number" ? `<c r="${ref}" s="${s}"><f>${esc(c.f)}</f><v>${c.v}</v></c>` : `<c r="${ref}" s="${s}" t="str"><f>${esc(c.f)}</f><v>${esc(clean(c.v))}</v></c>`;
           if (typeof c.v === "number") return `<c r="${ref}" s="${s}"><v>${c.v}</v></c>`;
           if (c.v === "") return `<c r="${ref}" s="${s}"/>`;
           return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(clean(c.v))}</t></is></c>`;

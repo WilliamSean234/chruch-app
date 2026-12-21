@@ -41,6 +41,9 @@ function MultiSelect({ label, options, value, onChange }: { label: string; optio
   );
 }
 
+/** Sel angka: "-" bila belum diisi. */
+const Num = ({ v, bold }: { v: number | null; bold?: boolean }) => <td className={`px-3 py-2 text-center ${bold ? "font-extrabold" : "font-bold"}`}>{v ?? <span className="text-[var(--ink-2)]">-</span>}</td>;
+
 export default function AttendanceExport({ events }: { events: string[] }) {
   const now = new Date();
   const thisYear = now.getFullYear();
@@ -107,35 +110,39 @@ export default function AttendanceExport({ events }: { events: string[] }) {
       {rep && (
         <section className={card}>
           <h2 className="text-lg font-extrabold">2. Unduh Excel</h2>
-          {rep.rows.length === 0 ? (
+          {rep.count === 0 ? (
             <p className="mt-2 text-sm font-medium text-[var(--ink-2)]">Tidak ada acara terbit pada pilihan ini.</p>
           ) : (
             <>
-              <p className="mt-1 text-sm font-medium text-[var(--ink-2)]">{rep.rows.length} baris. Tanda “-” berarti kehadiran belum diisi. Acara selain Ibadah Minggu ditulis di kolom KU1.</p>
+              <p className="mt-1 text-sm font-medium text-[var(--ink-2)]">{rep.count} baris. Tanda “-” berarti kehadiran belum diisi. Acara selain Ibadah Minggu ditulis di kolom KU1.</p>
               <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--line)]">
                 <table className="w-full min-w-[420px] border-collapse text-sm">
                   <thead className="bg-[var(--bg)] text-left text-[13px] font-extrabold">
                     <tr><th rowSpan={2} className="px-3 py-2 align-bottom">Tanggal</th><th rowSpan={2} className="px-3 py-2 align-bottom">Nama acara</th><th colSpan={2} className="border-b border-[var(--line)] px-3 py-1.5 text-center">Ibadah</th></tr>
                     <tr><th className="px-3 py-1.5 text-center">KU1</th><th className="px-3 py-1.5 text-center">KU2</th></tr>
                   </thead>
-                  <tbody>
-                    {rep.rows.map((r, i) => (
-                      <tr key={i} className="border-t border-[var(--line)]">
-                        <td className="whitespace-nowrap px-3 py-2 font-semibold">{dayText(r.date)}</td>
-                        <td className="px-3 py-2 font-semibold">{r.name}</td>
-                        <td className="px-3 py-2 text-center font-bold">{r.ku1 ?? <span className="text-[var(--ink-2)]">-</span>}</td>
-                        <td className="px-3 py-2 text-center font-bold">{r.ku2 ?? <span className="text-[var(--ink-2)]">-</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[var(--gold-soft)]">
-                    <tr><th colSpan={4} className="px-3 py-2 text-left text-[13px] font-extrabold">Subtotal per acara</th></tr>
-                    {rep.subtotals.map((s) => (
-                      <tr key={s.name} className="border-t border-[var(--line)]">
-                        <td className="px-3 py-2 text-[13px] font-bold text-[var(--ink-2)]">Subtotal</td><td className="px-3 py-2 font-extrabold">{s.name}</td>
-                        <td className="px-3 py-2 text-center font-extrabold">{s.ku1}</td><td className="px-3 py-2 text-center font-extrabold">{s.ku2}</td>
-                      </tr>
-                    ))}
+                  {rep.months.map((m) => (
+                    <tbody key={m.key} className="border-t-2 border-[var(--line)]">
+                      {m.rows.map((r, i) => (
+                        <tr key={i} className="border-t border-[var(--line)]">
+                          <td className="whitespace-nowrap px-3 py-2 font-semibold">{dayText(r.date)}</td>
+                          <td className="px-3 py-2 font-semibold">{r.name}</td>
+                          <Num v={r.ku1} /><Num v={r.ku2} />
+                        </tr>
+                      ))}
+                      {m.subtotals.map((x) => (
+                        <tr key={x.name} className="border-t border-[var(--line)] bg-[var(--gold-soft)]">
+                          <td className="whitespace-nowrap px-3 py-2 text-[13px] font-bold text-[var(--ink-2)]">Subtotal {m.label}</td><td className="px-3 py-2 font-extrabold">{x.name}</td>
+                          <Num v={x.ku1} bold /><Num v={x.ku2} bold />
+                        </tr>
+                      ))}
+                    </tbody>
+                  ))}
+                  <tfoot>
+                    <tr className="border-t-2 border-[var(--line)] bg-[var(--primary-soft)]">
+                      <td className="whitespace-nowrap px-3 py-2.5 font-extrabold">Grand total</td><td className="px-3 py-2.5 font-extrabold">Semua acara</td>
+                      <Num v={rep.total.ku1} bold /><Num v={rep.total.ku2} bold />
+                    </tr>
                   </tfoot>
                 </table>
               </div>
