@@ -5,6 +5,7 @@ import { callApi, errMsg } from "@/components/jadwal/api";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
 import { AUDIENCE_LABEL, type Audience } from "@/lib/notificationKinds";
+import { enablePush, isIos, isStandalone } from "@/components/ui/pushClient";
 
 type Kind = { kind: string; audience: Audience; label: string; hint: string };
 type Info = {
@@ -15,15 +16,6 @@ type Info = {
 
 const btn = "h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] disabled:opacity-50";
 const btnMain = "h-11 rounded-xl bg-[var(--primary)] px-4 text-sm font-bold text-white hover:brightness-110 disabled:opacity-50";
-
-function keyBytes(b64: string) {
-  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
-}
-
-const isIos = () => typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
-const isStandalone = () => typeof window !== "undefined" && (window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
 
 /** Pengaturan notifikasi (tab Notifikasi): aktifkan di HP ini, kirim tes, dan pilih jenis yang diterima. */
 export default function NotificationSettings() {
@@ -61,20 +53,11 @@ export default function NotificationSettings() {
   const enableHere = async () => {
     if (!info?.publicKey) return;
     setBusy(true);
-    try {
-      const p = await Notification.requestPermission();
-      setPerm(p);
-      if (p !== "granted") { showToast("Izin notifikasi tidak diberikan.", "error"); return; }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(info.publicKey) });
-      const j = sub.toJSON();
-      const r = await callApi("POST", "/api/v1/me/notifications/subscribe", { endpoint: sub.endpoint, keys: { p256dh: j.keys?.p256dh, auth: j.keys?.auth }, userAgent: navigator.userAgent, standalone: isStandalone() });
-      if (!r.ok) { await sub.unsubscribe().catch(() => undefined); showToast(errMsg(r.data), "error"); return; }
-      setMine(sub.endpoint); await load();
-      showToast("Notifikasi diaktifkan di HP ini");
-    } catch {
-      showToast("Gagal mengaktifkan notifikasi di perangkat ini.", "error");
-    } finally { setBusy(false); }
+    const r = await enablePush(info.publicKey);
+    setBusy(false);
+    if (r.ok) { setPerm("granted"); setMine(r.endpoint); await load(); showToast("Notifikasi diaktifkan di HP ini"); return; }
+    if (r.denied) setPerm("denied");
+    showToast(r.message, "error");
   };
 
   const disableHere = async () => {

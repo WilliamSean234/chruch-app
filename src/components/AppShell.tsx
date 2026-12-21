@@ -5,6 +5,7 @@ import { sidebarGroups } from "@/lib/navGroups";
 import { PresenceBeat } from "@/components/ui/Presence";
 import SessionWatch from "@/components/ui/SessionWatch";
 import BackToLoginGuard from "@/components/ui/BackToLoginGuard";
+import NotifyPrompt from "@/components/ui/NotifyPrompt";
 import AvatarFlower from "@/components/ui/AvatarFlower";
 import { hasFlower } from "@/lib/personalTouch";
 import { logoutAction } from "@/lib/logoutAction";
@@ -124,6 +125,7 @@ export default async function AppShell({ active, title, subtitle, actions, back,
       <PresenceBeat />
       <SessionWatch userId={user.userId} />
       <BackToLoginGuard />
+      <NotifyPrompt />
       <aside className="relative hidden w-full flex-none flex-col gap-7 overflow-hidden border-r border-[var(--line)] bg-white px-[18px] pb-6 pt-7 md:sticky md:top-0 md:flex md:h-screen md:w-60 md:self-start">
         <div className="flex items-center gap-3 px-2">
           <BrandMark />
