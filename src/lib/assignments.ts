@@ -71,23 +71,21 @@ const eventSeats = (eventId: string, exceptId: string) =>
 function judgeAgainstEvent(seat: { id: string; ministry: { name: string; teamType: { name: string; eventId: string | null } } }, person: { id: string; name: string }, others: EventSeat[], ebm: Set<string>) {
   const mine = { teamName: seat.ministry.teamType.name, ministryName: seat.ministry.name, adhoc: !!seat.ministry.teamType.eventId };
   const allowedSeatIds = new Set<string>();
-  const eventOnlySeatIds = new Set<string>(); // kursi tim tambahan: hanya bentrok jam acara yang dimaafkan
   const notes: string[] = [];
   let blocked: string | null = null;
   for (const o of others.filter((x) => x.personId === person.id)) {
     const v = judgePair(mine, { teamName: o.ministry.teamType.name, ministryName: o.ministry.name, adhoc: !!o.ministry.teamType.eventId }, person.name);
     if (v.kind === "BLOCKED") blocked = blocked ?? v.message;
-    else if (v.kind === "ALLOWED") { (v.eventOnly ? eventOnlySeatIds : allowedSeatIds).add(o.id); notes.push(v.note); }
+    else if (v.kind === "ALLOWED") { allowedSeatIds.add(o.id); notes.push(v.note); }
   }
   const outside: OutsideSeat[] = others
     .filter((o) => o.personId && ebm.has(o.personId) && !o.ministry.teamType.eventId)
     .map((o) => ({ personId: o.personId!, name: o.person!.name, ministryName: o.ministry.name, teamName: o.ministry.teamType.name }));
   const ebmWarning = mine.adhoc ? null : ebmOutsideWarning({ personId: person.id, personIsEbm: ebm.has(person.id), seatTeamName: mine.teamName, others: outside });
-  return { blocked, allowedSeatIds, eventOnlySeatIds, notes, ebmWarning };
+  return { blocked, allowedSeatIds, notes, ebmWarning };
 }
 
-const withoutAllowed = (found: PersonConflict[], allowed: Set<string>, eventOnly: Set<string> = new Set()) =>
-  found.filter((c) => !(c.assignmentId && (allowed.has(c.assignmentId) || (eventOnly.has(c.assignmentId) && c.kind === "EVENT"))));
+const withoutAllowed = (found: PersonConflict[], allowed: Set<string>) => found.filter((c) => !(c.assignmentId && allowed.has(c.assignmentId)));
 
 /** `mirror`: ikut ubah kursi kembar di acara pasangan. `notify: false` mematikan notifikasi ke pelayan (untuk pekerjaan massal). */
 type AssignOpts = { mirror?: boolean; notify?: boolean };
@@ -157,7 +155,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
     const have = new Set(rows.map((r) => r.sourceId));
     for (const [mine, twin] of tw.twins) if (have.has(twin)) shadowed.add(mine);
   }
-  const found = withoutAllowed(foundAll, verdict.allowedSeatIds, verdict.eventOnlySeatIds); // merangkap yang dibolehkan bukan bentrok
+  const found = withoutAllowed(foundAll, verdict.allowedSeatIds); // merangkap yang dibolehkan bukan bentrok
 
   if (found.length) {
     if (!body.override) {
@@ -291,7 +289,7 @@ export async function suggestForSeat(u: AuthUser, eventId: string, assignmentId:
 
   const rows = people.map((p) => {
     const v = judgeAgainstEvent(seat, p, others, ebm);
-    const list = withoutAllowed(conflicts.get(p.id) ?? [], v.allowedSeatIds, v.eventOnlySeatIds).filter((c) => !(v.blocked && c.sameEvent));
+    const list = withoutAllowed(conflicts.get(p.id) ?? [], v.allowedSeatIds).filter((c) => !(v.blocked && c.sameEvent));
     return {
       id: p.id, name: p.name, title: p.title,
       services: servicesOf(p.ministries.map((m) => m.ministry), seat.ministryId),

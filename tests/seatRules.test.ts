@@ -39,10 +39,12 @@ test("PIC boleh merangkap pemusik (alat musik dan Singer), dari dua arah, dengan
   assert.equal(judgePair(singer, PIC, "Budi").kind, "ALLOWED");
 });
 
-test("Liturgos tidak ikut kelonggaran PIC; pemusik dan Liturgos tetap bentrok", () => {
-  assert.equal(judgePair(USHER, LITURGOS, "Budi").kind, "CONFLICT");
-  assert.equal(judgePair(LITURGOS, KEYS, "Budi").kind, "CONFLICT");
-  assert.equal(judgePair(seat("Penatalayan ibadah", "Bass"), seat("Penatalayan ibadah", "Gitar"), "Budi").kind, "CONFLICT");
+test("rangkap di luar kelonggaran PIC tetap boleh, hanya diberi catatan (bukan bentrok)", () => {
+  for (const [a, b] of [[USHER, LITURGOS], [LITURGOS, KEYS], [seat("Penatalayan ibadah", "Bass"), seat("Penatalayan ibadah", "Gitar")]] as const) {
+    const v = judgePair(a, b, "Budi");
+    assert.equal(v.kind, "ALLOWED");
+    assert.match(v.kind === "ALLOWED" ? v.note : "", /Budi merangkap/);
+  }
 });
 
 test("orang EBM tidak boleh merangkap Usher atau pemusik, dari dua arah", () => {
@@ -62,8 +64,10 @@ test("sesama posisi EBM boleh dirangkap satu orang, dengan catatan", () => {
   assert.equal(judgePair(seat("Tim EBM", "PIC EBM"), LCD, "Sari").kind, "ALLOWED");
 });
 
-test("pasangan lain tetap bentrok biasa (bisa ditembus Superadmin)", () => {
-  assert.equal(judgePair(LCD, PIC, "Sari").kind, "CONFLICT");
+test("beda kelompok petugas (mis. EBM dan PIC) boleh dirangkap, dengan catatan", () => {
+  const v = judgePair(LCD, PIC, "Sari");
+  assert.equal(v.kind, "ALLOWED");
+  assert.match(v.kind === "ALLOWED" ? v.note : "", /Sari merangkap PIC \(Pimpinan ibadah\) dan LCD \(Tim EBM\)/);
 });
 
 const other = (personId: string, name: string, ministryName: string, teamName: string) => ({ personId, name, ministryName, teamName });
@@ -123,11 +127,10 @@ test("setelah digabung: EBM tetap tidak boleh merangkap pemusik, PIC boleh meran
   assert.equal(judgePair(keys, LCD, "Sari").kind, "BLOCKED");
   assert.equal(judgePair(LCD, singer, "Sari").kind, "BLOCKED");
   assert.equal(judgePair(USHER, seat(PEN, "PIC"), "Budi").kind, "ALLOWED");
-  assert.equal(judgePair(USHER, seat(PEN, "Liturgos (WL)"), "Budi").kind, "CONFLICT");
-  assert.equal(judgePair(USHER, keys, "Budi").kind, "CONFLICT");
-  // PIC boleh merangkap pemusik; pemusik dengan Liturgos tetap bentrok biasa
+  assert.equal(judgePair(USHER, seat(PEN, "Liturgos (WL)"), "Budi").kind, "ALLOWED");
+  assert.equal(judgePair(USHER, keys, "Budi").kind, "ALLOWED");
   assert.equal(judgePair(keys, seat(PEN, "PIC"), "Budi").kind, "ALLOWED");
-  assert.equal(judgePair(keys, seat(PEN, "Liturgos (WL)"), "Budi").kind, "CONFLICT");
+  assert.equal(judgePair(keys, seat(PEN, "Liturgos (WL)"), "Budi").kind, "ALLOWED");
 });
 
 test("konfirmasi masuk kelompok EBM hanya untuk orang yang pertama kali melayani di EBM dan belum anggota", () => {
@@ -137,12 +140,11 @@ test("konfirmasi masuk kelompok EBM hanya untuk orang yang pertama kali melayani
   assert.equal(needsEbmGroupPrompt({ addsEbm: false, hasEbmNow: false, activeMember: false }), false); // yang ditambah bukan pelayanan EBM
 });
 
-test("tim khusus acara: orang yang sama boleh merangkap, hanya jam acara yang dimaafkan, dengan catatan", () => {
+test("tim khusus acara: orang yang sama boleh merangkap, dengan catatan", () => {
   const ad = { teamName: "Drama", ministryName: "PIC", adhoc: true };
   // lawan: kursi EBM biasa, yang biasanya melarang rangkapan, tidak lagi melarang bila salah satunya tim khusus
   const v = judgePair(ad, { teamName: "Tim EBM", ministryName: "Penghitung" }, "Anna");
   assert.equal(v.kind, "ALLOWED");
-  assert.ok(v.kind === "ALLOWED" && v.eventOnly === true);
   assert.match(v.kind === "ALLOWED" ? v.note : "", /Anna merangkap Penghitung \(Tim EBM\) dan PIC \(Drama\)/);
   // dua tim khusus
   assert.equal(judgePair(ad, { teamName: "Handmime", ministryName: "PIC", adhoc: true }, "Anna").kind, "ALLOWED");

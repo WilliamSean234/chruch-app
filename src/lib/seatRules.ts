@@ -5,6 +5,7 @@
  * - PIC boleh merangkap posisi pemusik (alat musik atau Singer, dan sebaliknya), tetap diberi catatan.
  * - Sesama posisi EBM boleh dirangkap oleh satu orang di acara yang sama, tetap diberi catatan.
  * - Orang yang bertugas di EBM tidak boleh merangkap Usher atau tim pemusik (dan sebaliknya).
+ * - Selain itu, satu orang boleh memegang beberapa posisi (juga beda kelompok petugas) di acara yang sama: bukan bentrok, hanya diberi catatan.
  * - Anggota EBM yang bertugas di luar EBM (pemusik, pimpinan ibadah, usher) sebaiknya hanya satu orang per acara (peringatan).
  *
  * Jenis tim dikenali dari namanya (tim paten dari seed: "Penatalayan ibadah", "Tim EBM", "Usher"; nama lama "Pimpinan ibadah" dan
@@ -46,15 +47,14 @@ export const isPic = (ministryName: string) => /^pic$/i.test(ministryName.trim()
 export type SeatRef = { teamName: string; ministryName: string; adhoc?: boolean };
 
 export type PairVerdict =
-  | { kind: "ALLOWED"; note: string; eventOnly?: boolean } // eventOnly: hanya jam acaranya yang boleh sama (latihan tetap tidak boleh bertumpuk)
-  | { kind: "BLOCKED"; message: string }
-  | { kind: "CONFLICT" };
+  | { kind: "ALLOWED"; note: string } // boleh merangkap; jam acara dan latihan acara yang sama tidak dihitung bentrok
+  | { kind: "BLOCKED"; message: string };
 
 /** Menilai dua kursi yang dipegang orang yang sama di acara yang sama. `mine` = kursi yang sedang diisi, `other` = kursi lain miliknya. */
 export function judgePair(mine: SeatRef, other: SeatRef, who: string): PairVerdict {
   // Tim tambahan khusus acara: satu orang boleh memegang beberapa posisi di acara yang sama (hanya diberi catatan, tanpa larangan).
   if (mine.adhoc || other.adhoc) {
-    return { kind: "ALLOWED", eventOnly: true, note: `${who} merangkap ${other.ministryName} (${other.teamName}) dan ${mine.ministryName} (${mine.teamName}) di acara ini.` };
+    return { kind: "ALLOWED", note: `${who} merangkap ${other.ministryName} (${other.teamName}) dan ${mine.ministryName} (${mine.teamName}) di acara ini.` };
   }
   const km = seatKind(mine.teamName, mine.ministryName);
   const ko = seatKind(other.teamName, other.ministryName);
@@ -79,7 +79,8 @@ export function judgePair(mine: SeatRef, other: SeatRef, who: string): PairVerdi
   if (km === "EBM" && (ko === "USHER" || ko === "PEMUSIK")) {
     return { kind: "BLOCKED", message: `${who} sudah bertugas sebagai ${other.ministryName} pada acara ini, jadi tidak boleh merangkap EBM (${mine.ministryName}). Orang yang bertugas di EBM tidak boleh merangkap Usher atau tim pemusik.` };
   }
-  return { kind: "CONFLICT" };
+  // Selebihnya (beda kelompok petugas, atau posisi lain): boleh merangkap, hanya diberi catatan.
+  return { kind: "ALLOWED", note: `${who} merangkap ${other.ministryName} (${other.teamName}) dan ${mine.ministryName} (${mine.teamName}) di acara ini.` };
 }
 
 /** Kursi yang dipegang anggota EBM di luar EBM, untuk menghitung batas satu orang per acara. */
