@@ -1,18 +1,20 @@
 import Link from "next/link";
 import { LiveTabBadge } from "@/components/ui/LiveBadges";
 
-export const SETTINGS_TABS: readonly { key: "impor" | "akun" | "daftar" | "profil" | "cadangan" | "log"; label: string; short: string; ready: boolean; superOnly?: boolean }[] = [
+export const SETTINGS_TABS: readonly { key: "impor" | "akun" | "daftar" | "profil" | "cadangan" | "log" | "akses"; label: string; short: string; ready: boolean; superOnly?: boolean }[] = [
   { key: "impor", short: "Impor", label: "Impor data", ready: true },
   { key: "akun", short: "Akun", label: "Kelola akun", ready: true },
   { key: "daftar", short: "Daftar", label: "Permintaan daftar", ready: true },
   { key: "profil", short: "Profil", label: "Profil gereja", ready: true },
   { key: "cadangan", short: "Backup", label: "Cadangan data", ready: true, superOnly: true },
   { key: "log", short: "Log", label: "Log aktivitas", ready: true, superOnly: true },
+  { key: "akses", short: "Akses", label: "Akses tab", ready: true, superOnly: true },
 ];
-export type SettingsTab = "impor" | "akun" | "daftar" | "profil" | "cadangan" | "log";
+export type SettingsTab = "impor" | "akun" | "daftar" | "profil" | "cadangan" | "log" | "akses";
 
-export default function SettingsTabs({ active, isSuper = false, pending = 0 }: { active: SettingsTab; isSuper?: boolean; pending?: number }) {
-  const tabs = SETTINGS_TABS.filter((t) => !t.superOnly || isSuper);
+/** `keys` = tab yang boleh dibuka pengguna ini (Superadmin: semua; role lain: yang dicentang Superadmin utama). */
+export default function SettingsTabs({ active, keys, pending = 0 }: { active: SettingsTab; keys: readonly SettingsTab[]; pending?: number }) {
+  const tabs = SETTINGS_TABS.filter((t) => keys.includes(t.key));
   // HP: tab dibagi rata selebar layar dengan label singkat (tanpa geser kiri-kanan). Layar lebar: label lengkap.
   return (
     <nav className="grid grid-cols-[repeat(var(--n),minmax(0,1fr))] gap-1 rounded-2xl border border-[var(--line)] bg-white p-1.5 md:flex md:gap-1.5 md:overflow-x-auto" style={{ "--n": tabs.length } as React.CSSProperties} aria-label="Menu pengaturan">

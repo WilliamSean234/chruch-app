@@ -326,6 +326,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "room.loan.cancel": how = str(p.peminjam) ? `Peminjam: ${p.peminjam}` : null; break;
     case "report.load.rule": how = str(p.sebelum) && str(p.sesudah) ? `${p.sebelum} → ${p.sesudah}` : null; break;
     case "backup.download": how = num(p.lembar) !== null ? `${p.lembar} lembar · ${p.baris ?? 0} baris` : null; break;
+    case "settings.access.update": how = `${roleText([p.role]) || str(p.role) || "Role"}: ${str(p.tabs) || "tanpa akses"}${num(p.sheets) ? `, ${p.sheets} sheet impor` : ""}`; break;
     case "church.profile.update": how = str(p.name) ? `Nama gereja: ${p.name}` : null; break;
     case "template.generate": {
       const bits = [num(p.created) !== null ? `${p.created} acara dibuat` : null, num(p.skipped) ? `${p.skipped} dilewati` : null].filter(Boolean);

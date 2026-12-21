@@ -18,7 +18,7 @@ import { syncTkiGroup } from "../tkiGroup";
  * (sel kosong tidak menghapus apa pun; komunitas, pelayanan, posisi tambahan, template slot, akun, dan anggota kelompok hanya bertambah).
  * Acara, penugasan, latihan, dan rapat tidak diimpor: semuanya dibuat lewat aplikasi.
  */
-export async function runImport(u: AuthUser, file: Buffer, mode: "preview" | "apply", update = false): Promise<ImportResult> {
+export async function runImport(u: AuthUser, file: Buffer, mode: "preview" | "apply", update = false, allowed?: ReadonlySet<string>): Promise<ImportResult> {
   const rep = new Report();
   const ctx: Ctx = { u, apply: mode === "apply", rep, update };
   let meta: Partial<ImportResult> = {};
@@ -30,6 +30,10 @@ export async function runImport(u: AuthUser, file: Buffer, mode: "preview" | "ap
   } catch (e) {
     console.error("[impor] gagal membaca Excel:", e);
     return base({ ok: false, fatal: "File tidak bisa dibaca. Pastikan formatnya .xlsx (bukan .xls atau .csv) dan tidak rusak." });
+  }
+  if (allowed) { // sheet kosong (hanya judul kolom, mis. dari template lengkap) tidak masalah; yang ada isinya dan tidak diizinkan menolak seluruh file
+    const denied = SHEET_LIST.filter((s) => parsed.found.has(s.key) && !allowed.has(s.key) && parsed.rows[s.key].length > 0).map((s) => s.label);
+    if (denied.length) return base({ ok: false, fatal: `Anda tidak boleh mengimpor sheet: ${denied.join(", ")}. Hapus sheet itu dari file, lalu coba lagi.`, unknownSheets: parsed.unknownSheets, retiredSheets: parsed.retiredSheets });
   }
   if (parsed.source) meta = { source: parsed.source, notes: parsed.notes };
   for (const key of parsed.found) rep.get(key).found = true;

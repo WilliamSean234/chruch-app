@@ -14,10 +14,13 @@ const DL_SHEETS = [
   ["TemplateAcara", "Template acara"], ["TemplateSlot", "Posisi template"], ["KelompokRapat", "Kelompok"], ["JabatanKelompok", "Jabatan"], ["AnggotaKelompok", "Anggota kelompok"],
 ] as const;
 
-export default function ImportPanel() {
+/** `allowedSheets` = sheet yang boleh dipakai pengguna ini (Superadmin: semua; role lain: yang dicentang Superadmin utama). */
+export default function ImportPanel({ allowedSheets }: { allowedSheets: readonly string[] }) {
+  const dlSheets = DL_SHEETS.filter(([key]) => allowedSheets.includes(key));
+  const limited = dlSheets.length < DL_SHEETS.length;
   const [file, setFile] = useState<File | null>(null);
   const [update, setUpdate] = useState(false); // false = Tambah saja, true = Tambah + perbarui
-  const [pick, setPick] = useState<Set<string>>(() => new Set(DL_SHEETS.map((x) => x[0])));
+  const [pick, setPick] = useState<Set<string>>(() => new Set(dlSheets.map((x) => x[0])));
   const [busy, setBusy] = useState<"" | "preview" | "apply">("");
   const [res, setRes] = useState<Result | null>(null);
   const [fail, setFail] = useState("");
@@ -46,7 +49,7 @@ export default function ImportPanel() {
   const totalUpd = found.reduce((n, s) => n + s.updated, 0);
   const totalSave = totalNew + totalUpd;
   const resUpdate = !!res && update; // hasil selalu dibuat dengan mode yang sedang dipilih (mengganti mode mengosongkan hasil)
-  const allPicked = pick.size === DL_SHEETS.length;
+  const allPicked = pick.size === dlSheets.length;
   const togglePick = (key: string) => setPick((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const chooseMode = (u: boolean) => { if (u === update) return; setUpdate(u); setRes(null); setAgree(false); setFail(""); };
   const done = res?.mode === "apply";
@@ -68,6 +71,11 @@ export default function ImportPanel() {
         <p className="mt-1 max-w-3xl text-sm font-medium text-[var(--ink-2)]">
           Bagikan template ke para pengisi (tiap orang hanya mengisi sheet bagiannya). Satu sheet saja boleh diunggah, misalnya hanya Orang.
         </p>
+        {limited && (
+          <p className="mt-2 max-w-3xl rounded-xl bg-[var(--primary-soft)] px-3 py-2 text-xs font-bold text-[var(--primary-ink)]">
+            {dlSheets.length ? `Sheet yang boleh Anda impor: ${dlSheets.map((x) => x[1]).join(", ")}. Sheet lain di file akan ditolak.` : "Anda belum diberi akses ke sheet mana pun. Hubungi Superadmin."}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap gap-2.5">
           <a className={`${btnGhost} inline-flex items-center`} href="/template-impor-gereja.xlsx" download>Template kosong</a>
           <a className={`${btnGhost} inline-flex items-center`} href="/contoh-data-gereja.xlsx" download>Contoh terisi</a>
@@ -76,7 +84,7 @@ export default function ImportPanel() {
           <h3 className="text-sm font-extrabold">Atau unduh data saat ini</h3>
           <p className="mt-0.5 text-xs font-medium text-[var(--ink-2)]">Formatnya sama dengan template, jadi bisa diedit lalu diunggah lagi. Kata sandi tidak ikut.</p>
           <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Sheet yang diunduh">
-            {DL_SHEETS.map(([key, label]) => (
+            {dlSheets.map(([key, label]) => (
               <button key={key} type="button" aria-pressed={pick.has(key)} onClick={() => togglePick(key)}
                 className={`rounded-full border px-3 py-1 text-xs font-bold ${pick.has(key) ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[#D0D3E8] bg-white text-[var(--ink-2)]"}`}>
                 {pick.has(key) ? "✓ " : ""}{label}
@@ -85,14 +93,14 @@ export default function ImportPanel() {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
-              {allPicked ? "Semua sheet dipilih" : `${pick.size} dari ${DL_SHEETS.length} sheet`}
-              <button type="button" className="font-bold text-[var(--primary-ink)] underline" onClick={() => setPick(pick.size > 0 ? new Set() : new Set(DL_SHEETS.map((x) => x[0])))}>
+              {allPicked ? "Semua sheet dipilih" : `${pick.size} dari ${dlSheets.length} sheet`}
+              <button type="button" className="font-bold text-[var(--primary-ink)] underline" onClick={() => setPick(pick.size > 0 ? new Set() : new Set(dlSheets.map((x) => x[0])))}>
                 {pick.size > 0 ? "Kosongkan" : "Pilih semua"}
               </button>
             </span>
             {pick.size > 0 ? (
               <a className={`${btnGhost} inline-flex items-center`} download
-                href={`/api/v1/import/export${allPicked ? "" : `?sheets=${DL_SHEETS.map((x) => x[0]).filter((x) => pick.has(x)).join(",")}`}`}>Unduh data saat ini</a>
+                href={`/api/v1/import/export${allPicked ? "" : `?sheets=${dlSheets.map((x) => x[0]).filter((x) => pick.has(x)).join(",")}`}`}>Unduh data saat ini</a>
             ) : (
               <span className="text-xs font-bold text-[#a12b2b]">Pilih minimal satu sheet.</span>
             )}

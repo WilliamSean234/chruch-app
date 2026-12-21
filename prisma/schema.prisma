@@ -193,6 +193,8 @@ model Role {
   name         String
   isSuperadmin Boolean          @default(false) // bypass semua permission
   maxAccounts  Int? // batas jumlah akun aktif pemegang role ini (kosong = tanpa batas); diatur Superadmin utama. Superadmin dikunci di kode (2)
+  /// Tab Pengaturan yang boleh dibuka role ini beserta sheet impor yang boleh dipakai: { tabs: ["impor", "profil"], sheets: ["Orang", ...] }. Kosong = tanpa akses. Diatur Superadmin utama (lib/settingsAccess).
+  settingsAccess Json?
   permissions  RolePermission[]
   users        UserRole[]
 

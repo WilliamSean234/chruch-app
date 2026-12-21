@@ -23,6 +23,7 @@ import { initials, ROLE_LABEL } from "@/lib/ui";
 import BrandMark from "@/components/ui/BrandMark";
 import RenunganPopup from "@/components/devotions/RenunganPopup";
 import { todayUnread } from "@/lib/devotions";
+import { settingsAccess } from "@/lib/settingsAccess";
 
 export type NavKey = "saya" | "profil" | "kalender" | "renungan" | "jadwal" | "lagu" | "rapat" | "kelompok" | "template" | "orang" | "ruangan" | "notifikasi" | "log" | "pengaturan";
 
@@ -47,7 +48,7 @@ const ICONS: Record<NavKey, React.ReactNode> = {
 };
 
 /** Menu; `ready: false` = halamannya belum dibuat, tampil redup. */
-const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u: AuthUser, inGroup: boolean, scheduler: boolean, library: boolean, ebm: boolean) => boolean }[] = [
+const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u: AuthUser, inGroup: boolean, scheduler: boolean, library: boolean, ebm: boolean, settings: boolean) => boolean }[] = [
   { key: "saya", label: "Jadwal saya", href: "/saya", ready: true, show: (u) => can(u, "schedule.read-own") && !!u.personId },
   { key: "kalender", label: "Kalender", href: "/", ready: true, show: (u) => can(u, "calendar.read") },
   { key: "renungan", label: "Renungan", href: "/renungan", ready: true, show: () => true },
@@ -61,7 +62,7 @@ const NAV: { key: NavKey; label: string; href: string; ready: boolean; show: (u:
   { key: "notifikasi", label: "Notifikasi", href: "/notifikasi", ready: true, show: () => true },
   // Pengawas: hanya membaca log. Superadmin membukanya lewat tab Log di Pengaturan.
   { key: "log", label: "Log aktivitas", href: "/log", ready: true, show: (u) => can(u, "audit.read") && !can(u, "user.manage") },
-  { key: "pengaturan", label: "Pengaturan", href: "/pengaturan", ready: true, show: (u) => can(u, "user.manage") },
+  { key: "pengaturan", label: "Pengaturan", href: "/pengaturan", ready: true, show: (u, _g, _s, _l, _e, settings) => can(u, "user.manage") || settings }, // role lain hanya bila Superadmin utama memberi akses tab
 ];
 
 export async function currentUser(): Promise<AuthUser> {
@@ -82,7 +83,8 @@ export async function visibleNav(user: AuthUser) {
   const scheduler = can(user, "event.write") || can(user, "master.write") ? true : await canScheduleInAnyGroup(user);
   const library = can(user, "event.write") ? true : await canOpenLibrary(user);
   const ebm = (await ebmMemberTeamIds(user)).length > 0 || (await committeeEventIds(user)).length > 0; // orang EBM atau panitia acara
-  const items = NAV.filter((n) => n.show(user, inGroup, scheduler, library, ebm));
+  const settings = can(user, "user.manage") ? true : (await settingsAccess(user)).tabs.size > 0;
+  const items = NAV.filter((n) => n.show(user, inGroup, scheduler, library, ebm, settings));
   // Penanda angka: Pengaturan = permintaan daftar akun yang menunggu; Jadwal acara = permintaan pengganti dari pelayan yang menunggu.
   const counts = await badgeCounts(user);
   return items.map((n) => ({

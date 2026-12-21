@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { audit } from "./audit";
 import { notFound } from "./errors";
-import { requirePermission, type AuthUser } from "./rbac";
+import type { AuthUser } from "./rbac";
+import { requireSettingsTab } from "./settingsAccess";
 
 /** Profil gereja: nama dan kontak yang tampil di menu samping serta kop cetak notulen. */
 export const DEFAULT_TAGLINE = "Penjadwalan gereja";
@@ -23,7 +24,7 @@ export async function getChurchProfile(tenantId: string): Promise<ChurchProfile>
 }
 
 export async function updateChurchProfile(u: AuthUser, b: z.infer<typeof churchProfileBody>) {
-  requirePermission(u, "user.manage");
+  await requireSettingsTab(u, "profil");
   await prisma.tenant.update({ where: { id: u.tenantId }, data: { name: b.name, tagline: b.tagline ?? null, address: b.address ?? null, phone: b.phone ?? null } });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "church.profile.update", entity: "Tenant", entityId: u.tenantId, payload: { name: b.name } });
   return getChurchProfile(u.tenantId);
