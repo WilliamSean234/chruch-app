@@ -84,7 +84,12 @@ export default function ImportPanel() {
             ))}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--ink-2)]">{allPicked ? "Semua sheet dipilih" : `${pick.size} dari ${DL_SHEETS.length} sheet`}</span>
+            <span className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+              {allPicked ? "Semua sheet dipilih" : `${pick.size} dari ${DL_SHEETS.length} sheet`}
+              <button type="button" className="font-bold text-[var(--primary-ink)] underline" onClick={() => setPick(pick.size > 0 ? new Set() : new Set(DL_SHEETS.map((x) => x[0])))}>
+                {pick.size > 0 ? "Kosongkan" : "Pilih semua"}
+              </button>
+            </span>
             {pick.size > 0 ? (
               <a className={`${btnGhost} inline-flex items-center`} download
                 href={`/api/v1/import/export${allPicked ? "" : `?sheets=${DL_SHEETS.map((x) => x[0]).filter((x) => pick.has(x)).join(",")}`}`}>Unduh data saat ini</a>
