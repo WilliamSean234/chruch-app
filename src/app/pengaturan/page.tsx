@@ -12,7 +12,7 @@ import BackupPanel from "@/components/settings/BackupPanel";
 import { lastBackupInfo } from "@/lib/backup";
 import { stickyPage } from "@/components/ui/sticky";
 import { getChurchProfile } from "@/lib/church";
-import { isSuperadmin } from "@/lib/rbac";
+import { can, isSuperadmin } from "@/lib/rbac";
 import { isOwnerUser, listRoleAccess, settingsAccess } from "@/lib/settingsAccess";
 import { canTab, importSheets } from "@/lib/settingsAccessRules";
 
@@ -22,19 +22,19 @@ export default async function PengaturanPage({ searchParams }: { searchParams: P
   const sup = isSuperadmin(u);
   const owner = await isOwnerUser(u);
   // Superadmin: semua tab (Akses tab hanya Superadmin utama). Role lain: hanya tab yang dicentang untuk role-nya.
-  const keys = SETTINGS_TABS.filter((t) => t.ready && (t.key === "akses" ? owner : sup ? true : t.key === "impor" || t.key === "profil" ? canTab(access, t.key) : false)).map((t) => t.key);
+  const keys = SETTINGS_TABS.filter((t) => t.ready && (t.key === "akses" ? owner : sup ? true : t.key === "impor" || t.key === "profil" || t.key === "daftar" ? canTab(access, t.key) : false)).map((t) => t.key);
   if (!keys.length) redirect("/");
   const q = (await searchParams).tab;
   const tab: SettingsTab = keys.find((k) => k === q) ?? (keys.includes("impor") ? "impor" : keys[0]!);
-  const pending = sup ? await pendingCount(u.tenantId) : 0;
+  const pending = keys.includes("daftar") ? await pendingCount(u.tenantId) : 0;
   return (
-    <AppShell active="pengaturan" title="Pengaturan" subtitle={sup ? "Impor data, akun, dan catatan aktivitas" : "Impor data dan profil gereja"}>
+    <AppShell active="pengaturan" title="Pengaturan" subtitle={sup ? "Impor data, akun, dan catatan aktivitas" : "Bagian yang diberikan Superadmin"}>
       {/* Tab menempel di bawah header; filter di tiap panel menempel tepat di bawah tab (74px = tinggi bar tab). */}
       <div className={`${stickyPage} !z-[25]`}><SettingsTabs active={tab} keys={keys} pending={pending} /></div>
       <div style={{ "--stick-top": "74px" } as React.CSSProperties}>
         {tab === "impor" && <ImportPanel allowedSheets={importSheets(access)} />}
         {tab === "akun" && <AccountsPanel selfId={u.userId} isSuper={sup} />}
-        {tab === "daftar" && <RegistrationsPanel />}
+        {tab === "daftar" && <RegistrationsPanel isSuper={sup} canCreatePerson={can(u, "person.manage")} />}
         {tab === "log" && <AuditPanel />}
         {tab === "cadangan" && <BackupPanel last={await lastBackupInfo(u.tenantId)} />}
         {tab === "profil" && <ChurchProfilePanel initial={await getChurchProfile(u.tenantId)} />}

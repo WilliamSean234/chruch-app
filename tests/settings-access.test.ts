@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALL_ACCESS, canTab, cleanAccess, importSheets, mergeAccess } from "../src/lib/settingsAccessRules";
+import { ALL_ACCESS, canTab, cleanAccess, importSheets, mergeAccess, registrationRolesAllowed } from "../src/lib/settingsAccessRules";
 
 test("cleanAccess membuang nilai tak dikenal, duplikat, dan sheet Akun", () => {
   const a = cleanAccess({ tabs: ["impor", "impor", "akun", 5], sheets: ["Orang", "Orang", "Akun", "Foo"] });
@@ -24,4 +24,14 @@ test("Superadmin boleh semua sheet termasuk Akun", () => {
   assert.equal(canTab(ALL_ACCESS, "impor"), true);
   assert.ok(importSheets(ALL_ACCESS).includes("Akun"));
   assert.equal(importSheets(ALL_ACCESS).length, 11);
+});
+
+test("Permintaan daftar bisa diberikan, tetapi pemegangnya hanya boleh memberi role Pelayan atau tanpa role", () => {
+  assert.deepEqual(cleanAccess({ tabs: ["daftar", "akun"], sheets: [] }), { tabs: ["daftar"], sheets: [] });
+  assert.equal(canTab(mergeAccess([{ tabs: ["daftar"], sheets: [] }]), "daftar"), true);
+  assert.equal(registrationRolesAllowed([]), true);
+  assert.equal(registrationRolesAllowed(["PELAYAN"]), true);
+  assert.equal(registrationRolesAllowed(["PELAYAN", "PENJADWAL"]), false);
+  assert.equal(registrationRolesAllowed(["PETUGAS_ABSEN"]), false);
+  assert.equal(registrationRolesAllowed(["SUPERADMIN"]), false);
 });

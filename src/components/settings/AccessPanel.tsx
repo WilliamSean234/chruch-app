@@ -54,7 +54,7 @@ export default function AccessPanel({ initial }: { initial: Record<string, RoleA
             <button key={t.key} type="button" aria-pressed={cur.tabs.includes(t.key)} onClick={() => toggleTab(t.key)} className={chip(cur.tabs.includes(t.key))}>{t.label}</button>
           ))}
         </div>
-        <p className="mt-1.5 text-xs font-medium text-[var(--ink-2)]">Kelola akun, Permintaan daftar, Cadangan data, dan Log aktivitas tetap khusus Superadmin.</p>
+        <p className="mt-1.5 text-xs font-medium text-[var(--ink-2)]">Kelola akun, Cadangan data, dan Log aktivitas tetap khusus Superadmin. Pemegang Permintaan daftar hanya bisa memberi akun tanpa role atau Pelayan.</p>
       </div>
 
       {cur.tabs.includes("impor") && (

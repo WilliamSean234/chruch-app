@@ -2,13 +2,14 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./prisma";
-import { ApiError, badRequest, conflict, notFound } from "./errors";
+import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { nameKey } from "./names";
 import { rankMatches } from "./personMatch";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { createAccountForPerson } from "./accounts";
 import { audit } from "./audit";
-import type { AuthUser } from "./rbac";
+import { isSuperadmin, type AuthUser } from "./rbac";
+import { registrationRolesAllowed } from "./settingsAccessRules";
 import { PASSWORD_MIN } from "./passwordRules";
 import { mailConfigured } from "./mailer";
 import { afterResponse, notifyUsers } from "./notify";
@@ -132,6 +133,7 @@ export const approveBody = z.object({
 
 /** Setujui: buat akun dari data permintaan dan tautkan ke orang yang sudah ada (atau yang baru dibuat admin). */
 export async function approveRegistration(u: AuthUser, id: string, b: z.infer<typeof approveBody>) {
+  if (!isSuperadmin(u) && !registrationRolesAllowed(b.roleCodes)) throw forbidden("Anda hanya boleh memberi akun tanpa role atau dengan role Pelayan. Role lain diatur Superadmin di Kelola akun.");
   if (mailConfigured()) {
     const pre = await prisma.registrationRequest.findFirst({ where: { id, tenantId: u.tenantId }, select: { emailVerifiedAt: true, status: true } });
     if (pre && pre.status === "PENDING" && !pre.emailVerifiedAt) throw conflict("Email pendaftar belum diverifikasi. Minta pendaftar membuka tautan di emailnya; email bisa dikirim ulang dari halaman Daftar.");

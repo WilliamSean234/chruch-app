@@ -24,9 +24,14 @@ const ROLES = [
   { code: "PETUGAS_ABSEN", label: "Petugas absen", hint: "Mengisi kehadiran acara yang ditugaskan kepadanya." },
   { code: "PENJADWAL", label: "Penjadwal", hint: "Membuat dan menerbitkan jadwal." },
 ];
+/** Yang bukan Superadmin hanya boleh memberi akun tanpa role atau dengan role Pelayan (dipaksa juga di server). */
+const DELEGATE_ROLES = [
+  { code: "NONE", label: "Anggota biasa", hint: "Melihat kalender dan jadwalnya sendiri." },
+  { code: "PELAYAN", label: "Pelayan", hint: "Melihat kalender dan jadwalnya sendiri." },
+];
 
 /** Tab "Permintaan daftar" di Pengaturan: orang yang mendaftar sendiri lewat halaman Daftar menunggu persetujuan admin. */
-export default function RegistrationsPanel() {
+export default function RegistrationsPanel({ isSuper = true, canCreatePerson = true }: { isSuper?: boolean; canCreatePerson?: boolean }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("PENDING");
   const search = useDebounced(q.trim());
@@ -88,13 +93,14 @@ export default function RegistrationsPanel() {
         <Pager page={list.page} pageSize={list.pageSize} total={list.total} onPage={list.setPage} onPageSize={list.setPageSize} noun="permintaan" />
       </section>
 
-      {approve && <ApproveDialog req={approve} onClose={() => setApprove(null)} onDone={(m) => { setApprove(null); setMsg(m); list.reload(); }} />}
+      {approve && <ApproveDialog req={approve} isSuper={isSuper} canCreatePerson={canCreatePerson} onClose={() => setApprove(null)} onDone={(m) => { setApprove(null); setMsg(m); list.reload(); }} />}
       {reject && <RejectDialog req={reject} onClose={() => setReject(null)} onDone={(m) => { setReject(null); setMsg(m); list.reload(); }} />}
     </div>
   );
 }
 
-function ApproveDialog({ req, onClose, onDone }: { req: Row; onClose: () => void; onDone: (msg: string) => void }) {
+function ApproveDialog({ req, isSuper, canCreatePerson, onClose, onDone }: { req: Row; isSuper: boolean; canCreatePerson: boolean; onClose: () => void; onDone: (msg: string) => void }) {
+  const roleList = isSuper ? ROLES : DELEGATE_ROLES;
   const [picked, setPicked] = useState<Cand | null>(null);
   const [similar, setSimilar] = useState<Cand[] | null>(null);
   const [taken, setTaken] = useState<{ id: string; name: string; email: string; isActive: boolean }[]>([]);
@@ -189,7 +195,7 @@ function ApproveDialog({ req, onClose, onDone }: { req: Row; onClose: () => void
               </div>
             )}
 
-            {creating
+            {!canCreatePerson ? null : creating
               ? <NewPersonInline initialName={req.name} onCancel={() => setCreating(false)} onCreated={(p) => { setPicked({ id: p.id, name: `${p.title ? p.title + " " : ""}${p.name}`, sub: "Baru dibuat" }); setCreating(false); }} />
               : <button type="button" onClick={() => setCreating(true)} className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B9BDDA] px-3 text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f6f7fe]">
                   ＋ Belum ada di data orang: buat “{req.name}”
@@ -206,9 +212,9 @@ function ApproveDialog({ req, onClose, onDone }: { req: Row; onClose: () => void
           </div>
         )}
 
-        <Field label="Akses akun" hint={ROLES.find((r) => r.code === role)?.hint + " Role lain (Admin Tim, Superadmin) diatur nanti di Kelola akun."}>
+        <Field label="Akses akun" hint={roleList.find((r) => r.code === role)?.hint + (isSuper ? " Role lain (Admin Tim, Superadmin) diatur nanti di Kelola akun." : " Role lain diatur Superadmin.")}>
           <select value={role} onChange={(e) => setRole(e.target.value)} className={inputCls}>
-            {ROLES.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+            {roleList.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
           </select>
         </Field>
         {err && <p role="alert" className="text-sm font-semibold text-[#9B1C1C]">{err}</p>}
