@@ -134,11 +134,13 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const seatEditable = (s: Seat) => teamEditable(s.teamTypeId);
   /** Mewajibkan atau membebaskan peserta sesi latihan: tim EBM oleh orang EBM; tim lain oleh pengatur latihan sesuai timnya. */
   const partEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.rehearsal && inScope(teamTypeId));
-  /** "Wajib: Andi, Budi" untuk daftar sesi. */
+  /** "Penatalayan ibadah 12/15 · Panitia 3/3" untuk daftar sesi: per tim, yang wajib hadir dari seluruh orang di tim itu. */
   const sessionWho = (ids: string[]) => {
-    const names = (reh?.participants ?? []).filter((p) => ids.includes(p.assignmentId)).map((p) => p.person.name);
-    if (names.length === 0) return "Tidak ada peserta wajib";
-    return `Wajib (${names.length}): ${names.length > 5 ? `${names.slice(0, 5).join(", ")} +${names.length - 5}` : names.join(", ")}`;
+    const parts = (reh?.participants ?? []) as { teamTypeId: string; assignmentId: string }[];
+    const groups = ((d?.teams ?? []) as { teamTypeId: string; name: string }[])
+      .map((t) => { const all = parts.filter((p) => p.teamTypeId === t.teamTypeId); return { name: t.name, n: all.filter((p) => ids.includes(p.assignmentId)).length, total: all.length }; })
+      .filter((g) => g.n > 0);
+    return groups.length ? groups.map((g) => `${g.name} ${g.n}/${g.total}`).join(" · ") : "Tidak ada peserta wajib";
   };
   /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM orang EBM. */
   const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent);
@@ -905,7 +907,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     <span>{WEEKDAYS[new Date(`${ymd(s.startsAt)}T00:00:00Z`).getUTCDay()]}<br /><span className="text-[17px] font-extrabold text-[var(--ink)]">{ymd(s.startsAt).slice(8)}</span></span>
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col leading-tight">
-                    <span className="text-sm font-bold">{isGladiKind(s.kind) ? kindName(s.kind) : `Latihan ke-${s.seq}${s.teamLabel ? ` · ${s.teamLabel}` : ""}`}{d && !(new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime()) && <span className="ml-2 rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(s.startsAt), ymd(d.startsAt))}</span>}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
+                    <span className="text-sm font-bold">{isGladiKind(s.kind) ? kindName(s.kind) : `Latihan ke-${s.seq}`}{d && !(new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime()) && <span className="ml-2 whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(s.startsAt), ymd(d.startsAt))}</span>}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
                     <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.external ? `Di luar gereja: ${s.room.name}` : s.room.name}</span>
                     <span className="text-xs font-semibold text-[var(--ink-2)]">{isGladiKind(s.kind) ? "Gladi" : sessionWho(s.participantIds)}</span>
                     {s.shared && d?.pair && <span className="text-xs font-semibold text-[#1B6B34]">Juga berlaku untuk {d.pair.title}</span>}
