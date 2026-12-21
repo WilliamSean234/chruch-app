@@ -9,6 +9,7 @@ export type SheetResult = {
   found: boolean;
   total: number;
   created: number;
+  updated: number; // mode perbarui: baris yang mengubah data yang sudah ada
   skipped: number;
   errors: { row: number; message: string }[];
   notes: { row: number; message: string }[];
@@ -48,21 +49,25 @@ export type SheetKey = (typeof SHEET_LIST)[number]["key"];
 export const COLS: Record<SheetKey, Record<string, string>> = {
   Pilihan: { position: "Posisi di gereja", cg: "Kelompok CG", community: "Komunitas", team: "Tim pelayanan" },
   Pelayanan: { team: "Tim", name: "Pelayanan", rehearsal: "Wajib latihan", bandOnly: "Khusus band" },
-  Ruangan: { name: "Nama ruangan", floor: "Lantai", active: "Aktif" },
-  Orang: { title: "Gelar", name: "Nama", nickname: "Nama panggilan", birth: "Tanggal lahir", gender: "JK", position: "Posisi di gereja", cg: "Kelompok CG", community: "Komunitas", origin: "Asal", originChurch: "Gereja asal", ministries: "Pelayanan" },
+  Ruangan: { name: "Nama ruangan", floor: "Lantai", active: "Aktif", external: "Di luar gedung" },
+  Orang: { title: "Gelar", name: "Nama", nickname: "Nama panggilan", birth: "Tanggal lahir", gender: "JK", position: "Posisi di gereja", cg: "Kelompok CG", community: "Komunitas", origin: "Asal", originChurch: "Gereja asal", ministries: "Pelayanan", extraPositions: "Posisi tambahan" },
   CGLeader: { cg: "Kelompok CG", person: "Nama leader" },
   Akun: { person: "Nama orang", email: "Email", role: "Role", team: "Tim yang dikelola" },
-  TemplateAcara: { name: "Nama template", pattern: "Pola", day: "Hari", nth: "Minggu ke", start: "Jam mulai", dur: "Durasi menit", room: "Ruangan", mode: "Mode kehadiran", community: "Komunitas daftar nama" },
+  TemplateAcara: { name: "Nama template", pattern: "Pola", day: "Hari", nth: "Minggu ke", start: "Jam mulai", dur: "Durasi menit", room: "Ruangan", mode: "Mode kehadiran", community: "Komunitas daftar nama", skip: "Minggu dilewati", audience: "Khusus komunitas", locked: "Dikunci", owner: "Kelompok pengelola", schedulerEdit: "Penjadwal boleh ubah" },
   TemplateSlot: { tpl: "Nama template", ministry: "Pelayanan", count: "Jumlah kursi", rehearsal: "Wajib latihan" },
-  KelompokRapat: { name: "Nama kelompok", quorum: "Kuorum" },
-  JabatanKelompok: { group: "Kelompok", name: "Jabatan", seats: "Jumlah orang", schedule: "Boleh menjadwalkan rapat", write: "Boleh menulis notulen", finalize: "Boleh memfinalkan notulen", manage: "Boleh mengatur anggota" },
+  KelompokRapat: { name: "Nama kelompok", quorum: "Kuorum", autoPositions: "Posisi terhubung" },
+  JabatanKelompok: { group: "Kelompok", name: "Jabatan", seats: "Jumlah orang", schedule: "Boleh menjadwalkan rapat", write: "Boleh menulis notulen", finalize: "Boleh memfinalkan notulen", manage: "Boleh mengatur anggota", scheduleEvents: "Boleh menjadwalkan acara" },
   AnggotaKelompok: { group: "Kelompok", person: "Nama orang", positions: "Jabatan" },
 };
 
 /** Kolom yang boleh tidak ada di file lama (dianggap kosong). Kolom baru ditambahkan di sini supaya template lama tetap bisa diimpor. */
 export const OPTIONAL_COLS: Partial<Record<SheetKey, string[]>> = {
-  JabatanKelompok: ["seats"], Orang: ["nickname"], Ruangan: ["floor"], Pelayanan: ["bandOnly"],
+  JabatanKelompok: ["seats", "scheduleEvents"], Orang: ["nickname", "extraPositions"], Ruangan: ["floor", "external"], Pelayanan: ["bandOnly"],
+  TemplateAcara: ["skip", "audience", "locked", "owner", "schedulerEdit"], KelompokRapat: ["autoPositions"],
 };
+
+/** Isi sel yang tidak ada di baris dengan teks kosong (file lama tanpa kolom baru, atau baris dari kuesioner). */
+export const val = (r: Row, id: string) => (r.v[id] ?? "").trim();
 
 /**
  * Sheet yang dulu ada di template tetapi sudah dihapus: acara, penugasan, latihan, dan rapat sekarang dibuat lewat aplikasi.
@@ -125,17 +130,25 @@ export function parseInt0(s: string): number | null {
 export class Report {
   private m = new Map<string, SheetResult>();
   constructor() {
-    for (const s of SHEET_LIST) this.m.set(s.key, { key: s.key, label: s.label, found: false, total: 0, created: 0, skipped: 0, errors: [], notes: [] });
+    for (const s of SHEET_LIST) this.m.set(s.key, { key: s.key, label: s.label, found: false, total: 0, created: 0, updated: 0, skipped: 0, errors: [], notes: [] });
   }
   get(key: string) { return this.m.get(key)!; }
   list() { return SHEET_LIST.map((s) => this.m.get(s.key)!); }
   seen(key: string) { this.get(key).total++; }
   ok(key: string) { this.get(key).created++; }
+  /** Mode perbarui: baris mengubah data yang sudah ada; msg memuat apa yang berubah. */
+  upd(key: string, row: number, msg: string) { const s = this.get(key); s.updated++; s.notes.push({ row, message: msg }); }
   skip(key: string, row: number, msg: string) { const s = this.get(key); s.skipped++; s.notes.push({ row, message: msg }); }
   err(key: string, row: number, msg: string) { this.get(key).errors.push({ row, message: msg }); }
   note(key: string, row: number, msg: string) { this.get(key).notes.push({ row, message: msg }); }
   /** Baris yang tadinya dianggap berhasil ternyata gagal saat ditulis. */
-  fail(key: string, row: number, msg: string) { const s = this.get(key); if (s.created > 0) s.created--; s.errors.push({ row, message: msg }); }
+  fail(key: string, row: number, msg: string) { const s = this.get(key); if (s.created > 0) s.created--; else if (s.updated > 0) s.updated--; s.errors.push({ row, message: msg }); }
 }
 
-export type Ctx = { u: AuthUser; apply: boolean; rep: Report };
+/** `update` = mode perbarui: data yang sudah ada diisi ulang dari file (sel kosong tidak menghapus apa pun). */
+export type Ctx = { u: AuthUser; apply: boolean; rep: Report; update?: boolean };
+
+/** Tampilan nilai di catatan perubahan. */
+export const show = (v: string | number | boolean | null | undefined) => (v === null || v === undefined || v === "" ? "kosong" : v === true ? "Ya" : v === false ? "Tidak" : String(v));
+/** Satu perubahan untuk catatan: "Posisi: Jemaat → Pendeta". Beberapa perubahan digabung dengan "; ". */
+export const chg = (label: string, from: string | number | boolean | null | undefined, to: string | number | boolean | null | undefined) => `${label}: ${show(from)} → ${show(to)}`;

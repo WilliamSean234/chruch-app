@@ -157,3 +157,86 @@ test("Nama lama \"Admin Tim\" di file Excel yang sudah beredar tetap dikenali se
   assert.equal(sheet("AnggotaKelompok").created, 2); // orang ketiga ditolak: jabatan penuh
   assert.equal(sheet("AnggotaKelompok").errors.length, 1);
 });
+
+// ───────── posisi terhubung, hak menjadwalkan acara, dan mode perbarui ─────────
+type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const JBE = (n: number, group: string, name: string, v: Record<string, string> = {}) => row(n, { group, name, seats: "", schedule: "", write: "", finalize: "", manage: "", scheduleEvents: "", ...v });
+const withPositions = (st: MasterState) => { (st.M as unknown as Any).positions = new Map([["pendeta", { id: "pos-pdt", name: "Pendeta", isNew: false }]]); };
+const existing = (gs: GroupState, over: Any = {}) => {
+  const ketua = { id: "pos-k", name: "Ketua", isNew: false, sortOrder: 1, seats: null, caps: { schedule: false, write: false, finalize: false, manage: false }, events: false };
+  gs.groups.set("majelis", {
+    id: "g1", name: "Majelis", isNew: false, deleted: false, quorum: 50, sortOrder: 1, autoPositionIds: [],
+    positions: new Map([["ketua", ketua]]),
+    members: new Map([
+      ["p1", { id: "m1", personId: "p1", name: "Setia Budi", isNew: false, left: false, positionIds: ["pos-k"] }],
+      ["p2", { id: "m2", personId: "p2", name: "Maria Susanti", isNew: false, left: false, positionIds: ["pos-k"] }],
+    ]),
+    ...over,
+  });
+  return ketua;
+};
+
+test("posisi terhubung dan hak menjadwalkan acara dibaca untuk kelompok dan jabatan baru; posisi yang salah ditolak", () => {
+  const { st, ctx, gs, sheet } = setup();
+  withPositions(st);
+  stageGroups(ctx, st, gs, {
+    KelompokRapat: [row(4, { name: "Pendeta", quorum: "", autoPositions: "Pendeta" }), row(5, { name: "Lain", quorum: "", autoPositions: "Tidak Ada" })],
+    JabatanKelompok: [JBE(4, "Pendeta", "Koordinator", { scheduleEvents: "Ya" })],
+    AnggotaKelompok: [],
+  });
+  const g = gs.groups.get("pendeta")!;
+  assert.deepEqual(g.autoPositionIds, ["pos-pdt"]);
+  assert.equal(g.autoChanged, true);
+  assert.equal(g.positions.get("koordinator")!.events, true);
+  assert.match(sheet("KelompokRapat").errors[0].message, /Posisi terhubung "Tidak Ada"/);
+});
+
+test("mode perbarui: kuorum dan posisi terhubung kelompok lama berubah; kuorum kosong dibiarkan", () => {
+  const { st, ctx, gs, sheet } = setup();
+  ctx.update = true;
+  withPositions(st);
+  existing(gs);
+  stageGroups(ctx, st, gs, { KelompokRapat: [row(4, { name: "Majelis", quorum: "70", autoPositions: "Pendeta" })], JabatanKelompok: [], AnggotaKelompok: [] });
+  const g = gs.groups.get("majelis")!;
+  assert.equal(g.quorum, 70);
+  assert.deepEqual(g.autoPositionIds, ["pos-pdt"]);
+  assert.equal(g.dirty, true);
+  assert.equal(g.autoChanged, true);
+  assert.equal(sheet("KelompokRapat").updated, 1);
+
+  const b = setup();
+  b.ctx.update = true;
+  existing(b.gs);
+  stageGroups(b.ctx, b.st, b.gs, { KelompokRapat: [row(4, { name: "Majelis", quorum: "", autoPositions: "" })], JabatanKelompok: [], AnggotaKelompok: [] });
+  assert.equal(b.gs.groups.get("majelis")!.quorum, 50);
+  assert.equal(b.sheet("KelompokRapat").skipped, 1);
+});
+
+test("mode perbarui: hak dan jumlah orang jabatan lama berubah; jumlah di bawah pemegang saat ini ditolak", () => {
+  const { st, ctx, gs, sheet } = setup();
+  ctx.update = true;
+  const ketua = existing(gs);
+  stageGroups(ctx, st, gs, { KelompokRapat: [], JabatanKelompok: [JBE(4, "Majelis", "Ketua", { seats: "3", finalize: "Ya", scheduleEvents: "Ya" })], AnggotaKelompok: [] });
+  assert.equal(ketua.seats, 3);
+  assert.equal(ketua.caps.finalize, true);
+  assert.equal(ketua.events, true);
+  assert.equal(ketua.caps.write, false); // sel kosong tidak diubah
+  assert.equal(sheet("JabatanKelompok").updated, 1);
+
+  const b = setup();
+  b.ctx.update = true;
+  existing(b.gs);
+  stageGroups(b.ctx, b.st, b.gs, { KelompokRapat: [], JabatanKelompok: [JBE(4, "Majelis", "Ketua", { seats: "1" }), JBE(5, "Majelis", "Ketua", { seats: "5" })], AnggotaKelompok: [] });
+  const jb = b.sheet("JabatanKelompok");
+  assert.match(jb.errors[0].message, /sudah dipegang 2 orang/);
+  assert.match(jb.errors[1].message, /dua kali/);
+});
+
+test("tanpa mode perbarui, jabatan yang sudah ada tidak diubah", () => {
+  const { st, ctx, gs, sheet } = setup();
+  const ketua = existing(gs);
+  stageGroups(ctx, st, gs, { KelompokRapat: [], JabatanKelompok: [JBE(4, "Majelis", "Ketua", { seats: "3", finalize: "Ya" })], AnggotaKelompok: [] });
+  assert.equal(ketua.seats, null);
+  assert.equal(ketua.caps.finalize, false);
+  assert.equal(sheet("JabatanKelompok").skipped, 1);
+});

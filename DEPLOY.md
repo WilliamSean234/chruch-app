@@ -60,7 +60,7 @@ Orang yang sudah melayani di bidang EBM otomatis masuk kelompok rapat **EBM** (d
 npm run db:sync-ebm
 ```
 
-Data awal bisa juga diisi lewat **Pengaturan → Impor Excel**: unduh template, isi sheet Orang, Pelayanan, Akun, TemplateAcara, serta KelompokRapat, JabatanKelompok, dan AnggotaKelompok. Acara, penugasan, latihan, dan rapat dibuat lewat aplikasi, bukan Excel. Unggahan boleh diulang karena data yang sudah ada dilewati (pelayanan baru untuk orang yang sudah ada tetap ditambahkan).
+Data awal bisa juga diisi lewat **Pengaturan → Impor Excel**: unduh template, isi sheet Orang, Pelayanan, Akun, TemplateAcara, serta KelompokRapat, JabatanKelompok, dan AnggotaKelompok. Acara, penugasan, latihan, dan rapat dibuat lewat aplikasi, bukan Excel. Satu sheet saja boleh diunggah (mis. hanya Orang). Ada dua mode: **Tambah saja** (bawaan; data yang sudah ada dilewati, boleh diunggah berulang) dan **Tambah + perbarui** (isian data yang sudah ada diisi ulang dari file; sel kosong tidak menghapus apa pun, sedangkan komunitas, pelayanan, posisi tambahan, anggota kelompok, akun, leader CG, dan posisi di template hanya bertambah). Tombol **Unduh data saat ini** mengunduh data asli dalam format template (tanpa kata sandi), bisa dipilih per sheet, untuk diedit lalu diunggah lagi. Template acara online (tautan) dan warna acara diatur di aplikasi.
 
 **Jawaban kuesioner** ("Formulir Pendataan Pelayanan Gereja") bisa diunggah langsung di menu yang sama, tanpa file perantara: aplikasi mengenalinya dari nama tab dan mengubahnya ke format impor. Unggah dulu file yang tab 1 (Orang)-nya terisi, baru file yang hanya mengisi tab lain. Catatan di layar pemeriksaan menyebut apa yang tidak ikut diimpor (No HP/Email di tab 1, pelayanan bertanda Hapus, orang tanpa email di tab 4).
 

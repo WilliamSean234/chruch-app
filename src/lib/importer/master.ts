@@ -3,16 +3,24 @@ import bcrypt from "bcryptjs";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { nameKey } from "../names";
-import { isYesNo, k, parseDate, parseInt0, parseTime, splitList, yes, type Credential, type Ctx, type Row } from "./common";
+import { chg, isYesNo, k, parseDate, parseInt0, parseTime, splitList, val, yes, type Credential, type Ctx, type Row } from "./common";
+import type { GroupState } from "./groups";
 
 export type Named = { id: string; name: string; isNew: boolean; deleted?: boolean; revive?: boolean };
-export type RoomRec = Named & { active: boolean };
-export type MinRec = Named & { teamId: string; rehearsal: boolean };
+export type RoomRec = Named & { active: boolean; floor: number | null; external: boolean; online: boolean };
+export type MinRec = Named & { teamId: string; rehearsal: boolean; bandOnly: boolean };
 export type PersonRec = {
   id: string; name: string; key: string; isNew: boolean; cgId: string | null; hasUser: boolean; ministryIds: Set<string>;
+  title: string | null; nickname: string | null; birth: string | null; gender: string; positionId: string; extraIds: Set<string>;
+  origin: string; originChurch: string | null; communityIds: Set<string>;
   data?: Prisma.PersonCreateManyInput; // hanya untuk orang baru
 };
-export type TplRec = Named & { slots: Map<string, { count: number; rehearsal: boolean }>; mode: "COUNT" | "NAMES"; reused: boolean };
+/** Isi template yang sudah ada di database (untuk mode perbarui). */
+export type TplCur = {
+  weekday: number; recurrence: string; ordinal: number | null; skipOrdinals: number[]; startTime: string; durationMin: number; roomId: string;
+  mode: string; communityId: string | null; audience: string[]; locked: boolean; ownerGroupId: string | null; schedulerCanEdit: boolean; isOnline: boolean;
+};
+export type TplRec = Named & { slots: Map<string, { count: number; rehearsal: boolean }>; mode: "COUNT" | "NAMES"; reused: boolean; cur?: TplCur };
 
 export type Master = {
   positions: Map<string, Named>;
@@ -33,8 +41,11 @@ type W = {
   cgs: Prisma.CgGroupCreateManyInput[]; cgRevive: string[];
   communities: Prisma.CommunityCreateManyInput[]; communityRevive: string[];
   teams: Prisma.TeamTypeCreateManyInput[]; teamRevive: string[];
-  rooms: Prisma.RoomCreateManyInput[]; roomRevive: { id: string; active: boolean; floor: number | null }[];
-  ministries: Prisma.MinistryCreateManyInput[]; ministryRevive: { id: string; rehearsal: boolean; bandOnly: boolean }[];
+  rooms: Prisma.RoomCreateManyInput[]; roomRevive: { id: string; active: boolean; floor: number | null; external: boolean }[]; roomUpdates: { id: string; data: Prisma.RoomUpdateInput }[];
+  ministries: Prisma.MinistryCreateManyInput[]; ministryRevive: { id: string; rehearsal: boolean; bandOnly: boolean }[]; ministryUpdates: { id: string; data: Prisma.MinistryUpdateInput }[];
+  personUpdates: { id: string; data: Prisma.PersonUncheckedUpdateInput }[];
+  extraPositions: Prisma.PersonExtraPositionCreateManyInput[]; extraRemove: { personId: string; positionId: string }[];
+  positionChanges: { personId: string; before: string[]; after: string[] }[]; // posisi gereja berubah: kelompok yang terhubung ikut disesuaikan setelah simpan
   personMinistries: Prisma.PersonMinistryCreateManyInput[];
   personCommunities: Prisma.PersonCommunityCreateManyInput[];
   cgUpdates: Map<string, string>; // personId (yang sudah ada) → cgId
@@ -74,7 +85,13 @@ export async function loadMaster(tenantId: string): Promise<MasterState> {
     prisma.teamType.findMany({ where: { tenantId, eventId: null } }),
     prisma.room.findMany({ where: { tenantId } }),
     prisma.ministry.findMany({ where: { tenantId, teamType: { eventId: null } } }),
-    prisma.person.findMany({ where: { tenantId, deletedAt: null }, select: { id: true, name: true, nameKey: true, cgGroupId: true, user: { select: { id: true } } } }),
+    prisma.person.findMany({
+      where: { tenantId, deletedAt: null },
+      select: {
+        id: true, name: true, nameKey: true, cgGroupId: true, user: { select: { id: true } }, title: true, nickname: true, birthDate: true, gender: true, positionId: true,
+        origin: true, originChurch: true, extraPositions: { select: { positionId: true } }, communities: { select: { communityId: true } },
+      },
+    }),
     prisma.eventTemplate.findMany({ where: { tenantId }, include: { slots: true } }),
     prisma.user.findMany({ where: { tenantId }, select: { email: true } }),
     prisma.role.findMany({ where: { tenantId }, select: { id: true, code: true } }),
@@ -86,7 +103,7 @@ export async function loadMaster(tenantId: string): Promise<MasterState> {
 
   const M: Master = {
     positions: named(pos), cgs: named(cgs), communities: named(comms), teams: named(teams),
-    rooms: new Map(rooms.map((r) => [k(r.name), { id: r.id, name: r.name, isNew: false, deleted: !!r.deletedAt, active: r.isActive }])),
+    rooms: new Map(rooms.map((r) => [k(r.name), { id: r.id, name: r.name, isNew: false, deleted: !!r.deletedAt, active: r.isActive, floor: r.floor, external: r.isExternal, online: r.isOnline }])),
     ministries: new Map(),
     persons: new Map(),
     templates: new Map(),
@@ -96,14 +113,18 @@ export async function loadMaster(tenantId: string): Promise<MasterState> {
   };
   for (const m of mins) {
     const list = M.ministries.get(k(m.name)) ?? [];
-    list.push({ id: m.id, name: m.name, isNew: false, deleted: !!m.deletedAt, teamId: m.teamTypeId, rehearsal: m.rehearsalRequiredDefault });
+    list.push({ id: m.id, name: m.name, isNew: false, deleted: !!m.deletedAt, teamId: m.teamTypeId, rehearsal: m.rehearsalRequiredDefault, bandOnly: m.bandOnly });
     M.ministries.set(k(m.name), list);
   }
   const pmBy = new Map<string, Set<string>>();
   for (const x of pm) pmBy.set(x.personId, (pmBy.get(x.personId) ?? new Set()).add(x.ministryId));
   for (const p of persons) {
     if (M.persons.has(p.nameKey)) continue;
-    M.persons.set(p.nameKey, { id: p.id, name: p.name, key: p.nameKey, isNew: false, cgId: p.cgGroupId, hasUser: !!p.user, ministryIds: pmBy.get(p.id) ?? new Set() });
+    M.persons.set(p.nameKey, {
+      id: p.id, name: p.name, key: p.nameKey, isNew: false, cgId: p.cgGroupId, hasUser: !!p.user, ministryIds: pmBy.get(p.id) ?? new Set(),
+      title: p.title, nickname: p.nickname, birth: p.birthDate ? p.birthDate.toISOString().slice(0, 10) : null, gender: p.gender, positionId: p.positionId,
+      extraIds: new Set(p.extraPositions.map((x) => x.positionId)), origin: p.origin, originChurch: p.originChurch, communityIds: new Set(p.communities.map((x) => x.communityId)),
+    });
   }
   for (const t of tpls) {
     const slots = new Map<string, { count: number; rehearsal: boolean }>();
@@ -112,11 +133,18 @@ export async function loadMaster(tenantId: string): Promise<MasterState> {
       if (cur) cur.count++;
       else slots.set(s.ministryId, { count: 1, rehearsal: s.rehearsalRequired });
     }
-    M.templates.set(k(t.name), { id: t.id, name: t.name, isNew: false, deleted: !!t.deletedAt, slots, mode: t.attendanceModeDefault === "NAMES" ? "NAMES" : "COUNT", reused: false });
+    M.templates.set(k(t.name), {
+      id: t.id, name: t.name, isNew: false, deleted: !!t.deletedAt, slots, mode: t.attendanceModeDefault === "NAMES" ? "NAMES" : "COUNT", reused: false,
+      cur: {
+        weekday: t.weekday, recurrence: t.recurrence, ordinal: t.ordinal, skipOrdinals: t.skipOrdinals, startTime: t.startTime, durationMin: t.durationMin, roomId: t.roomId,
+        mode: t.attendanceModeDefault, communityId: t.attendanceCommunityId, audience: t.audienceCommunityIds, locked: t.locked, ownerGroupId: t.ownerGroupId, schedulerCanEdit: t.schedulerCanEdit, isOnline: t.isOnline,
+      },
+    });
   }
   const W: W = {
-    positions: [], positionRevive: [], cgs: [], cgRevive: [], communities: [], communityRevive: [], teams: [], teamRevive: [], rooms: [], roomRevive: [],
-    ministries: [], ministryRevive: [], personMinistries: [], personCommunities: [], cgUpdates: new Map(), leaders: [], users: [], userRoles: [],
+    positions: [], positionRevive: [], cgs: [], cgRevive: [], communities: [], communityRevive: [], teams: [], teamRevive: [], rooms: [], roomRevive: [], roomUpdates: [],
+    ministries: [], ministryRevive: [], ministryUpdates: [], personUpdates: [], extraPositions: [], extraRemove: [], positionChanges: [],
+    personMinistries: [], personCommunities: [], cgUpdates: new Map(), leaders: [], users: [], userRoles: [],
     templates: [], templateRevive: [], slots: [], clearSlots: [],
   };
   return { M, W, credentials: [] };
@@ -183,9 +211,19 @@ export function stagePelayanan(ctx: Ctx, st: MasterState, rows: Row[]) {
     const rehearsal = yes(r.v.rehearsal, false);
     if (!isYesNo(r.v.bandOnly)) { rep.err("Pelayanan", r.n, `"Khusus band" harus Ya atau Tidak (isinya "${r.v.bandOnly}").`); continue; }
     const bandOnly = yes(r.v.bandOnly, false); // posisi band tidak dipakai di ibadah No Band
-    if (same && !same.deleted) { rep.skip("Pelayanan", r.n, `"${name}" di ${team.name} sudah ada.`); continue; }
-    if (same?.deleted) { same.deleted = false; same.rehearsal = rehearsal; W.ministryRevive.push({ id: same.id, rehearsal, bandOnly }); rep.ok("Pelayanan"); continue; }
-    const rec: MinRec = { id: randomUUID(), name, isNew: true, teamId: team.id, rehearsal };
+    if (same && !same.deleted) {
+      if (!ctx.update || same.isNew) { rep.skip("Pelayanan", r.n, `"${name}" di ${team.name} sudah ada.`); continue; }
+      const ch: string[] = [];
+      const data: Prisma.MinistryUpdateInput = {};
+      if (r.v.rehearsal.trim() && rehearsal !== same.rehearsal) { ch.push(chg("Wajib latihan", same.rehearsal, rehearsal)); data.rehearsalRequiredDefault = rehearsal; same.rehearsal = rehearsal; }
+      if (val(r, "bandOnly") && bandOnly !== same.bandOnly) { ch.push(chg("Khusus band", same.bandOnly, bandOnly)); data.bandOnly = bandOnly; same.bandOnly = bandOnly; }
+      if (!ch.length) { rep.skip("Pelayanan", r.n, `"${name}" di ${team.name} sudah sama.`); continue; }
+      W.ministryUpdates.push({ id: same.id, data });
+      rep.upd("Pelayanan", r.n, `${name} (${team.name}) — ${ch.join("; ")}`);
+      continue;
+    }
+    if (same?.deleted) { same.deleted = false; same.rehearsal = rehearsal; same.bandOnly = bandOnly; W.ministryRevive.push({ id: same.id, rehearsal, bandOnly }); rep.ok("Pelayanan"); continue; }
+    const rec: MinRec = { id: randomUUID(), name, isNew: true, teamId: team.id, rehearsal, bandOnly };
     M.ministries.set(k(name), [...list, rec]);
     W.ministries.push({ id: rec.id, tenantId: u.tenantId, teamTypeId: team.id, name, rehearsalRequiredDefault: rehearsal, bandOnly, sortOrder: sort++ });
     rep.ok("Pelayanan");
@@ -194,21 +232,43 @@ export function stagePelayanan(ctx: Ctx, st: MasterState, rows: Row[]) {
 
 export function stageRuangan(ctx: Ctx, st: MasterState, rows: Row[]) {
   const { M, W } = st;
+  const { rep } = ctx;
+  const done = new Set<string>(); // ruangan yang sudah ada dan sudah diproses di file ini (mode perbarui)
   for (const r of rows) {
-    if (!isYesNo(r.v.active)) { ctx.rep.seen("Ruangan"); ctx.rep.err("Ruangan", r.n, `"Aktif" harus Ya atau Tidak (isinya "${r.v.active}").`); continue; }
+    if (!isYesNo(r.v.active)) { rep.seen("Ruangan"); rep.err("Ruangan", r.n, `"Aktif" harus Ya atau Tidak (isinya "${r.v.active}").`); continue; }
+    const ext = val(r, "external");
+    if (!isYesNo(ext)) { rep.seen("Ruangan"); rep.err("Ruangan", r.n, `"Di luar gedung" harus Ya atau Tidak (isinya "${ext}"). Kosong = Tidak.`); continue; }
     let floor: number | null = null; // kosong = belum diisi
     const fs = r.v.floor.trim();
     if (fs) {
       const n = /^-?\d+(\.0+)?$/.test(fs) ? Number(fs) : NaN;
-      if (!Number.isInteger(n) || n < -5 || n > 99) { ctx.rep.seen("Ruangan"); ctx.rep.err("Ruangan", r.n, `Lantai harus angka bulat -5 sampai 99 (isinya "${r.v.floor}"). Kosongkan bila belum diketahui.`); continue; }
+      if (!Number.isInteger(n) || n < -5 || n > 99) { rep.seen("Ruangan"); rep.err("Ruangan", r.n, `Lantai harus angka bulat -5 sampai 99 (isinya "${r.v.floor}"). Kosongkan bila belum diketahui.`); continue; }
       floor = n;
+    }
+    const nm = r.v.name.trim().replace(/\s+/g, " ");
+    const cur = M.rooms.get(k(nm));
+    if (ctx.update && cur && !cur.deleted && !cur.isNew) {
+      rep.seen("Ruangan");
+      if (cur.online) { rep.skip("Ruangan", r.n, `Ruangan "${cur.name}" (online) diatur otomatis oleh aplikasi.`); continue; }
+      if (done.has(k(nm))) { rep.err("Ruangan", r.n, `Ruangan "${cur.name}" muncul dua kali di file.`); continue; }
+      done.add(k(nm));
+      const ch: string[] = [];
+      const data: Prisma.RoomUpdateInput = {};
+      if (floor !== null && floor !== cur.floor) { ch.push(chg("Lantai", cur.floor, floor)); data.floor = floor; cur.floor = floor; }
+      if (r.v.active.trim() && yes(r.v.active, true) !== cur.active) { const a = yes(r.v.active, true); ch.push(chg("Aktif", cur.active, a)); data.isActive = a; cur.active = a; }
+      if (ext && yes(ext, false) !== cur.external) { const e = yes(ext, false); ch.push(chg("Di luar gedung", cur.external, e)); data.isExternal = e; cur.external = e; }
+      if (!ch.length) { rep.skip("Ruangan", r.n, `Ruangan "${cur.name}" sudah sama.`); continue; }
+      W.roomUpdates.push({ id: cur.id, data });
+      rep.upd("Ruangan", r.n, `${cur.name} — ${ch.join("; ")}`);
+      continue;
     }
     const e = ensure({ ctx, sheet: "Ruangan", row: r.n, name: r.v.name, map: M.rooms, max: 80, label: "Ruangan" });
     if (!e) continue;
     const active = yes(r.v.active, true);
-    (e as RoomRec).active = active;
-    if (e.revive) W.roomRevive.push({ id: e.id, active, floor });
-    else W.rooms.push({ id: e.id, tenantId: ctx.u.tenantId, name: e.name, floor, isActive: active });
+    const external = yes(ext, false);
+    Object.assign(e, { active, floor, external, online: false } satisfies Omit<RoomRec, keyof Named>);
+    if (e.revive) W.roomRevive.push({ id: e.id, active, floor, external });
+    else W.rooms.push({ id: e.id, tenantId: ctx.u.tenantId, name: e.name, floor, isActive: active, isExternal: external });
   }
 }
 
@@ -236,6 +296,71 @@ function stageMinistriesOnly(ctx: Ctx, st: MasterState, r: Row) {
   else rep.skip("Orang", r.n, `${p.name} sudah punya pelayanan itu.`);
 }
 
+type OrangFile = {
+  title: string; nickname: string; birth: string | null; gender: "L" | "P"; position: Named; cg?: Named; origin: "DALAM" | "LUAR" | null; originChurch: string;
+  comms: Named[]; extras: Named[]; mins: MinRec[];
+};
+
+/**
+ * Mode perbarui untuk orang yang sudah ada: isian diisi ulang dari file, sel kosong tidak menghapus apa pun.
+ * Komunitas, pelayanan, dan posisi tambahan hanya bertambah. Nama (kunci pencocokan) dan akun tidak diubah.
+ */
+function updateOrang(ctx: Ctx, st: MasterState, p: PersonRec, r: Row, f: OrangFile) {
+  const { M, W } = st;
+  const { rep } = ctx;
+  const nameOf = (m: Map<string, Named>, id: string | null) => (id ? [...m.values()].find((x) => x.id === id)?.name ?? "?" : null);
+  const ch: string[] = [];
+  const data: Prisma.PersonUncheckedUpdateInput = {};
+  if (f.title && f.title !== (p.title ?? "")) { ch.push(chg("Gelar", p.title, f.title)); data.title = f.title; p.title = f.title; }
+  if (f.nickname && f.nickname !== (p.nickname ?? "")) { ch.push(chg("Panggilan", p.nickname, f.nickname)); data.nickname = f.nickname; p.nickname = f.nickname; }
+  if (f.birth && f.birth !== p.birth) { ch.push(chg("Tanggal lahir", p.birth, f.birth)); data.birthDate = new Date(`${f.birth}T00:00:00Z`); p.birth = f.birth; }
+  if (f.gender !== p.gender) { ch.push(chg("JK", p.gender, f.gender)); data.gender = f.gender; p.gender = f.gender; }
+  const before = [p.positionId, ...p.extraIds];
+  if (f.position.id !== p.positionId) {
+    ch.push(chg("Posisi", nameOf(M.positions, p.positionId), f.position.name));
+    data.positionId = f.position.id;
+    p.positionId = f.position.id;
+    if (p.extraIds.delete(f.position.id)) W.extraRemove.push({ personId: p.id, positionId: f.position.id }); // sudah jadi posisi utama
+  }
+  const addX = f.extras.filter((x) => x.id !== p.positionId && !p.extraIds.has(x.id));
+  if (addX.length) {
+    for (const x of addX) { p.extraIds.add(x.id); W.extraPositions.push({ personId: p.id, positionId: x.id }); }
+    ch.push(`Posisi tambahan: + ${addX.map((x) => x.name).join(", ")}`);
+  }
+  if (f.cg && f.cg.id !== p.cgId) {
+    const leads = [...M.leaders].some((x) => x.endsWith(`|${p.id}`) && !x.startsWith(`${f.cg!.id}|`));
+    if (leads) { rep.err("Orang", r.n, `${p.name} leader CG lain, jadi CG-nya tidak bisa dipindah dari impor. Ubah dulu di aplikasi.`); return; }
+    ch.push(chg("Kelompok CG", nameOf(M.cgs, p.cgId), f.cg.name));
+    data.cgGroupId = f.cg.id;
+    p.cgId = f.cg.id;
+  }
+  if (f.origin) {
+    const church = f.origin === "LUAR" ? f.originChurch : null;
+    if (f.origin !== p.origin || church !== p.originChurch) {
+      ch.push(chg("Asal", p.origin === "LUAR" ? `Luar (${p.originChurch ?? "-"})` : "Dalam", f.origin === "LUAR" ? `Luar (${church})` : "Dalam"));
+      data.origin = f.origin;
+      data.originChurch = church;
+      p.origin = f.origin;
+      p.originChurch = church;
+    }
+  }
+  const addC = f.comms.filter((c) => !p.communityIds.has(c.id));
+  if (addC.length) {
+    for (const c of addC) { p.communityIds.add(c.id); W.personCommunities.push({ personId: p.id, communityId: c.id }); }
+    ch.push(`Komunitas: + ${addC.map((c) => c.name).join(", ")}`);
+  }
+  const addM = f.mins.filter((m) => !p.ministryIds.has(m.id));
+  if (addM.length) {
+    for (const m of addM) { p.ministryIds.add(m.id); W.personMinistries.push({ personId: p.id, ministryId: m.id }); }
+    ch.push(`Pelayanan: + ${addM.map((m) => m.name).join(", ")}`);
+  }
+  if (!ch.length) { rep.skip("Orang", r.n, `${p.name} sudah sama.`); return; }
+  if (Object.keys(data).length) W.personUpdates.push({ id: p.id, data });
+  const after = [p.positionId, ...p.extraIds];
+  if (before.join() !== after.join()) W.positionChanges.push({ personId: p.id, before, after });
+  rep.upd("Orang", r.n, `${p.name} — ${ch.join("; ")}`);
+}
+
 export function stageOrang(ctx: Ctx, st: MasterState, rows: Row[]) {
   const { M, W } = st;
   const { rep, u } = ctx;
@@ -261,6 +386,13 @@ export function stageOrang(ctx: Ctx, st: MasterState, rows: Row[]) {
     for (const c of splitList(r.v.community)) { const e = find(M.communities, c); if (e) comms.push(e); else errs.push(`Komunitas "${c}" belum ada.`); }
     const mins: MinRec[] = [];
     for (const m of splitList(r.v.ministries)) { const f = findMinistry(M, m); if (f.rec) mins.push(f.rec); else errs.push(f.err!); }
+    const extras: Named[] = []; // posisi tambahan (selain posisi utama)
+    for (const x of splitList(val(r, "extraPositions"))) {
+      const e = find(M.positions, x);
+      if (!e) errs.push(`Posisi tambahan "${x}" belum ada (cek ejaan atau isi sheet Pilihan).`);
+      else if (e.id !== position?.id && !extras.some((y) => y.id === e.id)) extras.push(e);
+    }
+    if (extras.length > 7) errs.push("Posisi paling banyak 8 (1 utama dan 7 tambahan).");
     let birth: Date | null = null;
     if (r.v.birth) {
       const d = parseDate(r.v.birth);
@@ -275,6 +407,7 @@ export function stageOrang(ctx: Ctx, st: MasterState, rows: Row[]) {
     const dup = M.persons.get(key);
     if (dup && !errs.length) {
       if (dup.isNew) errs.push("Nama ini muncul dua kali di file (nama yang sama setelah gelar dibuang).");
+      else if (ctx.update) { updateOrang(ctx, st, dup, r, { title: r.v.title.trim(), nickname, birth: birth ? birth.toISOString().slice(0, 10) : null, gender: gender!, position: position!, cg, origin: o ? origin : null, originChurch: r.v.originChurch.trim(), comms, extras, mins }); continue; }
       else if (addMinistries(ctx, st, dup, mins, r.n)) { rep.ok("Orang"); continue; } // orang sudah ada: pelayanan baru tetap ditambahkan
       else { rep.skip("Orang", r.n, `${name} sudah ada di data.`); continue; }
     }
@@ -283,11 +416,15 @@ export function stageOrang(ctx: Ctx, st: MasterState, rows: Row[]) {
     const id = randomUUID();
     const rec: PersonRec = {
       id, name, key, isNew: true, cgId: cg?.id ?? null, hasUser: false, ministryIds: new Set(mins.map((m) => m.id)),
+      title: r.v.title || null, nickname: nickname || null, birth: birth ? birth.toISOString().slice(0, 10) : null, gender: gender!, positionId: position!.id,
+      extraIds: new Set(extras.map((x) => x.id)), origin, originChurch: origin === "LUAR" ? r.v.originChurch : null, communityIds: new Set(comms.map((c) => c.id)),
       data: { id, tenantId: u.tenantId, name, nameKey: key, title: r.v.title || null, nickname: nickname || null, birthDate: birth, gender: gender!, positionId: position!.id, cgGroupId: cg?.id ?? null, origin, originChurch: origin === "LUAR" ? r.v.originChurch : null },
     };
     M.persons.set(key, rec);
     for (const c of comms) W.personCommunities.push({ personId: id, communityId: c.id });
     for (const m of new Set(mins.map((x) => x.id))) W.personMinistries.push({ personId: id, ministryId: m });
+    for (const x of extras) W.extraPositions.push({ personId: id, positionId: x.id });
+    W.positionChanges.push({ personId: id, before: [], after: [position!.id, ...extras.map((x) => x.id)] }); // masuk kelompok yang terhubung dengan posisinya
     rep.ok("Orang");
   }
 }
@@ -338,7 +475,7 @@ export async function stageAkun(ctx: Ctx, st: MasterState, rows: Row[]) {
       if (["tanpa role", "-", "anggota", "tanpa"].includes(kx)) continue;
       if (kx === "superadmin") { errs.push("Superadmin tidak dibuat lewat impor. Buat manual dari halaman Orang."); continue; }
       const m = ROLE_MAP[kx];
-      if (!m) { errs.push(`Role "${x}" tidak dikenal (pilih: Penjadwal, Admin Tim, Admin Jemaat, Petugas Absen, Pelayan, atau Tanpa role).`); continue; }
+      if (!m) { errs.push(`Role "${x}" tidak dikenal (pilih: Penjadwal, Admin Tim, Admin Jemaat, Admin Ruangan, Penulis Renungan, Petugas Absen, Pelayan, atau Tanpa role).`); continue; }
       if (!M.roleIds.has(m.code)) { errs.push(`Role ${m.label} belum ada di sistem. Jalankan seed.`); continue; }
       roles.push(m);
     }
@@ -363,9 +500,14 @@ export async function stageAkun(ctx: Ctx, st: MasterState, rows: Row[]) {
   }
 }
 
-export function stageTemplate(ctx: Ctx, st: MasterState, rows: Row[]) {
+const DAY_LABEL = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const patternLabel = (recurrence: string, ordinal: number | null) => (recurrence === "MONTHLY_NTH" ? `Bulanan, minggu ke-${ordinal === 5 ? "terakhir" : ordinal}` : "Mingguan");
+const ordinalLabel = (xs: number[]) => (xs.length ? xs.map((n) => (n === 5 ? "terakhir" : n)).join(", ") : "tidak ada");
+
+export function stageTemplate(ctx: Ctx, st: MasterState, rows: Row[], gs?: GroupState) {
   const { M, W } = st;
   const { rep, u } = ctx;
+  const done = new Set<string>(); // template yang sudah ada dan sudah diproses di file ini (mode perbarui)
   for (const r of rows) {
     rep.seen("TemplateAcara");
     const name = r.v.name.trim().replace(/\s+/g, " ");
@@ -394,14 +536,82 @@ export function stageTemplate(ctx: Ctx, st: MasterState, rows: Row[]) {
     const mode = mk === "per nama" ? "NAMES" : "COUNT";
     let comm: Named | undefined;
     if (r.v.community) { comm = find(M.communities, r.v.community); if (!comm) errs.push(`Komunitas "${r.v.community}" belum ada.`); }
+
+    // kolom tambahan (boleh kosong; kosong = tidak diisi)
+    let skipOrdinals: number[] | null = null;
+    const skipRaw = val(r, "skip");
+    if (skipRaw) {
+      if (recurrence === "MONTHLY_NTH") errs.push("Minggu dilewati hanya untuk pola Mingguan.");
+      else {
+        const list = splitList(skipRaw).map((x) => (k(x) === "terakhir" ? 5 : parseInt0(x)));
+        if (list.some((n) => !n || n < 1 || n > 5)) errs.push(`Minggu dilewati harus angka 1–4, atau 5 / "terakhir" (isinya "${skipRaw}"). Pisahkan dengan koma.`);
+        else skipOrdinals = [...new Set(list as number[])].sort((x, y) => x - y);
+      }
+    }
+    let audience: string[] | null = null;
+    const audRaw = val(r, "audience");
+    if (audRaw) {
+      const ids: string[] = [];
+      for (const c of splitList(audRaw)) { const e = find(M.communities, c); if (e) ids.push(e.id); else errs.push(`Komunitas "${c}" belum ada.`); }
+      audience = [...new Set(ids)];
+    }
+    const lockedRaw = val(r, "locked");
+    if (!isYesNo(lockedRaw)) errs.push(`"Dikunci" harus Ya atau Tidak (isinya "${lockedRaw}").`);
+    const ownerRaw = val(r, "owner");
+    const owner = ownerRaw ? gs?.groups.get(k(ownerRaw)) : undefined;
+    if (ownerRaw && (!owner || owner.deleted)) errs.push(`Kelompok pengelola "${ownerRaw}" belum ada (cek ejaan atau isi sheet KelompokRapat).`);
+    const editRaw = val(r, "schedulerEdit");
+    if (!isYesNo(editRaw)) errs.push(`"Penjadwal boleh ubah" harus Ya atau Tidak (isinya "${editRaw}").`);
+
     const cur = M.templates.get(k(name));
     if (cur && !cur.deleted && !errs.length) {
-      rep.skip("TemplateAcara", r.n, cur.isNew ? `Template "${name}" muncul dua kali di file.` : `Template "${name}" sudah ada.`);
+      const c = cur.cur;
+      if (!ctx.update || cur.isNew || !c) {
+        rep.skip("TemplateAcara", r.n, cur.isNew ? `Template "${name}" muncul dua kali di file.` : `Template "${name}" sudah ada.`);
+        continue;
+      }
+      if (done.has(k(name))) { rep.err("TemplateAcara", r.n, `Template "${name}" muncul dua kali di file.`); continue; }
+      done.add(k(name));
+      if (c.isOnline) { rep.skip("TemplateAcara", r.n, `Template "${cur.name}" (online) diatur di aplikasi, jadi dilewati.`); continue; }
+      if (c.locked) { rep.skip("TemplateAcara", r.n, `Template "${cur.name}" dikunci Superadmin, jadi tidak diubah. Buka kuncinya di aplikasi dulu.`); continue; }
+      if (editRaw && yes(editRaw, false) && !owner && !c.ownerGroupId) { rep.err("TemplateAcara", r.n, `"Penjadwal boleh ubah" butuh Kelompok pengelola. Isi kolom itu dulu.`); continue; }
+
+      const ch: string[] = [];
+      const data: Prisma.EventTemplateUncheckedUpdateInput = {};
+      const roomName = (id: string) => [...M.rooms.values()].find((x) => x.id === id)?.name ?? "?";
+      const commName = (id: string | null) => (id ? [...M.communities.values()].find((x) => x.id === id)?.name ?? "?" : null);
+      if (weekday !== c.weekday) { ch.push(chg("Hari", DAY_LABEL[c.weekday], DAY_LABEL[weekday!])); data.weekday = weekday!; c.weekday = weekday!; }
+      const newOrdinal = recurrence === "MONTHLY_NTH" ? ordinal : null;
+      if (recurrence !== c.recurrence || newOrdinal !== c.ordinal) {
+        ch.push(chg("Pola", patternLabel(c.recurrence, c.ordinal), patternLabel(recurrence!, newOrdinal)));
+        data.recurrence = recurrence!; data.ordinal = newOrdinal;
+        if (recurrence === "MONTHLY_NTH" && c.skipOrdinals.length) { data.skipOrdinals = []; c.skipOrdinals = []; }
+        c.recurrence = recurrence!; c.ordinal = newOrdinal;
+      }
+      if (start !== c.startTime) { ch.push(chg("Jam mulai", c.startTime, start)); data.startTime = start!; c.startTime = start!; }
+      if (r.v.dur.trim() && dur !== c.durationMin) { ch.push(chg("Durasi", c.durationMin, dur)); data.durationMin = dur; c.durationMin = dur; }
+      if (room!.id !== c.roomId) { ch.push(chg("Ruangan", roomName(c.roomId), room!.name)); data.roomId = room!.id; c.roomId = room!.id; }
+      if (mk && mode !== c.mode) { ch.push(chg("Mode kehadiran", c.mode === "NAMES" ? "Per nama" : "Jumlah saja", mode === "NAMES" ? "Per nama" : "Jumlah saja")); data.attendanceModeDefault = mode; c.mode = mode; }
+      if (comm && comm.id !== c.communityId) { ch.push(chg("Komunitas daftar nama", commName(c.communityId), comm.name)); data.attendanceCommunityId = comm.id; c.communityId = comm.id; }
+      if (skipOrdinals && skipOrdinals.join() !== c.skipOrdinals.join()) { ch.push(chg("Minggu dilewati", ordinalLabel(c.skipOrdinals), ordinalLabel(skipOrdinals))); data.skipOrdinals = skipOrdinals; c.skipOrdinals = skipOrdinals; }
+      if (audience && [...audience].sort().join() !== [...c.audience].sort().join()) { ch.push(chg("Khusus komunitas", c.audience.map((x) => commName(x)).join(", "), audience.map((x) => commName(x)).join(", "))); data.audienceCommunityIds = audience; c.audience = audience; }
+      if (owner && owner.id !== c.ownerGroupId) { ch.push(`Kelompok pengelola: ${owner.name}`); data.ownerGroupId = owner.id; c.ownerGroupId = owner.id; }
+      if (editRaw && yes(editRaw, false) !== c.schedulerCanEdit) { const e = yes(editRaw, false); ch.push(chg("Penjadwal boleh ubah", c.schedulerCanEdit, e)); data.schedulerCanEdit = e; c.schedulerCanEdit = e; }
+      if (lockedRaw && yes(lockedRaw, false) !== c.locked) { const l = yes(lockedRaw, false); ch.push(chg("Dikunci", c.locked, l)); data.locked = l; c.locked = l; }
+      if (!ch.length) { rep.skip("TemplateAcara", r.n, `Template "${cur.name}" sudah sama.`); continue; }
+      cur.mode = c.mode === "NAMES" ? "NAMES" : "COUNT";
+      W.templateRevive.push({ id: cur.id, data });
+      rep.upd("TemplateAcara", r.n, `${cur.name} — ${ch.join("; ")}`);
       continue;
     }
+    if (editRaw && yes(editRaw, false) && !owner && !errs.length) errs.push(`"Penjadwal boleh ubah" butuh Kelompok pengelola. Isi kolom itu dulu.`);
     if (errs.length) { rep.err("TemplateAcara", r.n, errs.join(" ")); continue; }
 
-    const data = { name, weekday: weekday!, recurrence: recurrence!, ordinal, startTime: start!, durationMin: dur, roomId: room!.id, attendanceModeDefault: mode, attendanceCommunityId: comm?.id ?? null };
+    const data = {
+      name, weekday: weekday!, recurrence: recurrence!, ordinal, startTime: start!, durationMin: dur, roomId: room!.id, attendanceModeDefault: mode, attendanceCommunityId: comm?.id ?? null,
+      skipOrdinals: recurrence === "WEEKLY" ? skipOrdinals ?? [] : [], audienceCommunityIds: audience ?? [], locked: lockedRaw ? yes(lockedRaw, false) : false,
+      ownerGroupId: owner?.id ?? null, schedulerCanEdit: owner ? yes(editRaw, false) : false,
+    };
     if (cur?.deleted) {
       cur.deleted = false; cur.isNew = true; cur.reused = true; cur.mode = mode; cur.slots = new Map();
       W.templateRevive.push({ id: cur.id, data: { ...data, deletedAt: null } });
@@ -455,12 +665,17 @@ export async function flushMaster(st: MasterState) {
       if (W.teams.length) await tx.teamType.createMany({ data: W.teams });
       if (W.teamRevive.length) await tx.teamType.updateMany({ where: { id: { in: W.teamRevive } }, data: live });
       if (W.rooms.length) await tx.room.createMany({ data: W.rooms });
-      for (const x of W.roomRevive) await tx.room.update({ where: { id: x.id }, data: { ...live, isActive: x.active, ...(x.floor !== null ? { floor: x.floor } : {}) } });
+      for (const x of W.roomRevive) await tx.room.update({ where: { id: x.id }, data: { ...live, isActive: x.active, isExternal: x.external, ...(x.floor !== null ? { floor: x.floor } : {}) } });
+      for (const x of W.roomUpdates) await tx.room.update({ where: { id: x.id }, data: x.data });
       if (W.ministries.length) await tx.ministry.createMany({ data: W.ministries });
       for (const x of W.ministryRevive) await tx.ministry.update({ where: { id: x.id }, data: { ...live, rehearsalRequiredDefault: x.rehearsal, bandOnly: x.bandOnly } });
+      for (const x of W.ministryUpdates) await tx.ministry.update({ where: { id: x.id }, data: x.data });
       if (people.length) await tx.person.createMany({ data: people });
       if (W.personMinistries.length) await tx.personMinistry.createMany({ data: W.personMinistries, skipDuplicates: true });
       if (W.personCommunities.length) await tx.personCommunity.createMany({ data: W.personCommunities, skipDuplicates: true });
+      for (const x of W.personUpdates) await tx.person.update({ where: { id: x.id }, data: x.data });
+      if (W.extraRemove.length) await tx.personExtraPosition.deleteMany({ where: { OR: W.extraRemove } });
+      if (W.extraPositions.length) await tx.personExtraPosition.createMany({ data: W.extraPositions, skipDuplicates: true });
       for (const [personId, cgId] of W.cgUpdates) await tx.person.update({ where: { id: personId }, data: { cgGroupId: cgId } });
       if (W.leaders.length) await tx.cgLeader.createMany({ data: W.leaders, skipDuplicates: true });
       if (W.users.length) await tx.user.createMany({ data: W.users });

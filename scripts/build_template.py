@@ -31,11 +31,12 @@ PELAYANAN = (
     + [("Tim EBM", n, "Tidak", "Tidak") for n in ["LCD", "Sound", "Lighting", "Multimedia"]]
     + [("Usher", "Usher", "Tidak", "Tidak"), ("Tim publikasi", "Desain e-flyer", "Tidak", "Tidak")]
 )
-RUANGAN = [("Ruang A", None, "Ya"), ("Ruang B", None, "Ya"), ("Ruang C", None, "Ya")]  # nama, lantai, aktif
+RUANGAN = [("Ruang A", None, "Ya", None), ("Ruang B", None, "Ya", None), ("Ruang C", None, "Ya", None), ("Gedung Mitra", None, "Ya", "Ya")]  # nama, lantai, aktif, di luar gedung
 
 # ───────────────────────── Contoh data ─────────────────────────
 # (gelar, nama, lahir, jk, posisi, cg, komunitas, asal, gereja asal, pelayanan)
 NICK = {"Setia Budi": "Ko Budi", "William Santoso": "Will", "Michael Tanoto": "Ko Mike"}  # nama panggilan contoh
+EXTRA_POS = {"Rudy Hermawan": "Pengurus pemuda", "Setia Budi": "Pembina pemuda"}  # posisi tambahan contoh (boleh lebih dari satu, pisahkan koma)
 ORANG = [
     (None, "Setia Budi", d(1984, 3, 12), "L", "Jemaat", "CG Rungkut", "Young couple", "Dalam", None, "PIC, Liturgos (WL)"),
     (None, "Maria Susanti", d(1986, 7, 2), "P", "Jemaat", "CG Rungkut", "Young couple", "Dalam", None, "Liturgos (WL)"),
@@ -75,12 +76,14 @@ AKUN = [
     ("William Santoso", "william@contoh.id", "Pelayan", None),
     ("Sinta Dewi", "sinta@contoh.id", "Tanpa role", None),
 ]
-TPL = [  # nama, pola, hari, minggu ke, jam, durasi, ruangan, mode, komunitas
+TPL = [  # nama, pola, hari, minggu ke, jam, durasi, ruangan, mode, komunitas (+ 5 kolom tambahan di bawah)
     ("Ibadah Minggu I", "Mingguan", "Minggu", None, t(7, 0), 120, "Ruang A", "Jumlah saja", None),
     ("Ibadah Minggu II", "Mingguan", "Minggu", None, t(9, 30), 120, "Ruang A", "Jumlah saja", None),
     ("Ibadah Mandarin", "Mingguan", "Minggu", None, t(9, 30), 120, "Ruang B", "Jumlah saja", None),
     ("Fellowship Pemuda", "Bulanan", "Sabtu", 4, t(18, 0), 120, "Ruang C", "Per nama", "Pemuda"),
 ]
+# minggu dilewati, khusus komunitas, dikunci, kelompok pengelola, penjadwal boleh ubah
+TPL = [(*t, *({"Fellowship Pemuda": (None, "Pemuda", None, "Pengurus Pemuda", "Ya")}.get(t[0], (None,) * 5))) for t in TPL]
 FULL = [("PIC", 1), ("Liturgos (WL)", 1), ("Pembicara", 1), ("Keyboard", 1), ("Piano", 1), ("Bass", 1), ("Gitar", 1), ("Drum", 1), ("Singer", 1),
         ("LCD", 1), ("Sound", 1), ("Lighting", 2), ("Usher", 3)]
 MANDARIN = [("PIC", 1), ("Liturgos (WL)", 1), ("Pembicara", 1), ("Piano", 1), ("Gitar", 1), ("Singer", 1), ("LCD", 1), ("Sound", 1), ("Usher", 1)]
@@ -88,13 +91,14 @@ FELLOW = [("Pembicara", 1), ("Gitar", 1), ("Kajon", 1), ("Multimedia", 1), ("Des
 SLOT = ([("Ibadah Minggu I", m, n, None) for m, n in FULL] + [("Ibadah Minggu II", m, n, None) for m, n in FULL]
         + [("Ibadah Mandarin", m, n, None) for m, n in MANDARIN] + [("Fellowship Pemuda", m, n, "Tidak") for m, n in FELLOW])
 # Kelompok rapat (contoh)
-KELOMPOK = [("Majelis", 50), ("Pengurus Pemuda", 50), ("Tim EBM", None)]
+KELOMPOK = [("Majelis", 50, None), ("Pengurus Pemuda", 50, "Pengurus pemuda"), ("Tim EBM", None, None)]  # nama, kuorum, posisi terhubung
 # kelompok, jabatan, jumlah orang, jadwalkan, tulis notulen, finalkan, atur anggota
 JABATAN = [
     ("Majelis", "Ketua", 1, "Tidak", "Tidak", "Ya", "Ya"), ("Majelis", "Sekretaris", 1, "Ya", "Ya", "Ya", "Tidak"), ("Majelis", "Bendahara", 1, "Tidak", "Tidak", "Tidak", "Tidak"),
     ("Pengurus Pemuda", "Ketua", 1, "Tidak", "Tidak", "Ya", "Ya"), ("Pengurus Pemuda", "Sekretaris", 1, "Ya", "Ya", "Ya", "Tidak"), ("Pengurus Pemuda", "Penjadwal", 2, "Ya", "Tidak", "Tidak", "Tidak"),
     ("Tim EBM", "Koordinator", 1, "Ya", "Ya", "Ya", "Ya"),
 ]
+JABATAN = [(*j, "Ya" if j[:2] == ("Tim EBM", "Koordinator") else None) for j in JABATAN]  # + boleh menjadwalkan acara
 ANGGOTA = [
     ("Majelis", "Lukas Hartono", "Ketua"), ("Majelis", "Setia Budi", "Sekretaris"), ("Majelis", "Rudy Hermawan", "Bendahara"), ("Majelis", "Maria Susanti", None),
     ("Pengurus Pemuda", "William Santoso", "Ketua"), ("Pengurus Pemuda", "Jessica Tan", "Sekretaris, Penjadwal"), ("Pengurus Pemuda", "Nathan Gunawan", None), ("Pengurus Pemuda", "Priska Lestari", None),
@@ -128,7 +132,8 @@ SHEETS = [
          master=True, rows=50,
          cols=[("Nama ruangan", True, 28, "Mis. Ruang A, Aula, Ruang Musik.", None, None),
                ("Lantai", False, 10, "Angka bulat -5 sampai 99. Kosong = belum diisi.", ("int", -5, 99), "0"),
-               ("Aktif", False, 12, "Ya / Tidak. Kosong = Ya.", YT, None)],
+               ("Aktif", False, 12, "Ya / Tidak. Kosong = Ya.", YT, None),
+               ("Di luar gedung", False, 16, "Ya = tempat di luar gedung gereja (mis. gedung lain untuk Natal): tidak ikut pemesanan ruangan. Kosong = Tidak.", YT, None)],
          data=RUANGAN),
     dict(name="Orang", tab=INDIGO, title="Orang — jemaat dan pelayan",
          note="Satu baris = satu orang. Tulis Nama tanpa gelar (gelar di kolom Gelar). Untuk beberapa Komunitas atau Pelayanan, pisahkan dengan koma. Tanggal lahir: 1990-04-12.",
@@ -142,8 +147,9 @@ SHEETS = [
                ("Komunitas", False, 20, "Boleh lebih dari satu, pisahkan dengan koma. Contoh: Pemuda, Young couple.", LST("=lst_komunitas", False), None),
                ("Asal", False, 10, "Dalam / Luar. Kosong = Dalam.", LST('"Dalam,Luar"'), None),
                ("Gereja asal", False, 22, "Wajib bila Asal = Luar.", None, None),
-               ("Pelayanan", False, 36, "Pelayanan yang bisa diisi orang ini. Boleh lebih dari satu, pisahkan dengan koma. Contoh: Drum, Gitar, LCD.", LST("=lst_pelayanan", False), None)],
-         data=[(r[0], r[1], NICK.get(r[1]), *r[2:]) for r in ORANG], examples=[(r[0], r[1], NICK.get(r[1]), *r[2:]) for r in ORANG[:2] + [ORANG[3]]]),
+               ("Pelayanan", False, 36, "Pelayanan yang bisa diisi orang ini. Boleh lebih dari satu, pisahkan dengan koma. Contoh: Drum, Gitar, LCD.", LST("=lst_pelayanan", False), None),
+               ("Posisi tambahan", False, 30, "Posisi gereja lain selain Posisi di gereja. Berapa pun boleh, pisahkan dengan koma. Contoh: Pembina pemuda, Pengurus pemuda.", LST("=lst_posisi", False), None)],
+         data=[(r[0], r[1], NICK.get(r[1]), *r[2:], EXTRA_POS.get(r[1])) for r in ORANG], examples=[(r[0], r[1], NICK.get(r[1]), *r[2:], EXTRA_POS.get(r[1])) for r in ORANG[:2] + [ORANG[3]]]),
     dict(name="CGLeader", tab=INDIGO, title="CGLeader — leader di tiap Kelompok CG",
          note="Satu baris = satu leader. Satu CG boleh punya lebih dari satu leader: tulis CG-nya lagi di baris berikutnya dengan nama leader lain. Nama leader harus sudah ada di sheet Orang.",
          cols=[("Kelompok CG", True, 24, "Pilih dari dropdown (sheet Pilihan).", LST("=lst_cg"), None),
@@ -153,7 +159,7 @@ SHEETS = [
          note="Hanya untuk orang yang perlu login. Nama harus sama dengan di sheet Orang. Kata sandi TIDAK ditulis di sini: sistem membuat kata sandi sementara saat impor, dan orangnya wajib menggantinya saat login pertama. Superadmin dibuat manual.",
          cols=[("Nama orang", True, 26, "Sama persis dengan kolom Nama di sheet Orang.", LST("=lst_orang"), None),
                ("Email", True, 30, "Dipakai untuk login. Tidak boleh kembar.", None, None),
-               ("Role", True, 18, "Tanpa role = hanya melihat jadwal.", LST('"Tanpa role,Penjadwal,Admin Tim,Admin Jemaat,Petugas Absen,Pelayan"'), None),
+               ("Role", True, 18, "Tanpa role = hanya melihat jadwal.", LST('"Tanpa role,Penjadwal,Admin Tim,Admin Jemaat,Admin Ruangan,Penulis Renungan,Petugas Absen,Pelayan"'), None),
                ("Tim yang dikelola", False, 22, "Wajib bila Role = Admin Tim.", LST("=lst_tim"), None)],
          data=AKUN, examples=AKUN[:2]),
     dict(name="TemplateAcara", tab="1B6B34", title="Template acara — pola acara berulang",
@@ -166,7 +172,12 @@ SHEETS = [
                ("Durasi (menit)", False, 14, "Kosong = 120.", ("int", 15, 720), "0"),
                ("Ruangan", True, 16, "Pilih dari dropdown (sheet Ruangan).", LST("=lst_ruangan"), None),
                ("Mode kehadiran", False, 16, "Jumlah saja = satu angka. Per nama = tiap orang dicatat.", LST('"Jumlah saja,Per nama"'), None),
-               ("Komunitas daftar nama", False, 20, "Hanya bila Per nama: daftar nama dibatasi komunitas ini.", LST("=lst_komunitas"), None)],
+               ("Komunitas daftar nama", False, 20, "Hanya bila Per nama: daftar nama dibatasi komunitas ini.", LST("=lst_komunitas"), None),
+               ("Minggu dilewati", False, 16, "Hanya Mingguan: minggu ke-n dalam bulan yang tidak diadakan (1-4, atau 5 / terakhir), pisahkan koma. Contoh: 5.", None, None),
+               ("Khusus komunitas", False, 20, "Acara hanya untuk komunitas ini. Boleh lebih dari satu, pisahkan koma. Kosong = acara umum.", LST("=lst_komunitas", False), None),
+               ("Dikunci", False, 10, "Ya = template dikunci Superadmin, tidak bisa diubah sampai dibuka. Kosong = Tidak.", YT, None),
+               ("Kelompok pengelola", False, 22, "Kelompok rapat yang mengurus acara dari template ini. Kosong = diurus Penjadwal.", LST("=lst_kelompok", False), None),
+               ("Penjadwal boleh ubah", False, 18, "Hanya bila ada Kelompok pengelola. Ya = Penjadwal tetap boleh mengubah. Kosong = Tidak.", YT, None)],
          data=TPL, examples=TPL[:1] + TPL[3:]),
     dict(name="TemplateSlot", tab="1B6B34", title="TemplateSlot — posisi pelayanan di tiap template",
          note="Satu baris = satu posisi pelayanan dalam satu template. Jumlah kursi = berapa orang yang dibutuhkan untuk posisi itu: Usher 3 berarti ada 3 orang Usher di acara. Wajib latihan kosong = ikut bawaan dari sheet Pelayanan.",
@@ -176,19 +187,21 @@ SHEETS = [
                ("Wajib latihan", False, 14, "Ya / Tidak. Kosong = ikut bawaan pelayanan.", YT, None)],
          data=[(a, b, c, e) for a, b, c, e in SLOT], examples=[SLOT[0], SLOT[11]]),
     dict(name="KelompokRapat", tab="C0562D", title="KelompokRapat — kelompok yang mengadakan rapat",
-         note="Satu baris = satu kelompok (mis. Majelis, Pengurus Pemuda). Setiap kelompok otomatis punya jabatan Anggota. Jabatan lain diisi di sheet JabatanKelompok, anggotanya di sheet AnggotaKelompok. Kelompok yang sudah ada di sistem dilewati.",
+         note="Satu baris = satu kelompok (mis. Majelis, Pengurus Pemuda). Setiap kelompok otomatis punya jabatan Anggota. Jabatan lain diisi di sheet JabatanKelompok, anggotanya di sheet AnggotaKelompok. Kelompok yang sudah ada dilewati pada mode Tambah saja, dan diperbarui (kuorum, posisi terhubung) pada mode Tambah + perbarui.",
          cols=[("Nama kelompok", True, 28, "Mis. Majelis, Pengurus Pemuda. Tidak boleh kembar.", None, None),
-               ("Kuorum (%)", False, 14, "Persen anggota yang harus hadir supaya rapat sah, 1-100. Kosong = tanpa kuorum.", ("int", 1, 100), "0")],
+               ("Kuorum (%)", False, 14, "Persen anggota yang harus hadir supaya rapat sah, 1-100. Kosong = tanpa kuorum.", ("int", 1, 100), "0"),
+               ("Posisi terhubung", False, 26, "Posisi gereja yang terhubung: pemegang posisi ini otomatis jadi anggota kelompok. Boleh lebih dari satu, pisahkan koma. Kosong = tidak terhubung.", LST("=lst_posisi", False), None)],
          data=KELOMPOK, examples=[KELOMPOK[0]]),
     dict(name="JabatanKelompok", tab="C0562D", title="JabatanKelompok — jabatan di tiap kelompok dan haknya",
-         note="Satu baris = satu jabatan. Jumlah orang kosong = 1. Hak diisi Ya atau Tidak (kosong = Tidak). Orang yang merangkap beberapa jabatan mendapat gabungan hak. Jabatan Anggota otomatis ada di setiap kelompok, tidak perlu ditulis. Jabatan yang sudah ada di sistem dilewati (haknya tidak diubah).",
+         note="Satu baris = satu jabatan. Jumlah orang kosong = 1. Hak diisi Ya atau Tidak (kosong = Tidak). Orang yang merangkap beberapa jabatan mendapat gabungan hak. Jabatan Anggota otomatis ada di setiap kelompok, tidak perlu ditulis. Jabatan yang sudah ada dilewati pada mode Tambah saja, dan diperbarui (hak, jumlah orang) pada mode Tambah + perbarui.",
          cols=[("Kelompok", True, 24, "Sama dengan sheet KelompokRapat (atau kelompok yang sudah ada).", LST("=lst_kelompok", False), None),
                ("Jabatan", True, 22, "Mis. Ketua, Sekretaris, Bendahara, Penjadwal.", None, None),
                ("Jumlah orang", False, 14, "Paling banyak berapa orang yang boleh memegang jabatan ini (Ketua 1, Penatua 5). Kosong = 1. Tulis \"tanpa batas\" bila tidak dibatasi.", None, None),
                ("Boleh menjadwalkan rapat", False, 22, "Membuat dan mengubah rapat kelompok dan meminjam ruangan.", YT, None),
                ("Boleh menulis notulen", False, 22, "Menulis dan menyimpan draf notulen.", YT, None),
                ("Boleh memfinalkan notulen", False, 22, "Memfinalkan notulen dan membuat revisi.", YT, None),
-               ("Boleh mengatur anggota", False, 22, "Menambah dan mengeluarkan anggota, mengatur jabatan.", YT, None)],
+               ("Boleh mengatur anggota", False, 22, "Menambah dan mengeluarkan anggota, mengatur jabatan.", YT, None),
+               ("Boleh menjadwalkan acara", False, 22, "Menjadwalkan acara dari template yang diurus kelompok ini.", YT, None)],
          data=JABATAN, examples=[JABATAN[0], JABATAN[1]]),
     dict(name="AnggotaKelompok", tab="C0562D", title="AnggotaKelompok — siapa saja anggota tiap kelompok",
          note="Satu baris = satu orang di satu kelompok. Nama harus sudah ada di sheet Orang. Jabatan boleh lebih dari satu (pisahkan koma); kosong = Anggota. Yang sudah anggota dilewati. Isi rapat dan notulen hanya terbaca anggota kelompok, bukan Superadmin.",
@@ -373,7 +386,9 @@ def build(path, filled):
         "• Nama kembar: orang dengan nama yang sama dianggap orang yang sama dan dilewati. Bedakan dengan nama lengkap bila memang dua orang berbeda.",
         "• Kelompok rapat: isi KelompokRapat dulu, lalu JabatanKelompok, lalu AnggotaKelompok. Jabatan yang jumlah orangnya sudah penuh tidak bisa dipegang orang lain.",
         "• Acara, penugasan, latihan, dan rapat TIDAK diimpor lewat Excel: semuanya dibuat dan diatur di aplikasi. Sheet itu sudah dihapus dari template; file lama yang masih memilikinya tetap bisa diunggah, sheet itu diabaikan.",
-        "• Data yang sudah ada di sistem (orang, pelayanan, ruangan, kelompok, jabatan, anggota) dilewati, tidak ditimpa. File boleh diunggah berulang kali.",
+        "• Mode impor: Tambah saja = data yang sudah ada dilewati, file boleh diunggah berulang kali. Tambah + perbarui = isian data yang sudah ada (orang, pelayanan, ruangan, template, kelompok, jabatan) diisi ulang dari file. Sel kosong tidak menghapus data.",
+        "• Bisa mengunggah satu sheet saja (mis. hanya Orang). Untuk mengedit data yang sudah ada, unduh dulu \"data saat ini\" di halaman Impor data: formatnya sama dengan template ini.",
+        "• Template acara online, tautannya, dan warna acara diatur di aplikasi, tidak lewat Excel.",
     ]: line(x)
     r += 1
     section("Arti warna")

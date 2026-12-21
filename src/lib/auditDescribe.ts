@@ -335,7 +335,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
     case "import.apply": {
       const bits = Object.entries(p).filter(([, v]) => isObj(v)).map(([k, v]) => {
         const o = v as Obj;
-        return `${SHEET[k] ?? k}: ${num(o.dibuat) ?? 0} dibuat${num(o.dilewati) ? `, ${o.dilewati} dilewati` : ""}${num(o.error) ? `, ${o.error} salah` : ""}`;
+        return `${SHEET[k] ?? k}: ${num(o.dibuat) ?? 0} dibuat${num(o.diperbarui) ? `, ${o.diperbarui} diperbarui` : ""}${num(o.dilewati) ? `, ${o.dilewati} dilewati` : ""}${num(o.error) ? `, ${o.error} salah` : ""}`;
       });
       how = bits.join(" · ") || null;
       break;

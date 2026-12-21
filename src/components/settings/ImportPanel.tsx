@@ -4,12 +4,20 @@ import { useRef, useState } from "react";
 import { CompactList, CompactRow, Detail, useOpenRows } from "@/components/ui/CompactList";
 import { btnGhost, btnPrimary, card } from "@/components/jadwal/api";
 
-type SheetResult = { key: string; label: string; found: boolean; total: number; created: number; skipped: number; errors: { row: number; message: string }[]; notes: { row: number; message: string }[] };
+type SheetResult = { key: string; label: string; found: boolean; total: number; created: number; updated: number; skipped: number; errors: { row: number; message: string }[]; notes: { row: number; message: string }[] };
 type Credential = { name: string; email: string; password: string; role: string };
 type Result = { mode: "preview" | "apply"; ok: boolean; fatal?: string; sheets: SheetResult[]; credentials: Credential[]; unknownSheets: string[]; retiredSheets?: string[]; source?: "kuesioner"; notes?: string[] };
 
+/** Sheet yang bisa diunduh berisi data saat ini (urutan sama dengan template). */
+const DL_SHEETS = [
+  ["Pilihan", "Pilihan"], ["Pelayanan", "Pelayanan"], ["Ruangan", "Ruangan"], ["Orang", "Orang"], ["CGLeader", "Leader CG"], ["Akun", "Akun"],
+  ["TemplateAcara", "Template acara"], ["TemplateSlot", "Posisi template"], ["KelompokRapat", "Kelompok"], ["JabatanKelompok", "Jabatan"], ["AnggotaKelompok", "Anggota kelompok"],
+] as const;
+
 export default function ImportPanel() {
   const [file, setFile] = useState<File | null>(null);
+  const [update, setUpdate] = useState(false); // false = Tambah saja, true = Tambah + perbarui
+  const [pick, setPick] = useState<Set<string>>(() => new Set(DL_SHEETS.map((x) => x[0])));
   const [busy, setBusy] = useState<"" | "preview" | "apply">("");
   const [res, setRes] = useState<Result | null>(null);
   const [fail, setFail] = useState("");
@@ -23,7 +31,7 @@ export default function ImportPanel() {
     setBusy(mode); setFail(""); if (mode === "preview") { setRes(null); setAgree(false); }
     try {
       const fd = new FormData();
-      fd.append("file", file); fd.append("mode", mode);
+      fd.append("file", file); fd.append("mode", mode); fd.append("update", update ? "1" : "0");
       const r = await fetch("/api/v1/import", { method: "POST", body: fd, cache: "no-store" });
       const d = await r.json().catch(() => null);
       if (!r.ok) setFail(d?.error?.message ?? "Gagal memproses file. Coba lagi.");
@@ -35,6 +43,12 @@ export default function ImportPanel() {
   const found = res?.sheets.filter((s) => s.found) ?? [];
   const totalErr = found.reduce((n, s) => n + s.errors.length, 0);
   const totalNew = found.reduce((n, s) => n + s.created, 0);
+  const totalUpd = found.reduce((n, s) => n + s.updated, 0);
+  const totalSave = totalNew + totalUpd;
+  const resUpdate = !!res && update; // hasil selalu dibuat dengan mode yang sedang dipilih (mengganti mode mengosongkan hasil)
+  const allPicked = pick.size === DL_SHEETS.length;
+  const togglePick = (key: string) => setPick((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  const chooseMode = (u: boolean) => { if (u === update) return; setUpdate(u); setRes(null); setAgree(false); setFail(""); };
   const done = res?.mode === "apply";
   const toggle = (key: string) => setOpen((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
@@ -52,22 +66,57 @@ export default function ImportPanel() {
       <section className={card}>
         <h2 className="text-lg font-extrabold">1. Siapkan file</h2>
         <p className="mt-1 max-w-3xl text-sm font-medium text-[var(--ink-2)]">
-          Unduh template, bagikan ke para pengisi (tiap orang hanya mengisi sheet bagiannya), lalu kumpulkan di sini. Boleh mengunggah beberapa kali: data yang sudah ada otomatis dilewati.
+          Bagikan template ke para pengisi (tiap orang hanya mengisi sheet bagiannya). Satu sheet saja boleh diunggah, misalnya hanya Orang.
         </p>
         <div className="mt-3 flex flex-wrap gap-2.5">
-          <a className={`${btnGhost} inline-flex items-center`} href="/template-impor-gereja.xlsx" download>Unduh template kosong</a>
-          <a className={`${btnGhost} inline-flex items-center`} href="/contoh-data-gereja.xlsx" download>Unduh contoh yang sudah terisi</a>
+          <a className={`${btnGhost} inline-flex items-center`} href="/template-impor-gereja.xlsx" download>Template kosong</a>
+          <a className={`${btnGhost} inline-flex items-center`} href="/contoh-data-gereja.xlsx" download>Contoh terisi</a>
+        </div>
+        <div className="mt-4 border-t border-[var(--line)] pt-3">
+          <h3 className="text-sm font-extrabold">Atau unduh data saat ini</h3>
+          <p className="mt-0.5 text-xs font-medium text-[var(--ink-2)]">Formatnya sama dengan template, jadi bisa diedit lalu diunggah lagi. Kata sandi tidak ikut.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Sheet yang diunduh">
+            {DL_SHEETS.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={pick.has(key)} onClick={() => togglePick(key)}
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${pick.has(key) ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[#D0D3E8] bg-white text-[var(--ink-2)]"}`}>
+                {pick.has(key) ? "✓ " : ""}{label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--ink-2)]">{allPicked ? "Semua sheet dipilih" : `${pick.size} dari ${DL_SHEETS.length} sheet`}</span>
+            {pick.size > 0 ? (
+              <a className={`${btnGhost} inline-flex items-center`} download
+                href={`/api/v1/import/export${allPicked ? "" : `?sheets=${DL_SHEETS.map((x) => x[0]).filter((x) => pick.has(x)).join(",")}`}`}>Unduh data saat ini</a>
+            ) : (
+              <span className="text-xs font-bold text-[#a12b2b]">Pilih minimal satu sheet.</span>
+            )}
+          </div>
         </div>
       </section>
 
       <section className={card}>
         <h2 className="text-lg font-extrabold">2. Unggah dan periksa</h2>
-        <p className="mt-1 text-sm font-medium text-[var(--ink-2)]">Pemeriksaan tidak mengubah data apa pun. Anda bisa melihat hasilnya dulu sebelum menyimpan.</p>
+        <div className="mt-2 grid max-w-2xl gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Mode impor">
+          {([[false, "Tambah saja", "Data yang sudah ada dilewati."], [true, "Tambah + perbarui", "Data yang sudah ada diisi ulang dari file."]] as const).map(([u, title, sub]) => (
+            <button key={title} type="button" role="radio" aria-checked={update === u} onClick={() => chooseMode(u)}
+              className={`rounded-xl border px-3 py-2 text-left ${update === u ? "border-2 border-[var(--primary)] bg-[var(--primary-soft)]" : "border-[#D0D3E8] bg-white"}`}>
+              <b className="block text-sm">{title}</b>
+              <span className="text-xs font-medium text-[var(--ink-2)]">{sub}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 max-w-3xl text-xs font-medium text-[var(--ink-2)]">
+          {update
+            ? "Sel kosong tidak menghapus data. Komunitas, pelayanan, posisi tambahan, anggota kelompok, akun, leader CG, dan posisi di template hanya bertambah. Template yang dikunci atau online dilewati."
+            : "Aman diunggah berulang: tidak ada data lama yang berubah. Pelayanan baru untuk orang yang sudah ada tetap ditambahkan."}
+        </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <input ref={input} type="file" accept=".xlsx" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setRes(null); setFail(""); }}
             className="block w-full max-w-md rounded-xl border border-dashed border-[#B9BCE0] bg-[var(--surface-2)] p-2.5 text-sm font-semibold file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--primary-soft)] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[var(--primary-ink)]" />
           <button type="button" className={btnPrimary} disabled={!file || !!busy} onClick={() => send("preview")}>{busy === "preview" ? "Memeriksa…" : "Periksa file"}</button>
         </div>
+        <p className="mt-2 text-xs font-medium text-[var(--ink-2)]">Pemeriksaan tidak mengubah data apa pun.</p>
         {fail && <p role="alert" className="mt-3 rounded-xl bg-[#fdecec] px-3.5 py-2.5 text-sm font-semibold text-[#a12b2b]">{fail}</p>}
       </section>
 
@@ -79,7 +128,7 @@ export default function ImportPanel() {
             <div>
               <h2 className="text-lg font-extrabold">{done ? "Hasil impor" : "3. Hasil pemeriksaan"}</h2>
               <p className="mt-1 text-sm font-semibold text-[var(--ink-2)]">
-                {done ? `${totalNew} data tersimpan.` : `${totalNew} data siap diimpor.`} {totalErr > 0 ? `${totalErr} baris bermasalah dan akan dilewati.` : "Tidak ada baris bermasalah."}
+                {done ? "Tersimpan: " : "Siap: "}{totalNew} baru{resUpdate ? `, ${totalUpd} diperbarui` : ""}. {totalErr > 0 ? `${totalErr} baris bermasalah dan akan dilewati.` : "Tidak ada baris bermasalah."}
               </p>
             </div>
           </div>
@@ -92,7 +141,7 @@ export default function ImportPanel() {
                 return (
                   <CompactRow key={s.key} id={s.key} open={open.has(s.key)} onToggle={() => toggle(s.key)} expandable={has}
                     title={s.label}
-                    sub={<>{s.total} baris · {done ? "tersimpan" : "siap"} <b className="text-[#1d7a46]">{s.created}</b> · dilewati {s.skipped}</>}
+                    sub={<>{s.total} baris · baru <b className="text-[#1d7a46]">{s.created}</b>{resUpdate && <> · diperbarui <b className="text-[#1d7a46]">{s.updated}</b></>} · dilewati {s.skipped}</>}
                     trailing={s.errors.length ? <span className="whitespace-nowrap rounded-full bg-[#fdecec] px-2.5 py-0.5 text-xs font-bold text-[#b3261e]">{s.errors.length} masalah</span> : <span className="text-xs font-semibold text-[var(--ink-2)]">OK</span>}>
                     <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto text-[13px]">
                       {s.errors.map((e, i) => <li key={`e${i}`} className="text-[#a12b2b]"><b>{e.row ? `Baris ${e.row}` : "Sheet"}:</b> {e.message}</li>)}
@@ -104,16 +153,16 @@ export default function ImportPanel() {
             </CompactList>
           </div>
           <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--line)] max-md:hidden">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="w-full min-w-[600px] text-left text-sm">
               <thead className="bg-[var(--surface-2)] text-xs font-bold uppercase tracking-wide text-[var(--ink-2)]">
-                <tr><th className="px-3 py-2.5">Sheet</th><th className="px-3 py-2.5 text-right">Baris</th><th className="px-3 py-2.5 text-right">{done ? "Tersimpan" : "Siap"}</th><th className="px-3 py-2.5 text-right">Dilewati</th><th className="px-3 py-2.5 text-right">Bermasalah</th><th className="w-24 px-3 py-2.5" /></tr>
+                <tr><th className="px-3 py-2.5">Sheet</th><th className="px-3 py-2.5 text-right">Baris</th><th className="px-3 py-2.5 text-right">Baru</th>{resUpdate && <th className="px-3 py-2.5 text-right">Diperbarui</th>}<th className="px-3 py-2.5 text-right">Dilewati</th><th className="px-3 py-2.5 text-right">Bermasalah</th><th className="w-24 px-3 py-2.5" /></tr>
               </thead>
               <tbody>
                 {found.map((s) => {
                   const has = s.errors.length + s.notes.length > 0;
                   const isOpen = open.has(s.key);
                   return (
-                    <FragmentRows key={s.key} s={s} has={has} isOpen={isOpen} onToggle={() => toggle(s.key)} />
+                    <FragmentRows key={s.key} s={s} has={has} isOpen={isOpen} onToggle={() => toggle(s.key)} showUpd={resUpdate} />
                   );
                 })}
               </tbody>
@@ -142,8 +191,8 @@ export default function ImportPanel() {
                 </label>
               )}
               <div className="flex flex-wrap items-center gap-3">
-                <button type="button" className={btnPrimary} disabled={!!busy || totalNew === 0 || (totalErr > 0 && !agree)} onClick={() => send("apply")}>
-                  {busy === "apply" ? "Menyimpan… (bisa beberapa menit)" : `Impor ${totalNew} data`}
+                <button type="button" className={btnPrimary} disabled={!!busy || totalSave === 0 || (totalErr > 0 && !agree)} onClick={() => send("apply")}>
+                  {busy === "apply" ? "Menyimpan… (bisa beberapa menit)" : resUpdate ? `Simpan ${totalNew} baru dan ${totalUpd} perubahan` : `Impor ${totalNew} data`}
                 </button>
                 <span className="text-xs font-medium text-[var(--ink-2)]">Data master (orang, pelayanan, template) dan kelompok rapat disimpan sekaligus.</span>
               </div>
@@ -193,20 +242,21 @@ export default function ImportPanel() {
   );
 }
 
-function FragmentRows({ s, has, isOpen, onToggle }: { s: SheetResult; has: boolean; isOpen: boolean; onToggle: () => void }) {
+function FragmentRows({ s, has, isOpen, onToggle, showUpd }: { s: SheetResult; has: boolean; isOpen: boolean; onToggle: () => void; showUpd: boolean }) {
   return (
     <>
       <tr className="border-t border-[var(--line-2)]">
         <td className="px-3 py-2.5 font-bold">{s.label}</td>
         <td className="px-3 py-2.5 text-right">{s.total}</td>
         <td className="px-3 py-2.5 text-right font-bold text-[#1d7a46]">{s.created}</td>
+        {showUpd && <td className="px-3 py-2.5 text-right font-bold text-[#1d7a46]">{s.updated}</td>}
         <td className="px-3 py-2.5 text-right text-[var(--ink-2)]">{s.skipped}</td>
         <td className={`px-3 py-2.5 text-right font-bold ${s.errors.length ? "text-[#b3261e]" : "text-[var(--ink-2)]"}`}>{s.errors.length}</td>
         <td className="px-3 py-2.5 text-right">{has && <button type="button" onClick={onToggle} className="rounded-lg px-2 py-1 text-xs font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">{isOpen ? "Tutup" : "Rincian"}</button>}</td>
       </tr>
       {isOpen && (
         <tr className="bg-[var(--surface-2)]">
-          <td colSpan={6} className="px-3 py-3">
+          <td colSpan={showUpd ? 7 : 6} className="px-3 py-3">
             <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto text-[13px]">
               {s.errors.map((e, i) => <li key={`e${i}`} className="text-[#a12b2b]"><b>{e.row ? `Baris ${e.row}` : "Sheet"}:</b> {e.message}</li>)}
               {s.notes.map((e, i) => <li key={`n${i}`} className="text-[var(--ink-2)]"><b>Baris {e.row}:</b> {e.message}</li>)}
