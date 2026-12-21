@@ -26,6 +26,11 @@ model Tenant {
   /// Tautan folder Google Drive induk berisi semua chord (perpustakaan lagu). Hanya Penjadwal yang melihat dan mengubahnya.
   chordFolderUrl String?
   setlistReminderDays Int? // Liturgos/WL yang belum mengajukan lagu diingatkan sekian hari sebelum acara; kosong = tanpa pengingat
+  /// Pengingat isi kehadiran pada jam tetap (diatur Superadmin): pada hari `attendanceNudgeDay` (0 = Minggu ... 6 = Sabtu) pukul `attendanceNudgeTime` (WIB),
+  /// bila ibadah terbit hari itu belum diisi kehadirannya. Dikirim ke Penjadwal dan Superadmin.
+  attendanceNudgeOn   Boolean @default(false)
+  attendanceNudgeDay  Int     @default(0)
+  attendanceNudgeTime String  @default("12:30")
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 }
@@ -41,6 +46,11 @@ model User {
   passwordChangedAt  DateTime?
   sessionsValidFrom  DateTime? // sesi/token yang dibuat sebelum waktu ini ditolak (diisi saat kata sandi diganti atau direset admin)
   notifyOff    String[]   @default([]) // jenis notifikasi yang dimatikan pemilik akun (lihat lib/notificationKinds)
+  /// Pengingat acara belum terbit, diatur pemilik akun sendiri (anggota kelompok berhak menjadwalkan acara): tiap tanggal `draftNudgeDay` pukul `draftNudgeTime` (WIB),
+  /// bila acara bulan itu dari template kelompoknya masih draf.
+  draftNudgeOn   Boolean @default(false)
+  draftNudgeDay  Int     @default(20)
+  draftNudgeTime String  @default("09:00")
   emailVerifiedAt DateTime? // kapan pemilik membuktikan emailnya lewat tautan; kosong = belum terverifikasi (email tidak dipakai untuk notifikasi)
   isOwner      Boolean    @default(false) // Superadmin utama: hanya bisa diubah, dinonaktifkan, dihapus, atau direset oleh dirinya sendiri (lib/ownerRules); diatur lewat npm run db:set-owner
   totpSecret     String? // kunci rahasia verifikasi 2 langkah, terenkripsi (lib/twoFactor); belum berlaku sampai totpEnabledAt terisi

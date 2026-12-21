@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { badRequest } from "./errors";
 import { can, isSuperadmin, type AuthUser } from "./rbac";
 import { AUDIENCE_LABEL, isNotifKind, kindsFor, type Audience } from "./notificationKinds";
+import { ownedTemplateIds } from "./committee";
 import { pushConfig, sendPushDetailed } from "./push";
 import { isPushEndpoint, osFamily } from "./pushRules";
 
@@ -37,6 +38,7 @@ async function audiencesOf(u: AuthUser): Promise<Audience[]> {
   if (isSuperadmin(u) || u.roles.some((r) => r.code === "ADMIN_RUANGAN")) out.push("RUANGAN"); // peminjaman ruangan
   if (can(u, "person.manage")) out.push("JEMAAT"); // menerima pengajuan orang baru dari jadwal tim
   if (can(u, "assignment.write")) out.push("PENGELOLA"); // Penjadwal dan Admin Tim: menerima permintaan pengganti
+  if ((await ownedTemplateIds(u)).length > 0) out.push("PENGURUS"); // anggota kelompok berhak menjadwalkan acara dari template kelompoknya
   if (u.personId && (await prisma.groupMember.count({ where: { personId: u.personId, leftAt: null, group: { tenantId: u.tenantId, deletedAt: null } } })) > 0) out.push("KELOMPOK");
   return out;
 }
