@@ -138,11 +138,13 @@ export default function AttendanceExport({ events }: { events: string[] }) {
                       ))}
                     </tbody>
                   ))}
-                  <tfoot>
-                    <tr className="border-t-2 border-[var(--line)] bg-[var(--primary-soft)]">
-                      <td className="whitespace-nowrap px-3 py-2.5 font-extrabold">Grand total</td><td className="px-3 py-2.5 font-extrabold">Semua acara</td>
-                      <Num v={rep.total.ku1} bold /><Num v={rep.total.ku2} bold />
-                    </tr>
+                  <tfoot className="border-t-2 border-[var(--line)]">
+                    {rep.totals.map((x) => (
+                      <tr key={x.name} className="border-t border-[var(--line)] bg-[var(--primary-soft)]">
+                        <td className="whitespace-nowrap px-3 py-2 text-[13px] font-extrabold">Grand total</td><td className="px-3 py-2 font-extrabold">{x.name}</td>
+                        <Num v={x.ku1} bold /><Num v={x.ku2} bold />
+                      </tr>
+                    ))}
                   </tfoot>
                 </table>
               </div>

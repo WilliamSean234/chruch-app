@@ -74,16 +74,18 @@ export async function attendanceReport(u: AuthUser, year: number, months: number
   const add = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
   const byMonth = new Map<string, ReportRow[]>();
   for (const r of rows) byMonth.set(r.date.slice(0, 7), [...(byMonth.get(r.date.slice(0, 7)) ?? []), r]);
-  let t1: number | null = null, t2: number | null = null;
+  const all = new Map<string, Subtotal>();
   const blocks: MonthBlock[] = [...byMonth.entries()].map(([key, list]) => {
     const sums = new Map<string, Subtotal>();
     for (const r of list) {
       const s = sums.get(r.name) ?? { name: r.name, ku1: null, ku2: null };
       s.ku1 = add(s.ku1, r.ku1); s.ku2 = add(s.ku2, r.ku2);
       sums.set(r.name, s);
-      t1 = add(t1, r.ku1); t2 = add(t2, r.ku2);
+      const g = all.get(r.name) ?? { name: r.name, ku1: null, ku2: null };
+      g.ku1 = add(g.ku1, r.ku1); g.ku2 = add(g.ku2, r.ku2);
+      all.set(r.name, g);
     }
     return { key, label: `${SHORT_MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`, rows: list, subtotals: [...sums.values()].sort((a, b) => a.name.localeCompare(b.name, "id")) };
   });
-  return { count: rows.length, months: blocks, total: { ku1: t1, ku2: t2 } };
+  return { count: rows.length, months: blocks, totals: [...all.values()].sort((a, b) => a.name.localeCompare(b.name, "id")) };
 }
