@@ -1,5 +1,5 @@
 import { prisma } from "../prisma";
-import { buildXlsx, type XCell, type XSheetSpec } from "../xlsxWrite";
+import { buildXlsx, colLetter, type XCell, type XSheetSpec } from "../xlsxWrite";
 import { COLS, SHEET_LIST, type SheetKey } from "./common";
 import { BASE_POSITION } from "./groups";
 
@@ -149,7 +149,57 @@ async function rowsOf(key: SheetKey, tenantId: string): Promise<Rec[]> {
   }
 }
 
-export function sheetSpec(key: SheetKey, label: string, rows: Rec[]): XSheetSpec {
+// ---- dropdown: sumbernya sheet tersembunyi "Daftar", selalu ikut walau hanya satu sheet yang diunduh ----
+const LIST_KEYS = ["posisi", "cg", "komunitas", "tim", "pelayanan", "ruangan", "orang", "template", "kelompok"] as const;
+type ListKey = (typeof LIST_KEYS)[number];
+export type Lookups = Record<ListKey, string[]>;
+export const DAFTAR_SHEET = "Daftar";
+const YT = '"Ya,Tidak"';
+const ROLE_LIST = `"Tanpa role,${Object.values(ROLE_LABEL).join(",")}"`;
+/** Kolom yang punya dropdown: id kolom → nama daftar (di sheet Daftar) atau pilihan tetap (diawali tanda kutip). */
+const DROP: Partial<Record<SheetKey, Record<string, ListKey | string>>> = {
+  Pelayanan: { team: "tim", rehearsal: YT, bandOnly: YT },
+  Ruangan: { active: YT, external: YT },
+  Orang: { gender: '"L,P"', position: "posisi", cg: "cg", community: "komunitas", origin: '"Dalam,Luar"', ministries: "pelayanan", extraPositions: "posisi" },
+  CGLeader: { cg: "cg", person: "orang" },
+  Akun: { person: "orang", role: ROLE_LIST, team: "tim" },
+  TemplateAcara: { pattern: '"Mingguan,Bulanan"', day: '"Minggu,Senin,Selasa,Rabu,Kamis,Jumat,Sabtu"', room: "ruangan", mode: '"Jumlah saja,Per nama"', community: "komunitas", audience: "komunitas", locked: YT, owner: "kelompok", schedulerEdit: YT },
+  TemplateSlot: { tpl: "template", ministry: "pelayanan", rehearsal: YT },
+  KelompokRapat: { autoPositions: "posisi" },
+  JabatanKelompok: { group: "kelompok", schedule: YT, write: YT, finalize: YT, manage: YT, scheduleEvents: YT },
+  AnggotaKelompok: { group: "kelompok", person: "orang" },
+};
+const DROP_LAST_ROW = 2000;
+
+async function loadLookups(tenantId: string): Promise<Lookups> {
+  const names = (a: { name: string }[]) => a.map((x) => x.name);
+  const [pos, cgs, comms, teams, mins, rooms, people, tpls, groups] = await Promise.all([
+    prisma.personPosition.findMany({ where: { tenantId, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { name: true } }),
+    prisma.cgGroup.findMany({ where: { tenantId, deletedAt: null }, orderBy: { name: "asc" }, select: { name: true } }),
+    prisma.community.findMany({ where: { tenantId, deletedAt: null }, orderBy: { name: "asc" }, select: { name: true } }),
+    prisma.teamType.findMany({ where: { tenantId, eventId: null, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { name: true } }),
+    prisma.ministry.findMany({ where: { tenantId, deletedAt: null, teamType: { eventId: null, deletedAt: null } }, orderBy: [{ teamType: { sortOrder: "asc" } }, { sortOrder: "asc" }, { name: "asc" }], select: { name: true } }),
+    prisma.room.findMany({ where: { tenantId, deletedAt: null, isOnline: false }, orderBy: [{ floor: "asc" }, { name: "asc" }], select: { name: true } }),
+    prisma.person.findMany({ where: { tenantId, deletedAt: null }, orderBy: { name: "asc" }, select: { name: true } }),
+    prisma.eventTemplate.findMany({ where: { tenantId, deletedAt: null }, orderBy: [{ weekday: "asc" }, { startTime: "asc" }, { name: "asc" }], select: { name: true } }),
+    prisma.meetingGroup.findMany({ where: { tenantId, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { name: true } }),
+  ]);
+  return { posisi: names(pos), cg: names(cgs), komunitas: names(comms), tim: names(teams), pelayanan: names(mins), ruangan: names(rooms), orang: names(people), template: names(tpls), kelompok: names(groups) };
+}
+
+const LIST_TITLE: Record<ListKey, string> = { posisi: "Posisi di gereja", cg: "Kelompok CG", komunitas: "Komunitas", tim: "Tim pelayanan", pelayanan: "Pelayanan", ruangan: "Ruangan", orang: "Nama orang", template: "Template acara", kelompok: "Kelompok rapat" };
+
+/** Sheet tersembunyi berisi sumber dropdown. Diabaikan importer. */
+export function daftarSheet(lk: Lookups): XSheetSpec {
+  const cells: XCell[] = [];
+  LIST_KEYS.forEach((key, ci) => {
+    cells.push({ r: 1, c: ci + 1, v: LIST_TITLE[key], s: "head" });
+    lk[key].forEach((v, ri) => cells.push({ r: 2 + ri, c: ci + 1, v, s: "plain" }));
+  });
+  return { name: DAFTAR_SHEET, cols: LIST_KEYS.map(() => 26), cells, hidden: true };
+}
+
+export function sheetSpec(key: SheetKey, label: string, rows: Rec[], lk?: Lookups): XSheetSpec {
   const ids = Object.keys(COLS[key]);
   const titles = Object.values(COLS[key]);
   const cells: XCell[] = [
@@ -165,18 +215,36 @@ export function sheetSpec(key: SheetKey, label: string, rows: Rec[]): XSheetSpec
       widths[ci] = Math.min(48, Math.max(widths[ci]!, String(v).length + 2));
     });
   });
-  return { name: key, cols: widths, cells, freezeRows: 3 };
+  const lists: { sqref: string; formula: string }[] = [];
+  if (lk) {
+    for (const [id, src] of Object.entries(DROP[key] ?? {})) {
+      const ci = ids.indexOf(id);
+      if (ci < 0) continue;
+      const col = colLetter(ci + 1);
+      let formula = src;
+      if (!src.startsWith('"')) {
+        const li = LIST_KEYS.indexOf(src as ListKey);
+        if (lk[src as ListKey].length === 0) continue; // daftar kosong: tanpa dropdown
+        const dc = colLetter(li + 1);
+        formula = `${DAFTAR_SHEET}!$${dc}$2:$${dc}$${1 + lk[src as ListKey].length}`;
+      }
+      lists.push({ sqref: `${col}4:${col}${DROP_LAST_ROW}`, formula });
+    }
+  }
+  return { name: key, cols: widths, cells, freezeRows: 3, ...(lists.length ? { lists } : {}) };
 }
 
-/** File Excel berisi data saat ini untuk sheet yang dipilih (urutan sama dengan template). */
+/** File Excel berisi data saat ini untuk sheet yang dipilih (urutan sama dengan template). Dropdown tetap ada walau hanya satu sheet. */
 export async function exportCurrent(tenantId: string, keys: SheetKey[]): Promise<{ file: Buffer; counts: Record<string, number> }> {
   const want = SHEET_LIST.filter((s) => keys.includes(s.key));
   const counts: Record<string, number> = {};
+  const lk = await loadLookups(tenantId);
   const specs: XSheetSpec[] = [];
   for (const s of want) {
     const rows = await rowsOf(s.key, tenantId);
     counts[s.key] = rows.length;
-    specs.push(sheetSpec(s.key, s.label, rows));
+    specs.push(sheetSpec(s.key, s.label, rows, lk));
   }
+  specs.push(daftarSheet(lk));
   return { file: buildXlsx(specs), counts };
 }

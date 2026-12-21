@@ -33,7 +33,7 @@ export function parseWorkbook(buf: Buffer): Parsed {
     const key = byName.get(norm(ws.name));
     if (!key) {
       if (retired.has(norm(ws.name))) retiredSheets.push(ws.name);
-      else if (norm(ws.name) !== "petunjuk") unknownSheets.push(ws.name);
+      else if (!["petunjuk", "daftar"].includes(norm(ws.name))) unknownSheets.push(ws.name);
       continue;
     }
     found.add(key);
