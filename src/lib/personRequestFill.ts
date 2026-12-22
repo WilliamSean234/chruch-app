@@ -5,9 +5,8 @@ import { sundayPair } from "./seatRules";
 import { assignCore } from "./assignments";
 import { liveUser } from "./liveUser";
 import type { AuthUser } from "./rbac";
+import { slotMinistryName, type FillSlot } from "./personRequestSlot";
 
-/** Satu kursi di file jadwal tempat nama yang diajukan tertulis. `ministryId` kosong bila pelayanannya baru dibuat saat unggah. */
-export type FillSlot = { date: string; label: string; ministryId?: string | null; slotNo?: number | null; service?: 1 | 2 | null };
 export type FillResult = { filled: number; skipped: { date: string; label: string; reason: string }[] };
 
 /**
@@ -17,8 +16,7 @@ export type FillResult = { filled: number; skipped: { date: string; label: strin
  */
 export async function fillSeatsAfterApproval(requesterId: string, tenantId: string, personId: string, slots: FillSlot[]): Promise<FillResult> {
   const out: FillResult = { filled: 0, skipped: [] };
-  const todo = slots.filter((s) => s.ministryId);
-  for (const s of slots) if (!s.ministryId) out.skipped.push({ date: s.date, label: s.label, reason: "pelayanannya belum ada" });
+  const todo = slots;
   if (!todo.length) return out;
 
   const actor = await liveUser({ userId: requesterId, tenantId } as AuthUser);
@@ -39,7 +37,16 @@ export async function fillSeatsAfterApproval(requesterId: string, tenantId: stri
       if (!tpl) { skip(s, "template ibadah tidak ada"); continue; }
       const ev = await prisma.event.findFirst({ where: { tenantId, templateId: tpl.id, startsAt: zonedToUtc(s.date, tpl.startTime), deletedAt: null }, select: { id: true } });
       if (!ev) { skip(s, "acaranya belum dibuat"); continue; }
-      const seat = await prisma.eventAssignment.findFirst({ where: { eventId: ev.id, ministryId: s.ministryId!, slotNo: s.slotNo ?? 1 }, select: { id: true, personId: true } });
+      let seat: { id: string; personId: string | null } | null = s.ministryId
+        ? await prisma.eventAssignment.findFirst({ where: { eventId: ev.id, ministryId: s.ministryId, slotNo: s.slotNo ?? 1 }, select: { id: true, personId: true } })
+        : null;
+      if (!seat) {
+        // pelayanan yang baru dibuat saat unggah: cari kursinya lewat nama pelayanan dan nomor kursi
+        const name = slotMinistryName(s);
+        const found = name ? await prisma.eventAssignment.findMany({ where: { eventId: ev.id, slotNo: s.slotNo ?? 1, ministry: { name: { equals: name, mode: "insensitive" }, deletedAt: null } }, select: { id: true, personId: true, ministryId: true } }) : [];
+        if (new Set(found.map((x) => x.ministryId)).size > 1) { skip(s, "nama pelayanannya ganda di beberapa tim"); continue; }
+        seat = found[0] ?? null;
+      }
       if (!seat) { skip(s, "kursinya tidak ada di acara itu"); continue; }
       if (seat.personId === personId) continue;
       if (seat.personId) { skip(s, "kursi sudah diisi orang lain"); continue; }
@@ -53,4 +60,22 @@ export async function fillSeatsAfterApproval(requesterId: string, tenantId: stri
     }
   }
   return out;
+}
+
+/**
+ * Dipanggil sesudah satu tanggal jadwal tim disimpan: pengajuan yang sudah disetujui sebelum jadwalnya disimpan (jadi kursinya belum ada
+ * saat disetujui) mengisi kursinya sekarang. Hanya kursi kosong yang diisi; kegagalan tidak mengganggu penyimpanan jadwal.
+ */
+export async function fillApprovedForDate(u: AuthUser, date: string): Promise<number> {
+  const since = new Date(Date.now() - 60 * 86_400_000);
+  const rows = await prisma.personRequest.findMany({
+    where: { tenantId: u.tenantId, status: "APPROVED", personId: { not: null }, decidedAt: { gte: since }, slots: { array_contains: [{ date }] } },
+    select: { personId: true, slots: true }, take: 200,
+  });
+  let filled = 0;
+  for (const r of rows) {
+    const slots = (Array.isArray(r.slots) ? r.slots : []).flatMap((x) => (!!x && typeof x === "object" && !Array.isArray(x) && (x as { date?: unknown }).date === date ? [x as unknown as FillSlot] : []));
+    if (slots.length) filled += (await fillSeatsAfterApproval(u.userId, u.tenantId, r.personId!, slots)).filled;
+  }
+  return filled;
 }

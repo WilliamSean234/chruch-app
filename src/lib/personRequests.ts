@@ -22,7 +22,7 @@ import { fillSeatsAfterApproval, type FillResult } from "./personRequestFill";
 export const slotBody = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().trim().min(1).max(60),
   // kursi yang dikosongkan menunggu persetujuan; dipakai untuk mengisinya otomatis setelah disetujui
-  ministryId: z.string().uuid().nullish(), slotNo: z.number().int().min(1).max(20).nullish(), service: z.union([z.literal(1), z.literal(2)]).nullish(),
+  ministryId: z.string().uuid().nullish(), ministry: z.string().trim().max(60).nullish(), slotNo: z.number().int().min(1).max(20).nullish(), service: z.union([z.literal(1), z.literal(2)]).nullish(),
 });
 export type Slot = z.infer<typeof slotBody>;
 
@@ -91,7 +91,7 @@ async function schedulerUserIds(tenantId: string, requesterId: string, except?: 
 
 /** Kalimat hasil pengisian otomatis kursi, untuk notifikasi ke penjadwal. */
 function fillText(f?: FillResult): string {
-  if (!f || (f.filled === 0 && f.skipped.length === 0)) return "Unggah ulang file jadwalnya bila ada kursi yang masih kosong; namanya sudah otomatis cocok.";
+  if (!f || (f.filled === 0 && f.skipped.length === 0)) return "Tidak ada kursi yang perlu diisi; namanya sudah otomatis cocok untuk unggahan berikutnya.";
   const done = f.filled ? `${f.filled} kursi sudah terisi otomatis.` : "Belum ada kursi yang terisi otomatis.";
   if (!f.skipped.length) return done;
   const why = [...new Set(f.skipped.map((x) => x.reason))].slice(0, 3).join("; ");
@@ -99,6 +99,16 @@ function fillText(f?: FillResult): string {
 }
 
 const slotText = (slots: Slot[]) => (slots.length ? `, mis. ${dayLong(`${slots[0]!.date}T12:00:00+07:00`)}` : "");
+
+/** Nama yang sudah diajukan muncul lagi di unggahan lain: kursi barunya ditambahkan ke pengajuan yang menunggu, supaya ikut terisi saat disetujui. */
+async function mergeSlots(prior: Row, incoming: Slot[]): Promise<Row> {
+  const have = parseSlots(prior.slots);
+  const key = (s: Slot) => `${s.date}|${(s.ministry ?? s.label).toLowerCase()}|${s.slotNo ?? 1}|${s.service ?? 0}`;
+  const seen = new Set(have.map(key));
+  const add = incoming.filter((s) => !seen.has(key(s)));
+  if (!add.length) return prior;
+  return prisma.personRequest.update({ where: { id: prior.id }, data: { slots: [...have, ...add].slice(0, 200) } });
+}
 
 /** Penjadwal mengajukan orang baru. Satu nama hanya punya satu pengajuan terbuka: bila sudah ada, yang lama dikembalikan (`existing`). */
 export async function submitPersonRequest(u: AuthUser, b: SubmitBody) {
@@ -108,7 +118,7 @@ export async function submitPersonRequest(u: AuthUser, b: SubmitBody) {
   const pendingKey = pendingKeyOf(u.tenantId, rawKey);
 
   const prior = await prisma.personRequest.findUnique({ where: { pendingKey } });
-  if (prior) return { existing: true as const, request: (await toDtos(u.tenantId, [prior]))[0]! };
+  if (prior) return { existing: true as const, request: (await toDtos(u.tenantId, [await mergeSlots(prior, b.slots)]))[0]! };
 
   const data = personBody.parse(b.data);
   await checkRefs(u.tenantId, data);
@@ -122,7 +132,7 @@ export async function submitPersonRequest(u: AuthUser, b: SubmitBody) {
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") { // dua penjadwal mengajukan nama yang sama bersamaan
       const again = await prisma.personRequest.findUnique({ where: { pendingKey } });
-      if (again) return { existing: true as const, request: (await toDtos(u.tenantId, [again]))[0]! };
+      if (again) return { existing: true as const, request: (await toDtos(u.tenantId, [await mergeSlots(again, b.slots)]))[0]! };
     }
     throw e;
   }
@@ -230,10 +240,12 @@ export async function approveAllPersonRequests(u: AuthUser) {
   requireManagePeople(u);
   const rows = await prisma.personRequest.findMany({ where: { tenantId: u.tenantId, status: "PENDING" }, orderBy: { createdAt: "asc" }, select: { id: true, rawName: true }, take: 100 });
   const approved: string[] = [];
+  let seatsFilled = 0;
+  let seatsSkipped = 0;
   const failed: { id: string; name: string; message: string }[] = [];
   for (const r of rows) {
-    try { approved.push((await approvePersonRequest(u, r.id, {})).name); }
+    try { const x = await approvePersonRequest(u, r.id, {}); approved.push(x.name); seatsFilled += x.seatsFilled; seatsSkipped += x.seatsSkipped; }
     catch (e) { failed.push({ id: r.id, name: r.rawName, message: e instanceof ApiError ? e.message : "Gagal disimpan." }); }
   }
-  return { approved, failed };
+  return { approved, failed, seatsFilled, seatsSkipped };
 }

@@ -67,7 +67,7 @@ function ReviewDialog({ req, lookups, onClose, onDone, onReject }: { req: Person
     setBusy(true); setError(""); setDups([]);
     const r = await callApi("POST", `/api/v1/person-requests/${req.id}/approve`, { data: draftBody(draft, false, confirmDuplicate) });
     setBusy(false);
-    if (r.ok) return onDone(`${r.data.name} disimpan ke data jemaat${r.data.seatsFilled ? `, ${r.data.seatsFilled} kursi di jadwal terisi` : ""}. Penjadwal diberi tahu.`);
+    if (r.ok) return onDone(`${r.data.name} disimpan ke data jemaat${r.data.seatsFilled ? `, ${r.data.seatsFilled} kursi di jadwal terisi` : ""}${r.data.seatsSkipped ? `, ${r.data.seatsSkipped} kursi dilewati (lihat notifikasi penjadwal)` : ""}. Penjadwal diberi tahu.`);
     if (r.data?.error?.code === "DUPLICATE_PERSON") setDups(r.data.error.details?.matches ?? []);
     setError(errMsg(r.data));
   }
@@ -132,7 +132,7 @@ export default function PersonRequestsPanel({ onApproved }: { onApproved?: () =>
     setBusy(false);
     if (!r.ok) return showToast(errMsg(r.data));
     setFailed(r.data.failed ?? []);
-    showToast(`${r.data.approved.length} orang disimpan ke data jemaat${r.data.failed?.length ? `, ${r.data.failed.length} perlu diperiksa satu per satu` : ""}.`);
+    showToast(`${r.data.approved.length} orang disimpan ke data jemaat${r.data.seatsFilled ? `, ${r.data.seatsFilled} kursi di jadwal terisi` : ""}${r.data.seatsSkipped ? `, ${r.data.seatsSkipped} kursi dilewati` : ""}${r.data.failed?.length ? `, ${r.data.failed.length} perlu diperiksa satu per satu` : ""}.`);
     await load(status); onApproved?.();
   }
   return (

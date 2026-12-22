@@ -533,7 +533,7 @@ function UploadTab({ fmt, goExport }: { fmt: FormatInfo; goExport: () => void })
         for (const r of pv.rows) for (const c of cols) {
           const raw = r.names[c.key];
           if (!raw || normName(raw) !== newFor.key) continue;
-          slots.push({ date: r.date, label: `${c.ministry}${(c.slotNo ?? 1) > 1 ? ` ${c.slotNo}` : ""}${c.service ? ` · Ibadah Minggu ${c.service === 1 ? "I" : "II"}` : ""}`.slice(0, 60), ministryId: c.ministryId, slotNo: c.slotNo ?? 1, service: c.service ?? null });
+          slots.push({ date: r.date, label: `${c.ministry}${(c.slotNo ?? 1) > 1 ? ` ${c.slotNo}` : ""}${c.service ? ` · Ibadah Minggu ${c.service === 1 ? "I" : "II"}` : ""}`.slice(0, 60), ministryId: c.ministryId, ministry: c.ministry.slice(0, 60), slotNo: c.slotNo ?? 1, service: c.service ?? null });
           if (c.ministryId) ministryIds.add(c.ministryId);
         }
         return (

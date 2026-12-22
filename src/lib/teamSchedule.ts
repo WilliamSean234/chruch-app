@@ -19,6 +19,7 @@ import { nameKey } from "./names";
 import { isEditable } from "./eventStatusFlow";
 import { reopenEvent } from "./eventStatus";
 import { pendingByRawKey } from "./personRequests";
+import { fillApprovedForDate } from "./personRequestFill";
 import { FORMATS, MAX_SLOTS, MONTHS_ID, headerRow, matchName, normName, parseTeamSheet, withSlots, type Candidate, type RowAttrs, type TeamFormat } from "./teamFormats";
 import { PENATALAYAN_FORMAT, PEN_BASES, PEN_DEFAULT_COUNTS, PEN_ATTR, PEN_PADUS_MAX, PEN_THEME_MAX, isPenText, parsePenSheet, penLayout, penSheet, sanitizePenCounts, withPenSlots } from "./penatalayan";
 import type { XSheet } from "./importer/xlsx";
@@ -450,6 +451,8 @@ export async function applyDate(u: AuthUser, formatKey: string, b: z.infer<typeo
   if (touched.length) {
     await audit({ tenantId: u.tenantId, userId: u.userId, action: "assignment.upload", entity: "Event", entityId: touched[0]!, payload: { format: formatKey, date: b.date, events: touched, cells: b.cells, ...(attrs ? { attrs } : {}) } });
   }
+  // pengajuan orang baru yang sudah disetujui sebelum jadwal ini disimpan ikut mengisi kursinya
+  if (touched.length) await fillApprovedForDate(u, b.date).catch((e) => { console.error("[teamSchedule.fillApproved]", e); });
   return { date: b.date, services: results };
 }
 

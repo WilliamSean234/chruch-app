@@ -6,7 +6,7 @@ import { draftBody, draftFromPerson, draftProblem, draftSig, fetchLookups, Perso
 import { btnGhost, btnPrimary, callApi, errMsg } from "@/components/jadwal/api";
 import { splitName } from "@/lib/names";
 
-export type RequestSlot = { date: string; label: string; ministryId?: string | null; slotNo?: number; service?: 1 | 2 | null };
+export type RequestSlot = { date: string; label: string; ministryId?: string | null; ministry?: string; slotNo?: number; service?: 1 | 2 | null };
 export type SubmittedRequest = { id: string; requestedBy: string; requestedAt: string };
 
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
