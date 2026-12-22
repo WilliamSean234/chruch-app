@@ -6,6 +6,8 @@ import { draftBody, draftFromPerson, draftProblem, draftSig, fetchLookups, Perso
 import { btnGhost, btnPrimary, callApi, errMsg } from "@/components/jadwal/api";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
+import Pager from "@/components/ui/Pager";
+import { useClientPaging } from "@/components/ui/usePagedList";
 import type { PersonRequestDto } from "@/lib/personRequests";
 
 type Status = "PENDING" | "APPROVED" | "REJECTED";
@@ -13,6 +15,7 @@ const TABS: { key: Status; label: string }[] = [{ key: "PENDING", label: "Menung
 const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const dayText = (iso: string) => { const [, m, d] = iso.split("-").map(Number); return `${d} ${SHORT[m! - 1]}`; };
+const NONE: PersonRequestDto[] = [];
 const shown = (r: PersonRequestDto) => `${r.data.title ? `${r.data.title} ` : ""}${r.data.name}`;
 
 /** Draf isian dari data pengajuan. */
@@ -110,6 +113,7 @@ export default function PersonRequestsPanel({ onApproved }: { onApproved?: () =>
   const [rejecting, setRejecting] = useState<PersonRequestDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ id: string; name: string; message: string }[]>([]);
+  const paging = useClientPaging(items ?? NONE);
 
   const load = useCallback(async (s: Status) => {
     const r = await callApi("GET", `/api/v1/person-requests?status=${s}`);
@@ -162,7 +166,7 @@ export default function PersonRequestsPanel({ onApproved }: { onApproved?: () =>
           {items === null && <p className="m-0 text-sm font-semibold text-[var(--ink-2)]">Memuat…</p>}
           {items?.length === 0 && <p className="m-0 text-sm font-semibold text-[var(--ink-2)]">{status === "PENDING" ? "Tidak ada pengajuan yang menunggu." : "Belum ada."}</p>}
           <ul className="flex flex-col gap-2">
-            {items?.map((r) => (
+            {paging.slice.map((r) => (
               <li key={r.id} className="flex flex-col gap-2 rounded-xl border border-[var(--line)] p-3.5 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold">{shown(r)}{r.rawName.trim().toLowerCase() !== shown(r).trim().toLowerCase() && <span className="ml-1.5 text-[12.5px] font-semibold text-[var(--ink-2)]">(di file: {r.rawName})</span>}</div>
@@ -183,6 +187,7 @@ export default function PersonRequestsPanel({ onApproved }: { onApproved?: () =>
               </li>
             ))}
           </ul>
+          {items && items.length > paging.pageSize && <Pager page={paging.page} pageSize={paging.pageSize} total={paging.total} onPage={paging.setPage} onPageSize={paging.setPageSize} noun="pengajuan" className="!border-t-0 !px-0 !pb-0" />}
         </div>
       )}
       {review && lookups && <ReviewDialog req={review} lookups={lookups} onClose={() => setReview(null)} onDone={(m) => void decided(m)} onReject={() => { setRejecting(review); setReview(null); }} />}
