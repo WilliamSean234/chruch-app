@@ -770,6 +770,7 @@ function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { d
   const sections = detail.teams.map((t) => ({ title: t.name, seats: required.filter((s) => s.teamTypeId === t.teamTypeId && s.person) })).filter((x) => x.seats.length > 0);
   const mine = !!myPersonId && required.some((s) => s.person?.id === myPersonId);
   const filled = required.filter((s) => s.person).length;
+  const [secOpen, setSecOpen] = useState<Record<string, boolean>>({}); // bawaan: terlipat, kecuali tim saya atau bila hanya ada satu tim
   return (
     <>
       <div className="flex items-center gap-4">
@@ -799,23 +800,29 @@ function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { d
         <div className="flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3.5 py-2.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Catatan hasil latihan</span><span className="whitespace-pre-line break-words text-sm font-bold">{reh.resultNote}</span></div>
       )}
 
-      {sections.map((s) => (
-        <div key={s.title} className="flex flex-col gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
-            <span className="h-px flex-1 bg-[#E8E4D6]" />
+      {sections.map((s) => {
+        const isMine = !!myPersonId && s.seats.some((x) => x.person?.id === myPersonId);
+        const open = secOpen[s.title] ?? (isMine || sections.length === 1);
+        return (
+          <div key={s.title} className="flex flex-col gap-2">
+            <button type="button" aria-expanded={open} onClick={() => setSecOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
+              <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
+              {isMine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+              <span className="h-px flex-1 bg-[#E8E4D6]" />
+              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+            </button>
+            {open && s.seats.map((seat) => (
+              <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
+                <span className="flex items-center gap-2 text-right font-bold">
+                  {seat.person && myPersonId && seat.person.id === myPersonId && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+                  {seat.person?.name}
+                </span>
+              </div>
+            ))}
           </div>
-          {s.seats.map((seat) => (
-            <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
-              <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
-              <span className="flex items-center gap-2 text-right font-bold">
-                {seat.person && myPersonId && seat.person.id === myPersonId && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
-                {seat.person?.name}
-              </span>
-            </div>
-          ))}
-        </div>
-      ))}
+        );
+      })}
       {sections.length === 0 && <p className="text-[13px] text-[var(--ink-2)]">{required.length === 0 ? "Belum ada kursi yang diwajibkan latihan di acara ini." : "Belum ada personel wajib latihan yang dijadwalkan."}</p>}
       {required.length > 0 && <p className="text-xs font-semibold text-[var(--ink-2)]">{filled} dari {required.length} kursi wajib latihan sudah terisi</p>}
       {canEdit && <Link href={`/jadwal/${detail.id}`} className="flex h-[46px] items-center justify-center rounded-xl border border-[#D0D3E8] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9]">Buka &amp; edit jadwal</Link>}
