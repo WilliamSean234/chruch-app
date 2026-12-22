@@ -53,11 +53,15 @@ function groupNames(names: Map<string, Set<number>>, services: AnnounceService[]
   }).join(", ");
 }
 
+const bareName = (x: string) => x.trim().toLowerCase().replace(/^tim\s+/, "");
+
 /**
- * Petugas semua ibadah digabung dalam SATU daftar: tiap posisi satu baris. Orang yang bertugas di semua ibadah ditulis namanya saja;
- * yang hanya di sebagian diberi tanda kurung ibadahnya, mis. "Keyboard: Richard (Ibadah I), Dewi (Ibadah II)".
+ * Petugas semua ibadah digabung dalam SATU daftar per tim. Tiap posisi satu baris: orang yang bertugas di semua ibadah ditulis namanya
+ * saja; yang hanya di sebagian diberi tanda kurung ibadahnya, mis. "• Keyboard: Richard (Ibadah I), Dewi (Ibadah II)".
+ * Tim yang hanya punya satu posisi bernama sama dengan timnya (mis. tim Usher berposisi "Usher") ditulis per ibadah tanpa nama posisi:
+ * "Ibadah I: A, B" lalu "Ibadah II: C, D"; bila daftarnya sama di semua ibadah: "Ibadah I & II: A, B".
  */
-function mergedTeams(services: AnnounceService[]): { team: string; seats: { position: string; text: string }[] }[] {
+function teamBlocks(services: AnnounceService[]): { team: string; lines: string[] }[] {
   const teams: { team: string; seats: Map<string, Map<string, Set<number>>> }[] = [];
   services.forEach((s, idx) => {
     for (const t of s.teams) {
@@ -71,13 +75,18 @@ function mergedTeams(services: AnnounceService[]): { team: string; seats: { posi
     }
   });
   const all = services.length;
-  return teams.map((t) => ({
-    team: t.team,
-    seats: [...t.seats].map(([position, names]) => ({
-      position,
-      text: groupNames(names, services, all),
-    })),
-  }));
+  return teams.map((t) => {
+    const positions = [...t.seats];
+    if (all > 1 && positions.length === 1 && bareName(positions[0]![0]) === bareName(t.team)) {
+      const per = services.map((s) => ({
+        tag: serviceTag(s.title),
+        list: [...new Set(s.teams.filter((x) => x.team === t.team).flatMap((x) => x.seats.flatMap((y) => y.names)))],
+      })).filter((x) => x.list.length > 0);
+      const same = per.length === all && per.every((x) => x.list.join("|") === per[0]!.list.join("|"));
+      return { team: t.team, lines: same ? [`${serviceTag(pairTitle(services.map((x) => x.title)))}: ${per[0]!.list.join(", ")}`] : per.map((x) => `${x.tag}: ${x.list.join(", ")}`) };
+    }
+    return { team: t.team, lines: positions.map(([position, names]) => `• ${position}: ${groupNames(names, services, all)}`) };
+  });
 }
 
 export function buildAnnouncement(a: AnnounceInput): string {
@@ -88,6 +97,7 @@ export function buildAnnouncement(a: AnnounceInput): string {
   const lines: string[] = [];
   lines.push(`*Jadwal Pelayanan${a.audienceLabel ? ` — ${a.audienceLabel}` : ""}*`);
   lines.push(`*${multi ? pairTitle(a.services.map((x) => x.title)) : first.title}*`);
+  lines.push("");
   lines.push(`Hari/tanggal: ${dayLong(first.startsAt)}`);
   if (multi) {
     for (const x of a.services) lines.push(`${serviceTag(x.title)}: ${clock(x.startsAt)}–${clock(x.endsAt)} WIB${sameRoom ? "" : `, ${x.room}`}`);
@@ -102,13 +112,13 @@ export function buildAnnouncement(a: AnnounceInput): string {
     a.rehearsals.forEach((r, i) => lines.push(`${a.rehearsals.length > 1 ? `${i + 1}. ` : "• "}${dayMid(r.startsAt)}, ${clock(r.startsAt)}–${clock(r.endsAt)} WIB, ${r.room}`));
   }
 
-  const teams = mergedTeams(a.services).filter((t) => t.seats.length > 0);
+  const teams = teamBlocks(a.services).filter((t) => t.lines.length > 0);
   if (teams.length > 0) {
     lines.push("", "*Petugas*");
     teams.forEach((t, i) => {
       if (i > 0) lines.push("");
       lines.push(`_${t.team}_`);
-      for (const s of t.seats) lines.push(`• ${s.position}: ${s.text}`);
+      lines.push(...t.lines);
     });
   }
 

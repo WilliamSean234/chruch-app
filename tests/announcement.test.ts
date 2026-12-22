@@ -20,7 +20,7 @@ const rehearsal = { startsAt: "2026-12-19T03:00:00.000Z", endsAt: "2026-12-19T05
 
 test("satu ibadah: hari, jam WIB, tempat, latihan, petugas per tim; tanpa info wajib latihan", () => {
   const t = buildAnnouncement({ services: [m1], rehearsals: [rehearsal] });
-  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I\*\n/);
+  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I\*\n\nHari/);
   assert.match(t, /Hari\/tanggal: Minggu, 20 Desember 2026/);
   assert.match(t, /Pukul: 08\.00–10\.00 WIB/);
   assert.match(t, /Tempat: Ruang Ibadah Utama/);
@@ -33,7 +33,7 @@ test("satu ibadah: hari, jam WIB, tempat, latihan, petugas per tim; tanpa info w
 
 test("Ibadah Minggu 1 dan 2: satu daftar petugas; yang sama ditulis sekali, yang berbeda diberi tanda ibadahnya di baris yang sama", () => {
   const t = buildAnnouncement({ services: [m1, m2], rehearsals: [rehearsal] });
-  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I & II\*\nHari\/tanggal: Minggu, 20 Desember 2026\nIbadah I: 08\.00–10\.00 WIB\nIbadah II: 10\.30–12\.30 WIB\nTempat: Ruang Ibadah Utama\n/);
+  assert.match(t, /^\*Jadwal Pelayanan\*\n\*Ibadah Minggu I & II\*\n\nHari\/tanggal: Minggu, 20 Desember 2026\nIbadah I: 08\.00–10\.00 WIB\nIbadah II: 10\.30–12\.30 WIB\nTempat: Ruang Ibadah Utama\n/);
   assert.equal(t.match(/Hari\/tanggal/g)!.length, 1);
   assert.equal(t.match(/Tempat:/g)!.length, 1); // ruangan sama: ditulis sekali
   assert.equal(t.match(/\*Petugas\*/g)!.length, 1);
@@ -84,4 +84,18 @@ test("baris campuran (ada yang di kedua ibadah dan ada yang sebagian): tanda per
   const a: AnnounceService = { ...m1, teams: [{ team: "Tim", seats: [{ position: "Singer", names: ["Vania", "Leo", "Sari"] }] }] };
   const b: AnnounceService = { ...m2, teams: [{ team: "Tim", seats: [{ position: "Singer", names: ["Vania"] }] }] };
   assert.match(buildAnnouncement({ services: [a, b], rehearsals: [] }), /• Singer: Vania, Leo \(Ibadah I\), Sari \(Ibadah I\)\n/);
+});
+
+test("tim satu posisi bernama sama dengan timnya: daftar per ibadah tanpa nama posisi, rapi seperti contoh", () => {
+  const u1: AnnounceService = { ...m1, teams: [{ team: "Usher", seats: [{ position: "Usher", names: ["Sonny Hou", "Evi", "Timara Andriani"] }] }] };
+  const u2: AnnounceService = { ...m2, teams: [{ team: "Usher", seats: [{ position: "Usher", names: ["Ming Ming", "Yenny Natalia", "Yetty", "Tanu Hadi"] }] }] };
+  const t = buildAnnouncement({ services: [u1, u2], rehearsals: [], audienceLabel: "Tim Usher" });
+  assert.match(t, /\*Petugas\*\n_Usher_\nIbadah I: Sonny Hou, Evi, Timara Andriani\nIbadah II: Ming Ming, Yenny Natalia, Yetty, Tanu Hadi\n\nMohon/);
+  assert.ok(!t.includes("• Usher"));
+});
+
+test("tim satu posisi dengan daftar yang sama di kedua ibadah: satu baris; hanya satu ibadah: baris ibadah itu saja", () => {
+  const mk = (s: AnnounceService, names: string[]): AnnounceService => ({ ...s, teams: [{ team: "Tim Usher", seats: [{ position: "Usher", names }] }] });
+  assert.match(buildAnnouncement({ services: [mk(m1, ["A", "B"]), mk(m2, ["A", "B"])], rehearsals: [] }), /_Tim Usher_\nIbadah I & II: A, B\n/);
+  assert.match(buildAnnouncement({ services: [mk(m1, ["A", "B"]), { ...m2, teams: [] }], rehearsals: [] }), /_Tim Usher_\nIbadah I: A, B\n\nMohon/);
 });
