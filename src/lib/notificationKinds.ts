@@ -1,5 +1,5 @@
 /** Jenis notifikasi dan untuk siapa. Aman dipakai di sisi browser (tanpa impor server). */
-export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERADMIN" | "KELOMPOK" | "ABSEN" | "RUANGAN" | "JEMAAT" | "PENGURUS";
+export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERADMIN" | "AKUN" | "KELOMPOK" | "ABSEN" | "RUANGAN" | "JEMAAT" | "PENGURUS";
 
 export const NOTIF_KINDS = [
   { kind: "ULANG_TAHUN", audience: "SEMUA", label: "Ulang tahun jemaat", hint: "Pagi hari ketika ada jemaat yang berulang tahun. Satu pesan gabungan bila lebih dari satu orang; ulang tahun Anda sendiri tidak diberitahukan ke Anda." },
@@ -23,7 +23,7 @@ export const NOTIF_KINDS = [
   { kind: "ORANG_BARU_DIPUTUSKAN", audience: "PENGELOLA", label: "Pengajuan orang baru disetujui atau ditolak", hint: "Saat Admin Jemaat atau Superadmin memutuskan pengajuan orang baru dari unggahan jadwal tim. Memuat siapa yang mengajukan dan tanggalnya." },
   { kind: "ORANG_BARU_DIAJUKAN", audience: "JEMAAT", label: "Pengajuan orang baru dari jadwal", hint: "Saat Penjadwal mengajukan nama yang belum ada di data jemaat dari unggahan jadwal tim, lengkap dengan pelayanannya. Satu pesan per orang." },
   { kind: "CADANGAN_BULANAN", audience: "SUPERADMIN", label: "Pengingat unduh cadangan", hint: "Tanggal 1 tiap bulan: ingatkan mengunduh cadangan data ke Excel. Tidak dikirim bila Anda sudah mengunduh dalam 25 hari terakhir." },
-  { kind: "PENDAFTARAN_BARU", audience: "SUPERADMIN", label: "Permintaan akun baru", hint: "Saat seseorang mengajukan akun lewat halaman Daftar dan menunggu persetujuan. Satu pesan per permintaan." },
+  { kind: "PENDAFTARAN_BARU", audience: "AKUN", label: "Permintaan akun baru", hint: "Saat seseorang mengajukan akun lewat halaman Daftar dan menunggu persetujuan. Satu pesan per permintaan." },
   { kind: "ABSEN_BELUM", audience: "ABSEN", label: "Kehadiran acara Anda belum diisi", hint: "Sekali setelah acara tempat Anda ditugaskan selesai, dan sekali lagi paling lama 3 hari kemudian bila masih kosong." },
   { kind: "RUANGAN_H1", audience: "RUANGAN", label: "Pengingat peminjaman ruangan", hint: "Sore sebelum hari ada peminjaman ruangan. Satu pesan gabungan; tidak ada pesan bila besok tidak ada peminjaman." },
   { kind: "RUANGAN_CATAT", audience: "RUANGAN", label: "Peminjaman dicatat, diubah, atau dibatalkan", hint: "Saat Admin Ruangan lain (atau Superadmin) mencatat, mengubah, atau membatalkan peminjaman, supaya Anda tidak menjawab dengan jadwal yang sudah berubah." },
@@ -32,7 +32,7 @@ export const NOTIF_KINDS = [
 ] as const;
 
 export type NotifKind = (typeof NOTIF_KINDS)[number]["kind"];
-export const AUDIENCE_LABEL: Record<Audience, string> = { SEMUA: "Untuk semua", PELAYAN: "Sebagai pelayan", PENJADWAL: "Sebagai penjadwal", PENGELOLA: "Sebagai pengelola jadwal (Penjadwal dan Admin Tim)", SUPERADMIN: "Sebagai Superadmin", KELOMPOK: "Sebagai anggota kelompok", ABSEN: "Sebagai petugas absen", RUANGAN: "Sebagai pengelola ruangan (Admin Ruangan)", JEMAAT: "Sebagai pengelola data jemaat (Admin Jemaat dan Superadmin)", PENGURUS: "Sebagai pengurus acara kelompok" };
+export const AUDIENCE_LABEL: Record<Audience, string> = { SEMUA: "Untuk semua", PELAYAN: "Sebagai pelayan", PENJADWAL: "Sebagai penjadwal", PENGELOLA: "Sebagai pengelola jadwal (Penjadwal dan Admin Tim)", SUPERADMIN: "Sebagai Superadmin", AKUN: "Sebagai pengelola permintaan daftar (Superadmin dan pemegang tab Permintaan daftar)", KELOMPOK: "Sebagai anggota kelompok", ABSEN: "Sebagai petugas absen", RUANGAN: "Sebagai pengelola ruangan (Admin Ruangan)", JEMAAT: "Sebagai pengelola data jemaat (Admin Jemaat dan Superadmin)", PENGURUS: "Sebagai pengurus acara kelompok" };
 
 const KINDS = new Set<string>(NOTIF_KINDS.map((k) => k.kind));
 export const isNotifKind = (v: string): v is NotifKind => KINDS.has(v);

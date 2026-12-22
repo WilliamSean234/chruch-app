@@ -3,6 +3,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { forbidden } from "./errors";
 import { can, type AuthUser } from "./rbac";
+import { settingsAccess } from "./settingsAccess";
+import { canTab } from "./settingsAccessRules";
 import { creatorNames } from "./creators";
 import { addMinutes, DATE_RE, localParts, zonedToUtc } from "./time";
 import { auditYears } from "./years";
@@ -139,7 +141,7 @@ async function eventFilter(tenantId: string, eventIds: string[]): Promise<Prisma
 }
 
 export async function listAuditLogs(u: AuthUser, q: z.infer<typeof auditQuery>) {
-  if (!can(u, "audit.read")) throw forbidden("Log aktivitas hanya untuk Superadmin dan Pengawas.");
+  if (!can(u, "audit.read") && !canTab(await settingsAccess(u), "log")) throw forbidden("Anda tidak punya akses ke log aktivitas. Hubungi Superadmin.");
   const pg = resolvePaging(q);
   const cat = CATEGORIES.find((c) => c.key === q.category);
   const createdAt = q.from || q.to ? { ...(q.from ? { gte: zonedToUtc(q.from, "00:00") } : {}), ...(q.to ? { lt: addMinutes(zonedToUtc(q.to, "00:00"), 24 * 60) } : {}) } : undefined;

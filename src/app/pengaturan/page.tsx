@@ -22,7 +22,7 @@ export default async function PengaturanPage({ searchParams }: { searchParams: P
   const sup = isSuperadmin(u);
   const owner = await isOwnerUser(u);
   // Superadmin: semua tab (Akses tab hanya Superadmin utama). Role lain: hanya tab yang dicentang untuk role-nya.
-  const keys = SETTINGS_TABS.filter((t) => t.ready && (t.key === "akses" ? owner : sup ? true : t.key === "impor" || t.key === "profil" || t.key === "daftar" ? canTab(access, t.key) : false)).map((t) => t.key);
+  const keys = SETTINGS_TABS.filter((t) => t.ready && (t.key === "akses" ? owner : sup ? true : t.key === "impor" || t.key === "profil" || t.key === "daftar" || t.key === "cadangan" || t.key === "log" ? canTab(access, t.key) : false)).map((t) => t.key);
   if (!keys.length) redirect("/");
   const q = (await searchParams).tab;
   const tab: SettingsTab = keys.find((k) => k === q) ?? (keys.includes("impor") ? "impor" : keys[0]!);

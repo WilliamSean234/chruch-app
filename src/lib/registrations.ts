@@ -12,6 +12,7 @@ import { isSuperadmin, type AuthUser } from "./rbac";
 import { registrationRolesAllowed } from "./settingsAccessRules";
 import { PASSWORD_MIN } from "./passwordRules";
 import { mailConfigured } from "./mailer";
+import { userIdsWithTab } from "./settingsAccess";
 import { afterResponse, notifyUsers } from "./notify";
 import { sendVerification } from "./emailVerify";
 
@@ -48,11 +49,10 @@ export async function submitRegistration(b: z.infer<typeof registerBody>, ip: st
     data: { tenantId: tenant.id, name: b.name, email: b.email, passwordHash: await bcrypt.hash(b.password, 10), ip: ip === "unknown" ? null : ip },
   });
   await audit({ tenantId: tenant.id, userId: null, action: "registration.submit", entity: "RegistrationRequest", entityId: r.id, payload: { email: b.email } });
-  // Kabar ke Superadmin (yang mengelola akun) bahwa ada permintaan baru
+  // Kabar ke Superadmin dan pemegang tab Permintaan daftar bahwa ada permintaan baru
   const regId = r.id; const regName = b.name; const regTenant = tenant.id;
   afterResponse(async () => {
-    const supers = await prisma.user.findMany({ where: { tenantId: regTenant, isActive: true, deletedAt: null, roles: { some: { role: { isSuperadmin: true } } } }, select: { id: true } });
-    await notifyUsers(regTenant, supers.map((x) => x.id), { kind: "PENDAFTARAN_BARU", dedupeKey: `daftar:${regId}`, url: "/pengaturan?tab=daftar", title: "Permintaan akun baru", body: `${regName} mengajukan akun dan menunggu persetujuan di Pengaturan > Permintaan daftar.` });
+    await notifyUsers(regTenant, await userIdsWithTab(regTenant, "daftar"), { kind: "PENDAFTARAN_BARU", dedupeKey: `daftar:${regId}`, url: "/pengaturan?tab=daftar", title: "Permintaan akun baru", body: `${regName} mengajukan akun dan menunggu persetujuan di Pengaturan > Permintaan daftar.` });
   });
   // Email verifikasi: permintaan baru bisa disetujui admin setelah pendaftar membuka tautannya. Kegagalan kirim tidak menggagalkan pendaftaran (bisa kirim ulang).
   const verify = await sendVerification({ tenantId: tenant.id, kind: "REGISTRATION", refId: r.id, email: b.email, name: b.name }).catch(() => "FAILED" as const);

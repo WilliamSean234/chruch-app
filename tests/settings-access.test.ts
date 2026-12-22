@@ -35,3 +35,8 @@ test("Permintaan daftar bisa diberikan, tetapi pemegangnya hanya boleh memberi r
   assert.equal(registrationRolesAllowed(["PETUGAS_ABSEN"]), false);
   assert.equal(registrationRolesAllowed(["SUPERADMIN"]), false);
 });
+
+test("tab Cadangan data dan Log aktivitas bisa diberikan, tab Kelola akun dan Akses tidak", () => {
+  const a = cleanAccess({ tabs: ["cadangan", "log", "akun", "akses", "daftar"], sheets: [] });
+  assert.deepEqual(a.tabs, ["cadangan", "log", "daftar"]);
+});

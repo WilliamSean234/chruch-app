@@ -29,6 +29,17 @@ export async function allowedImportSheets(u: AuthUser): Promise<SheetKey[]> {
   return importSheets(await settingsAccess(u));
 }
 
+/** Akun aktif yang boleh membuka tab ini: semua Superadmin, ditambah pemegang role yang diberi tab tersebut. */
+export async function userIdsWithTab(tenantId: string, tab: AccessTab): Promise<string[]> {
+  const roles = await prisma.role.findMany({ where: { tenantId, code: { in: ACCESS_ROLES.map((r) => r.code) } }, select: { id: true, settingsAccess: true } });
+  const roleIds = roles.filter((r) => cleanAccess(r.settingsAccess).tabs.includes(tab)).map((r) => r.id);
+  const users = await prisma.user.findMany({
+    where: { tenantId, isActive: true, deletedAt: null, OR: [{ roles: { some: { role: { isSuperadmin: true } } } }, ...(roleIds.length ? [{ roles: { some: { roleId: { in: roleIds } } } }] : [])] },
+    select: { id: true },
+  });
+  return users.map((x) => x.id);
+}
+
 export async function isOwnerUser(u: AuthUser): Promise<boolean> {
   if (!isSuperadmin(u)) return false;
   const me = await prisma.user.findFirst({ where: { id: u.userId, tenantId: u.tenantId, deletedAt: null, isActive: true }, select: { isOwner: true } });

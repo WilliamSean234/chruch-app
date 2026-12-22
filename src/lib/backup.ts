@@ -1,7 +1,7 @@
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { prisma } from "./prisma";
-import { forbidden } from "./errors";
-import { isSuperadmin, type AuthUser } from "./rbac";
+import { type AuthUser } from "./rbac";
+import { requireSettingsTab } from "./settingsAccess";
 import { buildXlsx, type XSheetSpec } from "./xlsxWrite";
 import { ROLE_LABEL } from "./ui";
 import { BACKUP_MONTHS_BACK, backupFileName, backupFrom, birthText, dateText, joinNames, noteSheet, sheetName, tableSheet, timeText, type BackupCell } from "./backupSheets";
@@ -16,7 +16,7 @@ const CAP = 50_000; // pengaman: tidak ada satu tabel pun yang dibaca tanpa bata
  * anggota kelompok rapat (milik kelompok itu); kata sandi dan token; perangkat notifikasi; tautan ibadah online; kunci enkripsi.
  */
 export async function buildBackup(u: AuthUser, now = new Date()) {
-  if (!isSuperadmin(u)) throw forbidden("Hanya Superadmin yang boleh mengunduh cadangan.");
+  await requireSettingsTab(u, "cadangan"); // Superadmin, atau role yang diberi tab Cadangan data
   const t = u.tenantId;
   const from = backupFrom(now);
   const eventWhere = { tenantId: t, deletedAt: null, kind: "IBADAH", startsAt: { gte: from } } as const;

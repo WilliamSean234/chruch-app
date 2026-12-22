@@ -3,12 +3,14 @@ import { SHEET_LIST, type SheetKey } from "./importer/common";
 /**
  * Aturan akses tab Pengaturan per role (murni, tanpa database, aman dipakai di komponen klien).
  * Superadmin selalu punya semua akses. Role lain hanya bila Superadmin utama mencentangnya.
- * Tab Kelola akun, Cadangan data, dan Log aktivitas tetap khusus Superadmin (Pengawas membuka Log lewat menunya sendiri).
+ * Tab Kelola akun dan Akses tetap khusus Superadmin (Akses hanya Superadmin utama). Pengawas tetap membuka Log lewat menunya sendiri.
  */
 export const ACCESS_TABS = [
   { key: "impor", label: "Impor data" },
   { key: "daftar", label: "Permintaan daftar" },
   { key: "profil", label: "Profil gereja" },
+  { key: "cadangan", label: "Cadangan data" },
+  { key: "log", label: "Log aktivitas" },
 ] as const;
 
 /** Pemegang tab Permintaan daftar (bukan Superadmin) hanya boleh menyetujui akun tanpa role atau dengan role Pelayan. */

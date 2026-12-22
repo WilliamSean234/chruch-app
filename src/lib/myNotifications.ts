@@ -2,6 +2,8 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { badRequest } from "./errors";
 import { can, isSuperadmin, type AuthUser } from "./rbac";
+import { settingsAccess } from "./settingsAccess";
+import { canTab } from "./settingsAccessRules";
 import { AUDIENCE_LABEL, isNotifKind, kindsFor, type Audience } from "./notificationKinds";
 import { ownedTemplateIds } from "./committee";
 import { pushConfig, sendPushDetailed } from "./push";
@@ -34,6 +36,7 @@ async function audiencesOf(u: AuthUser): Promise<Audience[]> {
   if (u.personId) out.push("PELAYAN");
   if (can(u, "event.write")) out.push("PENJADWAL");
   if (isSuperadmin(u)) out.push("SUPERADMIN");
+  if (isSuperadmin(u) || canTab(await settingsAccess(u), "daftar")) out.push("AKUN"); // menerima kabar permintaan akun baru
   if (u.personId && u.roles.some((r) => r.code === "PETUGAS_ABSEN")) out.push("ABSEN"); // mengisi kehadiran acara yang ditugaskan
   if (isSuperadmin(u) || u.roles.some((r) => r.code === "ADMIN_RUANGAN")) out.push("RUANGAN"); // peminjaman ruangan
   if (can(u, "person.manage")) out.push("JEMAAT"); // menerima pengajuan orang baru dari jadwal tim

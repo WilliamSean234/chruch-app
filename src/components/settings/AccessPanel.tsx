@@ -42,7 +42,7 @@ export default function AccessPanel({ initial }: { initial: Record<string, RoleA
         {ACCESS_ROLES.map((r) => (
           <button key={r.code} type="button" aria-pressed={r.code === role} onClick={() => setRole(r.code)} className={`${chip(r.code === role)} flex items-center gap-1.5`}>
             {r.label}
-            <span className={`rounded-full px-1.5 text-[11px] ${r.code === role ? "bg-white/25" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{data[r.code]?.tabs.length ?? 0}</span>
+            <span className={`rounded-full px-1.5 text-[11px] ${r.code === role ? "bg-white/25" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{(data[r.code]?.tabs.length ?? 0) > 0 ? `${data[r.code]!.tabs.length} tab` : "Belum ada akses"}</span>
           </button>
         ))}
       </div>
@@ -54,7 +54,7 @@ export default function AccessPanel({ initial }: { initial: Record<string, RoleA
             <button key={t.key} type="button" aria-pressed={cur.tabs.includes(t.key)} onClick={() => toggleTab(t.key)} className={chip(cur.tabs.includes(t.key))}>{t.label}</button>
           ))}
         </div>
-        <p className="mt-1.5 text-xs font-medium text-[var(--ink-2)]">Kelola akun, Cadangan data, dan Log aktivitas tetap khusus Superadmin. Pemegang Permintaan daftar hanya bisa memberi akun tanpa role atau Pelayan.</p>
+        <p className="mt-1.5 text-xs font-medium text-[var(--ink-2)]">Kelola akun dan Akses tetap khusus Superadmin. Pemegang Permintaan daftar hanya bisa memberi akun tanpa role atau Pelayan. Cadangan data berisi seluruh data jemaat; Log aktivitas memuat catatan semua perubahan.</p>
       </div>
 
       {cur.tabs.includes("impor") && (
