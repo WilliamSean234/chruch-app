@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { dayShort, hm, ymd } from "@/lib/ui";
 import { hMinus, isGladiKind, kindName } from "@/lib/rehearsalKind";
 
 /**
- * Tab "Latihan" di rincian ibadah (kalender dan dialog Jadwal saya): satu kartu per sesi latihan,
- * berisi waktu, ruangan, TIM YANG LATIHAN (penanda emas, beserta jumlah orang) dan tim yang tidak ikut.
+ * Tab "Latihan" di rincian ibadah (kalender dan dialog Jadwal saya): satu bagian per sesi latihan yang bisa dilipat
+ * (seperti tab Petugas). Isinya waktu, ruangan, TIM YANG LATIHAN (beserta jumlah orang), dan catatan.
+ * Bawaan terlipat; terbuka bila sesi itu mewajibkan saya dan belum selesai, atau bila hanya ada satu sesi.
  */
 export type RehSession = { id: string; seq: number; startsAt: string; endsAt: string; room: { name: string; external?: boolean }; rehKind?: string; note: string | null; participantIds?: string[]; teamLabel?: string; resultNote?: string | null };
 type SeatMin = { id: string; teamTypeId: string; person: { id: string } | null };
@@ -36,10 +38,11 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, event
   sessions: RehSession[]; seats: SeatMin[]; teams: TeamMin[]; myPersonId: string | null; eventStartsAt?: string; onOpen?: (id: string) => void;
 }) {
   const now = Date.now();
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const sorted = [...sessions].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   if (sorted.length === 0) return <p className="m-0 text-[13px] text-[var(--ink-2)]">Belum ada sesi latihan untuk acara ini.</p>;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       {sorted.map((r) => {
         const req = sessionSeats(r, seats);
         const joined = teams.map((t) => {
@@ -49,31 +52,34 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, event
         const gladi = isGladiKind(r.rehKind);
         const mine = iAmInSession(r, seats, myPersonId);
         const done = new Date(r.endsAt).getTime() < now;
-        const inner = (
-          <>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-sm font-extrabold">{gladi ? kindName(r.rehKind) : `Latihan ${r.seq}`}</span>
+        const open = openMap[r.id] ?? ((mine && !done) || sorted.length === 1);
+        return (
+          <div key={r.id} className={`flex flex-col gap-2 ${done ? "opacity-75" : ""}`}>
+            <button type="button" aria-expanded={open} onClick={() => setOpenMap((o) => ({ ...o, [r.id]: !open }))} className="flex w-full items-center gap-2.5 text-left">
+              <span className="whitespace-nowrap text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{gladi ? kindName(r.rehKind) : `Latihan ${r.seq}`}</span>
               {eventStartsAt && <span className="whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(r.startsAt), ymd(eventStartsAt))}</span>}
-              {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}
-              {done && <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-2)]">Selesai</span>}
-              {onOpen && <span aria-hidden="true" className="ml-auto text-base font-bold text-[var(--ink-2)]">›</span>}
-            </div>
-            <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.external ? `Di luar gereja: ${r.room.name}` : r.room.name}</span></span>
-            {gladi
-              ? <span className="text-xs font-semibold text-[var(--ink-2)]">Gladi: semua petugas wajib hadir.</span>
-              : joined.length === 0
-              ? <span className="text-xs text-[var(--ink-2)]">Belum ada peserta wajib di sesi ini.</span>
-              : <div className="flex flex-wrap gap-1.5">{joined.map((j) => (
-                  <span key={j.t.teamTypeId} className={REH_BASE} style={teamTone(teams, j.t.teamTypeId)}>{j.t.name} · {j.filled === j.total ? j.total : `${j.filled}/${j.total}`}</span>
-                ))}</div>}
-            {r.note && <div className="rounded-lg bg-[var(--gold-soft)] px-3 py-2 text-[13px] font-semibold text-[#6F4304]">{r.note}</div>}
-            {r.resultNote && <div className="flex flex-col gap-0.5 rounded-lg bg-[var(--bg)] px-3 py-2"><span className="text-[11px] font-semibold text-[var(--ink-2)]">Catatan hasil latihan</span><span className="whitespace-pre-line break-words text-[13px] font-bold">{r.resultNote}</span></div>}
-          </>
+              {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
+              <span className="h-px min-w-3 flex-1 bg-[#E8E4D6]" />
+              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{dayShort(r.startsAt)} <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+            </button>
+            {open && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.external ? `Di luar gereja: ${r.room.name}` : r.room.name}</span>{done && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-2)]">Selesai</span>}</span>
+                {mine && <span className="text-xs font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}
+                {gladi
+                  ? <span className="text-xs font-semibold text-[var(--ink-2)]">Gladi: semua petugas wajib hadir.</span>
+                  : joined.length === 0
+                  ? <span className="text-xs text-[var(--ink-2)]">Belum ada peserta wajib di sesi ini.</span>
+                  : <div className="flex flex-wrap gap-1.5">{joined.map((j) => (
+                      <span key={j.t.teamTypeId} className={REH_BASE} style={teamTone(teams, j.t.teamTypeId)}>{j.t.name} · {j.filled === j.total ? j.total : `${j.filled}/${j.total}`}</span>
+                    ))}</div>}
+                {r.note && <div className="rounded-lg bg-[var(--gold-soft)] px-3 py-2 text-[13px] font-semibold text-[#6F4304]">{r.note}</div>}
+                {r.resultNote && <div className="flex flex-col gap-0.5 rounded-lg bg-[var(--bg)] px-3 py-2"><span className="text-[11px] font-semibold text-[var(--ink-2)]">Catatan hasil latihan</span><span className="whitespace-pre-line break-words text-[13px] font-bold">{r.resultNote}</span></div>}
+                {onOpen && <button type="button" onClick={() => onOpen(r.id)} className="self-start rounded-lg py-1 text-left text-[13px] font-bold text-[var(--primary-ink)] hover:underline">Lihat siapa saja yang wajib hadir ›</button>}
+              </div>
+            )}
+          </div>
         );
-        const cls = `flex flex-col gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3 py-2.5 text-left ${done ? "opacity-75" : ""}`;
-        return onOpen
-          ? <button key={r.id} type="button" onClick={() => onOpen(r.id)} className={`${cls} hover:bg-[var(--bg)]`} title="Lihat siapa saja yang wajib hadir">{inner}</button>
-          : <div key={r.id} className={cls}>{inner}</div>;
       })}
     </div>
   );
