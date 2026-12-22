@@ -6,6 +6,7 @@ import NoticeHost from "@/components/ui/NoticeHost";
 import PwaRegister from "@/components/ui/PwaRegister";
 import PullToRefresh from "@/components/ui/PullToRefresh";
 import SplashScreen from "@/components/ui/SplashScreen";
+import MotionEnhancer from "@/components/ui/MotionEnhancer";
 import { SPLASH_GUARD } from "@/lib/ui";
 
 // Font Manrope dimuat browser lewat <link> (bukan next/font/google), supaya build di Vercel tidak gagal bila unduhan font saat build terputus.
@@ -36,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <script dangerouslySetInnerHTML={{ __html: SPLASH_GUARD }} />
         <SplashScreen />
-        {children}<ConfirmHost /><NoticeHost /><ToastHost /><PwaRegister /><PullToRefresh /></body>
+        {children}<ConfirmHost /><NoticeHost /><ToastHost /><PwaRegister /><PullToRefresh /><MotionEnhancer /></body>
     </html>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { dayShort, hm, ymd } from "@/lib/ui";
+import Collapse, { Chevron } from "@/components/ui/Collapse";
 import { hMinus, isGladiKind, kindName } from "@/lib/rehearsalKind";
 
 /**
@@ -54,15 +55,15 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, event
         const done = new Date(r.endsAt).getTime() < now;
         const open = openMap[r.id] ?? ((mine && !done) || sorted.length === 1);
         return (
-          <div key={r.id} className={`flex flex-col gap-2 ${done ? "opacity-75" : ""}`}>
+          <div key={r.id} className={`flex flex-col ${done ? "opacity-75" : ""}`}>
             <button type="button" aria-expanded={open} onClick={() => setOpenMap((o) => ({ ...o, [r.id]: !open }))} className="flex w-full items-center gap-2.5 text-left">
               <span className="whitespace-nowrap text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{gladi ? kindName(r.rehKind) : `Latihan ${r.seq}`}</span>
               {eventStartsAt && <span className="whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(r.startsAt), ymd(eventStartsAt))}</span>}
               {mine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
               <span className="h-px min-w-3 flex-1 bg-[#E8E4D6]" />
-              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{dayShort(r.startsAt)} <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{dayShort(r.startsAt)} <Chevron open={open} /></span>
             </button>
-            {open && (
+            <Collapse open={open}>
               <div className="flex flex-col gap-1.5">
                 <span className="text-[13px] font-bold">{dayShort(r.startsAt)}, {hm(r.startsAt)}–{hm(r.endsAt)} <span className="font-semibold text-[var(--ink-2)]">· {r.room.external ? `Di luar gereja: ${r.room.name}` : r.room.name}</span>{done && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[var(--bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--ink-2)]">Selesai</span>}</span>
                 {mine && <span className="text-xs font-bold text-[var(--primary-ink)]">Saya wajib hadir</span>}
@@ -77,7 +78,7 @@ export default function RehearsalTab({ sessions, seats, teams, myPersonId, event
                 {r.resultNote && <div className="flex flex-col gap-0.5 rounded-lg bg-[var(--bg)] px-3 py-2"><span className="text-[11px] font-semibold text-[var(--ink-2)]">Catatan hasil latihan</span><span className="whitespace-pre-line break-words text-[13px] font-bold">{r.resultNote}</span></div>}
                 {onOpen && <button type="button" onClick={() => onOpen(r.id)} className="self-start rounded-lg py-1 text-left text-[13px] font-bold text-[var(--primary-ink)] hover:underline">Lihat siapa saja yang wajib hadir ›</button>}
               </div>
-            )}
+            </Collapse>
           </div>
         );
       })}

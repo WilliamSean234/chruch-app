@@ -273,3 +273,41 @@ html[data-splash="off"] .splash {
   .splash-draw { stroke-dashoffset: 0; }
   .splash-cross { stroke-dashoffset: 0; }
 }
+
+/* ── Gerak halus (microinteraction) ───────────────────────────────────────────
+   Tombol mengecil saat ditekan lalu kembali dengan pegas; penanda tab bergeser (lihat MotionEnhancer).
+   Memakai @layer base agar class Tailwind pada komponen tetap menang bila perlu. */
+@layer base {
+  button:not(:disabled), [role="tab"] {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 0.16s;
+    transition-timing-function: ease-out, ease-out, ease-out, ease-out, ease-out, cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+button:not(:disabled):active { scale: 0.97; }
+
+[data-slide] [role="tab"] { position: relative; z-index: 1; }
+[data-slide]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--tab-w);
+  height: var(--tab-h);
+  transform: translate(var(--tab-x), var(--tab-y));
+  background: var(--tab-bg);
+  box-shadow: var(--tab-shadow);
+  border-radius: var(--tab-r);
+  pointer-events: none;
+}
+[data-slide="on"]::before {
+  transition: transform 0.24s cubic-bezier(0.3, 1.15, 0.4, 1), width 0.24s ease-out, height 0.24s ease-out;
+}
+[data-slide="on"] [role="tab"][aria-selected="true"] { background-color: transparent !important; box-shadow: none !important; }
+[data-slide="init"] [role="tab"][aria-selected="true"] { background-color: transparent !important; box-shadow: none !important; }
+[data-slide="on"] [role="tab"] { transition: color 0.24s ease-out, scale 0.16s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active { scale: 1; }
+  [data-slide="on"]::before, [data-slide="on"] [role="tab"] { transition: none; }
+}

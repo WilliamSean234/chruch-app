@@ -8,6 +8,7 @@ import type { RehearsalEvent } from "@/lib/scheduleRows";
 import SwapRequestSection, { type SwapState } from "./SwapRequestSection";
 import AlertSection from "./AlertSection";
 import SongsCard from "@/components/songs/SongsCard";
+import Collapse, { Chevron } from "@/components/ui/Collapse";
 import RehearsalTab, { iAmInSession, REH_PILL } from "@/components/calendar/RehearsalTab";
 import type { SetlistView } from "@/lib/setlist";
 import type { AlertKind } from "@/lib/alertOptions";
@@ -221,14 +222,14 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                   const open = teamOpen(g);
                   const people = g.seats.filter((x) => x.person).length;
                   return (
-                    <div key={g.title} className="flex flex-col gap-2">
+                    <div key={g.title} className="flex flex-col">
                       <button type="button" aria-expanded={open} onClick={() => setOpenT((o) => ({ ...o, [g.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                         <span className={sectionTitle}>{g.title}</span>
                         {g.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                         <span className="h-px flex-1 bg-[#E8E4D6]" />
-                        <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+                        <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{people} orang <Chevron open={open} /></span>
                       </button>
-                      {open && g.seats.map((seat) => (
+                      <Collapse open={open}>{g.seats.map((seat) => (
                         <div key={seat.k} className="flex items-center justify-between gap-3 text-sm">
                           <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                           <span className="flex items-center gap-2 text-right font-bold">
@@ -239,7 +240,7 @@ export default function EventDetailDialog({ target, myPersonId, initialTab, onCl
                             )}
                           </span>
                         </div>
-                      ))}
+                      ))}</Collapse>
                     </div>
                   );
                 })}

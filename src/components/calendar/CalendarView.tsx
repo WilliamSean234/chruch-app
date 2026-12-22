@@ -15,6 +15,7 @@ import SongsCard from "@/components/songs/SongsCard";
 import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
+import Collapse, { Chevron } from "@/components/ui/Collapse";
 import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
 import { isGladiKind, kindName } from "@/lib/rehearsalKind";
 
@@ -669,14 +670,14 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                         {sections.map((s) => {
                           const open = dOpen[s.title] ?? (s.seats.some(isMe) || sections.length === 1);
                           return (
-                            <div key={s.title} className="flex flex-col gap-2">
+                            <div key={s.title} className="flex flex-col">
                               <button type="button" aria-expanded={open} onClick={() => setDOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
                                 <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
                                 {s.seats.some(isMe) && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
                                 <span className="h-px flex-1 bg-[#E8E4D6]" />
-                                <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+                                <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <Chevron open={open} /></span>
                               </button>
-                              {open && s.seats.map((seat) => (
+                              <Collapse open={open}>{s.seats.map((seat) => (
                                 <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
                                   <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                                   <span className="flex items-center gap-2 text-right font-bold">
@@ -687,7 +688,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                                     )}
                                   </span>
                                 </div>
-                              ))}
+                              ))}</Collapse>
                             </div>
                           );
                         })}
@@ -804,14 +805,14 @@ function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { d
         const isMine = !!myPersonId && s.seats.some((x) => x.person?.id === myPersonId);
         const open = secOpen[s.title] ?? (isMine || sections.length === 1);
         return (
-          <div key={s.title} className="flex flex-col gap-2">
+          <div key={s.title} className="flex flex-col">
             <button type="button" aria-expanded={open} onClick={() => setSecOpen((o) => ({ ...o, [s.title]: !open }))} className="flex w-full items-center gap-2.5 text-left">
               <span className="text-xs font-extrabold uppercase tracking-[0.07em] text-[var(--gold-ink)]">{s.title}</span>
               {isMine && <span className="whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Saya</span>}
               <span className="h-px flex-1 bg-[#E8E4D6]" />
-              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <span aria-hidden="true">{open ? "▾" : "▸"}</span></span>
+              <span className="whitespace-nowrap text-xs font-semibold text-[var(--ink-2)]">{s.seats.length} orang <Chevron open={open} /></span>
             </button>
-            {open && s.seats.map((seat) => (
+            <Collapse open={open}>{s.seats.map((seat) => (
               <div key={seat.id} className="flex items-center justify-between gap-3 text-sm">
                 <span className="font-medium text-[var(--ink-2)]">{seat.label}</span>
                 <span className="flex items-center gap-2 text-right font-bold">
@@ -819,7 +820,7 @@ function RehearsalPanel({ detail, reh, label, myPersonId, canEdit, onBack }: { d
                   {seat.person?.name}
                 </span>
               </div>
-            ))}
+            ))}</Collapse>
           </div>
         );
       })}
