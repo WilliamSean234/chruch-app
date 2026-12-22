@@ -15,6 +15,7 @@ import SongsCard from "@/components/songs/SongsCard";
 import type { SetlistView } from "@/lib/setlist";
 import { dayLong, dayShort, hm, MONTHS, monthGrid, REHEARSAL_TONE, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { rehearsalTitle } from "@/lib/scheduleRows";
+import CountUp from "@/components/ui/CountUp";
 import Collapse, { Chevron } from "@/components/ui/Collapse";
 import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
 import { isGladiKind, kindName } from "@/lib/rehearsalKind";
@@ -101,6 +102,12 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
   const start = useMemo(nowParts, []);
   const [year, setYear] = useState(start.y);
   const [month0, setMonth0] = useState(start.m0);
+  // arah geser isi kalender saat ganti bulan: maju masuk dari kanan, mundur dari kiri (tetap sampai bulan berganti lagi)
+  const monthKey = year * 12 + month0;
+  const lastMonthKey = useRef(monthKey);
+  const lastDir = useRef(0);
+  if (lastMonthKey.current !== monthKey) { lastDir.current = monthKey > lastMonthKey.current ? 1 : -1; lastMonthKey.current = monthKey; }
+  const slideCls = lastDir.current > 0 ? "slide-in-right" : lastDir.current < 0 ? "slide-in-left" : "";
   const [mine, setMine] = useState(false);
   const [teamId, setTeamId] = useState("");
   const [person, setPerson] = useState<PersonLite | null>(null);
@@ -440,7 +447,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
             <div className="grid grid-cols-7 border-b border-[var(--line)] bg-[var(--surface-2)]">
               {WEEKDAYS.map((w, i) => <div key={w} className={`py-2 text-center text-[11px] font-bold tracking-[0.04em] ${i === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{w}</div>)}
             </div>
-            <div className="grid grid-cols-7">
+            <div key={monthKey} className={`grid grid-cols-7 ${slideCls}`}>
               {grid.map((c) => {
                 if (!c.inMonth) return <div key={c.iso} className="h-[60px] border-b border-[var(--line-2)]" aria-hidden="true" />;
                 const d = byDay.get(c.iso);
@@ -474,7 +481,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                   <div key={w} className={`px-3.5 py-3 text-xs font-bold tracking-[0.06em] ${i === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{w}</div>
                 ))}
               </div>
-              <div className="grid grid-cols-7">
+              <div key={monthKey} className={`grid grid-cols-7 ${slideCls}`}>
                 {grid.map((c) => {
                   const d = byDay.get(c.iso);
                   const isToday = c.iso === today;
@@ -554,7 +561,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
               <span key={l} className="flex items-center gap-[7px]"><span className="size-[9px] rounded-full" style={{ background: c }} />{l}</span>
             ))}
             <span className="flex-1" />
-            <span>{loading ? "Memuat…" : `${events.length} acara · ${rehearsals.length} latihan${canSeeMeetings && showMeetings && shownMeetings.length ? ` · ${shownMeetings.length} rapat` : ""}${birthdays.length ? ` · ${birthdays.length} ulang tahun` : ""}`}</span>
+            <span>{loading ? "Memuat…" : <><CountUp value={events.length} /> acara · <CountUp value={rehearsals.length} /> latihan{canSeeMeetings && showMeetings && shownMeetings.length ? <> · <CountUp value={shownMeetings.length} /> rapat</> : null}{birthdays.length ? <> · <CountUp value={birthdays.length} /> ulang tahun</> : null}</>}</span>
           </div>
         </section>
         {/* HP: agenda untuk tanggal yang diketuk */}
@@ -623,7 +630,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
               {detail.attendance && (
                 <div className="flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2.5">
                   <span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Kehadiran</span>
-                  <span className="text-sm font-bold">{detail.attendance.total} orang hadir</span>
+                  <span className="text-sm font-bold"><CountUp value={detail.attendance.total} /> orang hadir</span>
                   {detail.attendance.note && <span className="break-words text-xs font-medium text-[var(--ink-2)]">{detail.attendance.note}</span>}
                 </div>
               )}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import CountUp from "@/components/ui/CountUp";
 import { hm, MONTHS, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import type { DropPerson } from "./AssignDropDialog";
 
@@ -117,7 +118,7 @@ export default function ServiceSummary({ year, month0, teamId, myPersonId, activ
         <span className="flex flex-col gap-0.5">
           <span className="text-[17px] font-extrabold tracking-tight">{title} · {MONTHS[month0]} {year}</span>
           <span className="text-xs font-semibold text-[var(--ink-2)]">
-            {loading ? "Memuat…" : data ? `${data.totalServices} pelayanan${self ? "" : ` · ${data.people.length} orang`}. Latihan tidak dihitung.` : ""}
+            {loading ? "Memuat…" : data ? <><CountUp value={data.totalServices} /> pelayanan{self ? "" : <> · <CountUp value={data.people.length} /> orang</>}. Latihan tidak dihitung.</> : ""}
           </span>
         </span>
         <span className={`text-lg font-bold text-[var(--ink-2)] transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">›</span>

@@ -15,6 +15,7 @@ import LibraryPicker, { type PickedSong } from "./LibraryPicker";
 import LibraryMatchDialog from "./LibraryMatchDialog";
 import { ArrangementEditor, CategoryToggle, HymnCodeField, KeySelect } from "./songUi";
 import type { SyncBody, SyncCandidate } from "@/lib/songLibrary";
+import { useFlip } from "@/lib/useFlip";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, versionParts, type SongCategory, type SongDraft } from "@/lib/setlistRules";
 
@@ -70,6 +71,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
   const q = proposal ? "?mode=proposal" : "";
   const [view, setView] = useState<SetlistView | null>(null);
   const [songs, setSongs] = useState<DSong[]>([]);
+  const listRef = useFlip<HTMLDivElement>(songs.map((x) => x.key).join("|"));
   const [base, setBase] = useState("");
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -325,14 +327,14 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
               </div>
             )}
 
-            <div className="flex flex-col gap-2.5">
+            <div ref={listRef} className="flex flex-col gap-2.5">
               {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Ambil dari perpustakaan, atau tambah satu per satu.</p>}
               {songs.map((s, i) => (
-                <SongEditor key={s.key} n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks} proposing={isProp}
+                <div key={s.key} data-flip={s.key}><SongEditor n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks} proposing={isProp}
                   others={songs.flatMap((x, j) => (x.key !== s.key ? [{ key: x.key, n: numbering.shown[j]!, title: x.title.trim() }] : []))} partners={partnersOf(songs)[i]!.map((j) => ({ key: songs[j]!.key, n: numbering.shown[j]!, title: songs[j]!.title.trim() }))}
                   onPartners={(keys) => setPartners(s.key, keys)} onLeaveMedley={() => leaveMedley(s.key)}
                   onChange={(p) => patch(s.key, p)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
-                  onRemove={async () => { if (isBlank(s) || await askConfirm(`Hapus ${numbering.nums[i] != null ? `lagu ${numbering.nums[i]}` : "lanjutan medley"}${s.title.trim() ? ` "${s.title.trim()}"` : ""} dari daftar?`, { confirmLabel: "Hapus", danger: true })) setSongs((all) => all.filter((x) => x.key !== s.key)); }} />
+                  onRemove={async () => { if (isBlank(s) || await askConfirm(`Hapus ${numbering.nums[i] != null ? `lagu ${numbering.nums[i]}` : "lanjutan medley"}${s.title.trim() ? ` "${s.title.trim()}"` : ""} dari daftar?`, { confirmLabel: "Hapus", danger: true })) setSongs((all) => all.filter((x) => x.key !== s.key)); }} /></div>
               ))}
               {songs.length < MAX_SONGS && (
                 <AddButton variant="dashed" label="Tambah lagu" onClick={() => setSongs((all) => [...all, blank()])} />
