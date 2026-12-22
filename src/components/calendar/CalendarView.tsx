@@ -103,10 +103,10 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
   const [year, setYear] = useState(start.y);
   const [month0, setMonth0] = useState(start.m0);
   // arah geser isi kalender saat ganti bulan: maju masuk dari kanan, mundur dari kiri (tetap sampai bulan berganti lagi)
-  const monthKey = year * 12 + month0;
-  const lastMonthKey = useRef(monthKey);
+  const slideKey = year * 12 + month0;
+  const lastSlideKey = useRef(slideKey);
   const lastDir = useRef(0);
-  if (lastMonthKey.current !== monthKey) { lastDir.current = monthKey > lastMonthKey.current ? 1 : -1; lastMonthKey.current = monthKey; }
+  if (lastSlideKey.current !== slideKey) { lastDir.current = slideKey > lastSlideKey.current ? 1 : -1; lastSlideKey.current = slideKey; }
   const slideCls = lastDir.current > 0 ? "slide-in-right" : lastDir.current < 0 ? "slide-in-left" : "";
   const [mine, setMine] = useState(false);
   const [teamId, setTeamId] = useState("");
@@ -447,7 +447,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
             <div className="grid grid-cols-7 border-b border-[var(--line)] bg-[var(--surface-2)]">
               {WEEKDAYS.map((w, i) => <div key={w} className={`py-2 text-center text-[11px] font-bold tracking-[0.04em] ${i === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{w}</div>)}
             </div>
-            <div key={monthKey} className={`grid grid-cols-7 ${slideCls}`}>
+            <div key={slideKey} className={`grid grid-cols-7 ${slideCls}`}>
               {grid.map((c) => {
                 if (!c.inMonth) return <div key={c.iso} className="h-[60px] border-b border-[var(--line-2)]" aria-hidden="true" />;
                 const d = byDay.get(c.iso);
@@ -481,7 +481,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                   <div key={w} className={`px-3.5 py-3 text-xs font-bold tracking-[0.06em] ${i === 0 ? "text-[var(--gold-ink)]" : "text-[var(--ink-2)]"}`}>{w}</div>
                 ))}
               </div>
-              <div key={monthKey} className={`grid grid-cols-7 ${slideCls}`}>
+              <div key={slideKey} className={`grid grid-cols-7 ${slideCls}`}>
                 {grid.map((c) => {
                   const d = byDay.get(c.iso);
                   const isToday = c.iso === today;
