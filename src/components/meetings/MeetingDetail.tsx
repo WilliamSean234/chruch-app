@@ -194,7 +194,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
               {draft.links.length === 0 && <span className="text-sm font-medium text-[var(--ink-2)]">Belum ada tautan. Sarankan memakai tautan (mis. Google Drive), bukan unggah berkas.</span>}
               {draft.links.map((l: DraftLink) => (
                 <div key={l.id} className="flex items-center gap-2">
-                  <a href={l.url} target="_blank" rel="noopener noreferrer" className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl border px-3 py-2.5 hover:bg-[#f6f7fe] ${l.removed ? "border-[#f0c7c7] bg-[#fdf6f6]" : l.isNew ? "border-[#EAD9AE] bg-[#fffdf5]" : "border-[var(--line)]"}`}>
+                  <a href={l.url} target="_blank" rel="noopener noreferrer" className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl border px-3 py-2.5 transition-[background-color,opacity] duration-200 hover:bg-[#f6f7fe] ${l.removed ? "opacity-60" : ""} ${l.removed ? "border-[#f0c7c7] bg-[#fdf6f6]" : l.isNew ? "border-[#EAD9AE] bg-[#fffdf5]" : "border-[var(--line)]"}`}>
                     <span className="flex items-center gap-2 text-sm font-bold">
                       <span className={`truncate ${l.removed ? "text-[var(--ink-2)] line-through" : ""}`}>{l.title}</span>
                       {l.isNew && <span className="whitespace-nowrap flex-none rounded-full bg-[#EEF0FD] px-2 py-0.5 text-[11px] font-extrabold text-[#3037A8]">Baru</span>}

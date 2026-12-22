@@ -125,8 +125,8 @@ export default function MeetingAttendance({ groupId, groupName, rows, attendance
             {paging.slice.map((p) => {
               const st = STATUS[p.status] ?? STATUS.INVITED;
               return (
-                <div key={p.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 border-t border-[var(--line-2)] px-4 py-3 first:border-t-0 sm:items-center ${p.removed ? "bg-[#fdf6f6]" : p.isNew || p.changed ? "bg-[#fffdf5]" : ""}`}>
-                  <div className="flex min-w-0 flex-col gap-0.5">
+                <div key={p.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 border-t border-[var(--line-2)] px-4 py-3 transition-[background-color,opacity] duration-200 first:border-t-0 sm:items-center ${p.removed ? "bg-[#fdf6f6]" : p.isNew || p.changed ? "bg-[#fffdf5]" : ""}`}>
+                  <div className={`flex min-w-0 flex-col gap-0.5 transition-opacity duration-200 ${p.removed ? "opacity-60" : ""}`}>
                     <span className={`flex flex-wrap items-center gap-2 text-sm font-bold ${p.removed ? "text-[var(--ink-2)] line-through" : ""}`}>
                       {p.name}
                       {p.isGuest && <span className="whitespace-nowrap rounded-full bg-[#fbf0d9] px-2 py-0.5 text-[11px] font-extrabold text-[#6f4304] no-underline">Tamu</span>}

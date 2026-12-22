@@ -15,7 +15,7 @@ import LibraryPicker, { type PickedSong } from "./LibraryPicker";
 import LibraryMatchDialog from "./LibraryMatchDialog";
 import { ArrangementEditor, CategoryToggle, HymnCodeField, KeySelect } from "./songUi";
 import type { SyncBody, SyncCandidate } from "@/lib/songLibrary";
-import { useFlip } from "@/lib/useFlip";
+import { useSortable, type DragHandleProps } from "@/lib/useSortable";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import { INSTRUMENTS, LIMIT, MAX_CHORDS_PER_SONG, MAX_SONGS, buildShareText, libraryKey, medleyNumbering, medleyPartners, versionParts, type SongCategory, type SongDraft } from "@/lib/setlistRules";
 
@@ -71,7 +71,7 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
   const q = proposal ? "?mode=proposal" : "";
   const [view, setView] = useState<SetlistView | null>(null);
   const [songs, setSongs] = useState<DSong[]>([]);
-  const listRef = useFlip<HTMLDivElement>(songs.map((x) => x.key).join("|"));
+  const sort = useSortable<HTMLDivElement>(songs.map((x) => x.key).join("|"), (from, to) => setSongs((all) => { const n = [...all]; const [x] = n.splice(from, 1); n.splice(to, 0, x!); return n; }));
   const [base, setBase] = useState("");
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -327,10 +327,10 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
               </div>
             )}
 
-            <div ref={listRef} className="flex flex-col gap-2.5">
+            <div ref={sort.ref} className="flex flex-col gap-2.5">
               {songs.length === 0 && <p className="m-0 rounded-xl bg-[var(--bg)] p-4 text-center text-sm font-semibold text-[var(--ink-2)]">Belum ada lagu. Ambil dari perpustakaan, atau tambah satu per satu.</p>}
               {songs.map((s, i) => (
-                <div key={s.key} data-flip={s.key}><SongEditor n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks} proposing={isProp}
+                <div key={s.key} data-flip={s.key}><SongEditor drag={sort.handle(i)} n={i + 1} label={numbering.nums[i] != null ? String(numbering.nums[i]) : "M"} s={s} last={i === songs.length - 1} canSeeLinks={view.canSeeLinks} proposing={isProp}
                   others={songs.flatMap((x, j) => (x.key !== s.key ? [{ key: x.key, n: numbering.shown[j]!, title: x.title.trim() }] : []))} partners={partnersOf(songs)[i]!.map((j) => ({ key: songs[j]!.key, n: numbering.shown[j]!, title: songs[j]!.title.trim() }))}
                   onPartners={(keys) => setPartners(s.key, keys)} onLeaveMedley={() => leaveMedley(s.key)}
                   onChange={(p) => patch(s.key, p)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
@@ -376,8 +376,8 @@ export default function SetlistSheet({ eventId, eventTitle, startsAt, proposal =
   );
 }
 
-function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partners, onPartners, onLeaveMedley, onChange, onUp, onDown, onRemove }: {
-  n: number; /** nomor tampil: angka, atau "M" untuk lanjutan medley (tanpa nomor baru) */ label: string; s: DSong; last: boolean; canSeeLinks: boolean; /** menyusun usulan: lagu baru dan versi arrangement baru boleh diusulkan */ proposing: boolean; others: { key: string; n: number; title: string }[]; partners: { key: string; n: number; title: string }[]; onPartners: (keys: string[]) => void; onLeaveMedley: () => void; onChange: (p: Partial<DSong>) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
+function SongEditor({ drag, n, label, s, last, canSeeLinks, proposing, others, partners, onPartners, onLeaveMedley, onChange, onUp, onDown, onRemove }: {
+  drag: DragHandleProps; n: number; /** nomor tampil: angka, atau "M" untuk lanjutan medley (tanpa nomor baru) */ label: string; s: DSong; last: boolean; canSeeLinks: boolean; /** menyusun usulan: lagu baru dan versi arrangement baru boleh diusulkan */ proposing: boolean; others: { key: string; n: number; title: string }[]; partners: { key: string; n: number; title: string }[]; onPartners: (keys: string[]) => void; onLeaveMedley: () => void; onChange: (p: Partial<DSong>) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
 }) {
   const setChord = (key: string, p: Partial<DChord>) => onChange({ chords: s.chords.map((c) => (c.key === key ? { ...c, ...p } : c)) });
   const isVersion = !!s.versionOf || (s.libStatus === "PROPOSED" && versionParts(s.title).n !== null); // judul versi diberi nomor otomatis
@@ -393,6 +393,7 @@ function SongEditor({ n, label, s, last, canSeeLinks, proposing, others, partner
           </span>
           <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${s.open ? "rotate-180" : ""}`}>▾</span>
         </button>
+        <button type="button" tabIndex={-1} aria-hidden="true" {...drag} className="grid size-9 flex-none select-none place-items-center rounded-lg text-[15px] leading-none text-[var(--ink-2)] hover:bg-white active:cursor-grabbing">⠿</button>
         <button type="button" onClick={onUp} disabled={n === 1} aria-label={`Naikkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▲</button>
         <button type="button" onClick={onDown} disabled={last} aria-label={`Turunkan lagu ${n}`} className="grid size-9 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-white disabled:opacity-30">▼</button>
         <IconButton label={`Hapus lagu ${n}`} icon="trash" tone="danger" onClick={onRemove} />

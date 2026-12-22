@@ -516,7 +516,7 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                               setDropOver(null);
                               if (droppable && dragPerson) { setDialog({ person: dragPerson, eventId: e.id }); setDragPerson(null); }
                             }}
-                            className={`flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight transition-transform hover:brightness-95 ${cancelled ? "line-through" : ""} ${e.status === "DRAFT" ? "outline-dashed outline-1 outline-offset-[-1px]" : ""} ${dragPerson ? "[&_*]:pointer-events-none" : ""} ${over ? "scale-[1.03]" : ""}`}
+                            className={`flex min-h-[30px] w-full items-center gap-1.5 rounded-lg px-2 py-[3px] text-left text-[11.5px] font-bold leading-tight transition-transform hover:brightness-95 ${over ? "scale-[1.04]" : ""} ${cancelled ? "line-through" : ""} ${e.status === "DRAFT" ? "outline-dashed outline-1 outline-offset-[-1px]" : ""} ${dragPerson ? "[&_*]:pointer-events-none" : ""} ${over ? "scale-[1.03]" : ""}`}
                             style={{
                               background: t.bg, color: t.fg, outlineColor: t.dot,
                               boxShadow: over ? `0 0 0 3px ${t.dot}, 0 8px 16px -8px ${t.dot}` : droppable ? `0 0 0 1.5px ${t.dot}99` : e.id === selected && !selectedRehearsal && !panelOther ? `0 0 0 2px ${t.dot}` : undefined,
