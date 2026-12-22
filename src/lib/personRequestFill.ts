@@ -37,8 +37,8 @@ export async function fillSeatsAfterApproval(requesterId: string, tenantId: stri
       if (!tpl) { skip(s, "template ibadah tidak ada"); continue; }
       const ev = await prisma.event.findFirst({ where: { tenantId, templateId: tpl.id, startsAt: zonedToUtc(s.date, tpl.startTime), deletedAt: null }, select: { id: true } });
       if (!ev) { skip(s, "acaranya belum dibuat"); continue; }
-      let seat: { id: string; personId: string | null } | null = s.ministryId
-        ? await prisma.eventAssignment.findFirst({ where: { eventId: ev.id, ministryId: s.ministryId, slotNo: s.slotNo ?? 1 }, select: { id: true, personId: true } })
+      let seat: { id: string; personId: string | null; ministryId: string } | null = s.ministryId
+        ? await prisma.eventAssignment.findFirst({ where: { eventId: ev.id, ministryId: s.ministryId, slotNo: s.slotNo ?? 1 }, select: { id: true, personId: true, ministryId: true } })
         : null;
       if (!seat) {
         // pelayanan yang baru dibuat saat unggah: cari kursinya lewat nama pelayanan dan nomor kursi
@@ -51,6 +51,8 @@ export async function fillSeatsAfterApproval(requesterId: string, tenantId: stri
       if (seat.personId === personId) continue;
       if (seat.personId) { skip(s, "kursi sudah diisi orang lain"); continue; }
       try {
+        // seperti unggahan jadwal: orang yang ditugaskan tercatat bisa di posisinya (penting untuk posisi yang baru dibuat saat unggah)
+        await prisma.personMinistry.createMany({ data: [{ personId, ministryId: seat.ministryId }], skipDuplicates: true });
         await assignCore(actor, ev.id, seat.id, { personId }, { mirror: false });
         out.filled++;
       } catch (e) {
