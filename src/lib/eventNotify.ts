@@ -7,7 +7,7 @@ import { prisma } from "./prisma";
 import { conflict, notFound } from "./errors";
 import { notifyUsers, userIdsForPersons } from "./notify";
 import { mailConfigured } from "./mailer";
-import { seatInAudience, STAFF_AUDIENCES, type StaffAudience } from "./notifyAudience";
+import { audienceLabel, audienceOptions, seatInAudience, type StaffAudience } from "./notifyAudience";
 import { dayShort, hm } from "./ui";
 import { buildAnnouncement, pairTitle, serviceTag, type AnnounceTeam } from "./announcement";
 import { findPairEvent } from "./events";
@@ -42,6 +42,14 @@ async function loadWithPair(tenantId: string, eventId: string, onlyPublished: bo
   return [e, pair].sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime());
 }
 
+/** Tim khusus acara yang sudah ada orangnya, urut kemunculan. Tiap tim jadi satu pilihan penerima. */
+function extraTeams(events: LoadedEvent[]): string[] {
+  const out: string[] = [];
+  for (const e of events) for (const s of e.assignments) if (s.personId && s.ministry.teamType.eventId && !out.includes(s.ministry.teamType.name)) out.push(s.ministry.teamType.name);
+  return out;
+}
+const optionsFor = (events: LoadedEvent[]) => audienceOptions(extraTeams(events));
+
 type RehRow = { startsAt: Date; endsAt: Date; room: { name: string } };
 type PersonSeats = { parts: { event: LoadedEvent; positions: string[] }[]; rehearsals: RehRow[] };
 
@@ -50,7 +58,7 @@ function peopleFor(events: LoadedEvent[], audience: StaffAudience) {
   const out = new Map<string, PersonSeats>();
   for (const e of events) {
     for (const s of e.assignments) {
-      if (!s.personId || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
+      if (!s.personId || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name, !!s.ministry.teamType.eventId)) continue;
       const cur = out.get(s.personId) ?? { parts: [], rehearsals: [] };
       let part = cur.parts.find((x) => x.event.id === e.id);
       if (!part) { part = { event: e, positions: [] }; cur.parts.push(part); }
@@ -92,7 +100,7 @@ function draftFor(events: LoadedEvent[], audience: StaffAudience): string {
   const services = events.map((e) => {
     const teams: AnnounceTeam[] = [];
     for (const s of e.assignments) {
-      if (!s.personId || !s.person || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name)) continue;
+      if (!s.personId || !s.person || !seatInAudience(audience, s.ministry.teamType.name, s.ministry.name, !!s.ministry.teamType.eventId)) continue;
       let t = teams.find((x) => x.team === s.ministry.teamType.name);
       if (!t) { t = { team: s.ministry.teamType.name, seats: [] }; teams.push(t); }
       let seat = t.seats.find((x) => x.position === s.ministry.name);
@@ -103,7 +111,7 @@ function draftFor(events: LoadedEvent[], audience: StaffAudience): string {
   });
   return buildAnnouncement({
     services, rehearsals: mergedRehearsals(events), draft: events.some((e) => e.status !== "PUBLISHED"),
-    audienceLabel: audience === "ALL" ? undefined : STAFF_AUDIENCES.find((a) => a.value === audience)?.label,
+    audienceLabel: audience === "ALL" ? undefined : audienceLabel(audience) ?? undefined,
   });
 }
 
@@ -113,7 +121,7 @@ const when = (e: { startsAt: Date; endsAt: Date }) => `${dayShort(e.startsAt)}, 
 export async function staffNotifyInfo(u: AuthUser, eventId: string) {
   const events = await loadWithPair(u.tenantId, eventId, false);
   const e = events.find((x) => x.id === eventId)!;
-  const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(events, a.value) }));
+  const per = optionsFor(events).map((a) => ({ audience: a.value, label: a.label, hint: a.hint, people: peopleFor(events, a.value) }));
   const all = new Set(per.flatMap((p) => [...p.people.keys()]));
   const accounts = await userIdsForPersons(u.tenantId, [...all]);
   const devices = accounts.size
@@ -144,7 +152,7 @@ export async function staffNotifyInfo(u: AuthUser, eventId: string) {
     /** Ibadah yang ikut dalam pemberitahuan dan draf (Ibadah Minggu 1 dan 2 berpasangan), untuk keterangan di dialog. */
     services: events.map((x) => ({ title: x.title, status: x.status })),
     audiences: per.map((p) => ({
-      audience: p.audience, people: p.people.size, reachable: reachable([...p.people.keys()]),
+      audience: p.audience, label: p.label, hint: p.hint, people: p.people.size, reachable: reachable([...p.people.keys()]),
       /** Daftar nama beserta posisi dan keadaan notifikasinya (urut nama), untuk daftar yang bisa dilipat di dialog. */
       members: [...p.people.entries()]
         .map(([pid, v]) => ({ name: names.get(pid) ?? "—", positions: [positionsText(v.parts, events.length)], status: statusOf(pid) }))
@@ -265,9 +273,9 @@ async function reachableUsers(tenantId: string, personIds: string[]) {
  */
 export async function staffAudienceCounts(tenantId: string, eventId: string) {
   const events = await loadWithPair(tenantId, eventId, true);
-  const per = STAFF_AUDIENCES.map((a) => ({ audience: a.value, people: peopleFor(events, a.value) }));
+  const per = optionsFor(events).map((a) => ({ audience: a.value, label: a.label, hint: a.hint, people: peopleFor(events, a.value) }));
   const { accounts, reach } = await reachableUsers(tenantId, [...new Set(per.flatMap((p) => [...p.people.keys()]))]);
-  return per.map((p) => ({ audience: p.audience, people: p.people.size, reachable: [...p.people.keys()].filter((pid) => { const uid = accounts.get(pid); return !!uid && reach.has(uid); }).length }));
+  return per.map((p) => ({ audience: p.audience, label: p.label, hint: p.hint, people: p.people.size, reachable: [...p.people.keys()].filter((pid) => { const uid = accounts.get(pid); return !!uid && reach.has(uid); }).length }));
 }
 
 /**

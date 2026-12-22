@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handle } from "@/lib/errors";
 import { requireEventUser } from "@/lib/committee";
 import { requirePermission } from "@/lib/rbac";
-import { approveProposal, getSetlist, returnProposal, submitProposal, withdrawProposal } from "@/lib/setlist";
+import { approveProposal, audienceChoice, getSetlist, returnProposal, submitProposal, withdrawProposal } from "@/lib/setlist";
 import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,7 +12,7 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("submit") }),
   z.object({ action: z.literal("withdraw") }),
   z.object({ action: z.literal("return"), note: z.string().trim().max(500).default("") }),
-  z.object({ action: z.literal("approve"), audience: z.enum(["ALL", "PW", "EBM", "USHER", "NONE"]), /** lagu usulan (id perpustakaan) yang ditolak masuk perpustakaan */ rejectLibrary: z.array(z.string().uuid()).max(60).default([]) }),
+  z.object({ action: z.literal("approve"), audience: audienceChoice, /** lagu usulan (id perpustakaan) yang ditolak masuk perpustakaan */ rejectLibrary: z.array(z.string().uuid()).max(60).default([]) }),
 ]);
 
 /**

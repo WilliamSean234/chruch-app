@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import { rehearsalNumbers } from "./rehearsalNumbers";
-import { STAFF_AUDIENCES } from "./notifyAudience";
+import { audienceLabel } from "./notifyAudience";
 import { ROLE_LABEL } from "./ui";
 
 /**
@@ -212,7 +212,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
       break;
     }
     case "event.notify": {
-      const aud = STAFF_AUDIENCES.find((x) => x.value === p.audience)?.label ?? str(p.audience);
+      const aud = audienceLabel(String(p.audience)) ?? str(p.audience);
       const bits = [aud ? `Ke ${aud}` : null, num(p.sent) !== null ? `${p.sent} terkirim` : null, num(p.total) !== null ? `dari ${p.total} orang` : null, num(p.noAccount) ? `${p.noAccount} belum punya akun` : null, num(p.failed) ? `${p.failed} gagal` : null].filter(Boolean);
       how = bits.join(" · ") || null;
       break;

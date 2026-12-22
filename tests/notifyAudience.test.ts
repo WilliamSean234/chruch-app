@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isLiturgos, isStaffAudience, seatInAudience } from "../src/lib/notifyAudience";
+import { audienceLabel, audienceOptions, isLiturgos, isStaffAudience, seatInAudience, teamAudience } from "../src/lib/notifyAudience";
 
 test("Semua mencakup PIC dan Pembicara", () => {
   assert.equal(seatInAudience("ALL", "Penatalayan ibadah", "PIC"), true);
@@ -35,4 +35,19 @@ test("Liturgos/WL dikenali dari nama posisi", () => {
   assert.equal(isLiturgos("  liturgos"), true);
   assert.equal(isLiturgos("PIC"), false);
   assert.equal(isLiturgos("Piano"), false);
+});
+
+test("Tim khusus acara: satu pilihan per tim, tidak ikut P&W, EBM, atau Usher", () => {
+  const a = teamAudience("Choir");
+  assert.equal(isStaffAudience(a), true);
+  assert.equal(isStaffAudience("TEAM:"), false);
+  assert.equal(seatInAudience(a, "Choir", "choir 1", true), true);
+  assert.equal(seatInAudience(a, "Drama", "PIC", true), false);
+  assert.equal(seatInAudience(a, "Choir", "PIC", false), false); // tim biasa bernama sama tidak ikut
+  assert.equal(seatInAudience("ALL", "Choir", "choir 1", true), true);
+  assert.equal(seatInAudience("PW", "Tim pemusik", "Drum", true), false);
+  assert.equal(audienceLabel(a), "Tim Choir");
+  assert.equal(audienceLabel("TEAM:Tim Drama"), "Tim Drama");
+  assert.equal(audienceLabel("PW"), "Tim Praise & Worship");
+  assert.deepEqual(audienceOptions(["Choir", "Drama"]).map((o) => o.value), ["ALL", "PW", "EBM", "USHER", "TEAM:Choir", "TEAM:Drama"]);
 });

@@ -484,7 +484,7 @@ function SongEditor({ drag, n, label, s, last, canSeeLinks, proposing, others, p
   );
 }
 
-type ShareInfo = { songs: number; shared: boolean; published: boolean; ended: boolean; services: { title: string; status: string }[]; notifiedAt: string | null; audiences: { audience: string; people: number; reachable: number }[] };
+type ShareInfo = { songs: number; shared: boolean; published: boolean; ended: boolean; services: { title: string; status: string }[]; notifiedAt: string | null; audiences: { audience: string; label: string; hint: string; people: number; reachable: number }[] };
 
 /** Dialog "Bagikan ke pelayan": selalu meminta memilih siapa yang diberi tahu (atau tanpa notifikasi). */
 function ShareSongs({ eventId, title, approve = false, proposed = [], onClose, onDone }: { eventId: string; title: string; /** lagu usulan di daftar ini: Penjadwal memilih mana yang masuk perpustakaan */ proposed?: { libraryId: string; title: string; isVersion: boolean }[]; /** menyetujui usulan Liturgos/WL: daftar usulan menggantikan yang terbit lalu dibagikan */ approve?: boolean; onClose: () => void; onDone: () => Promise<void> }) {
@@ -495,8 +495,9 @@ function ShareSongs({ eventId, title, approve = false, proposed = [], onClose, o
   const [skip, setSkip] = useState<Set<string>>(new Set()); // lagu usulan yang tidak dimasukkan ke perpustakaan
   useEffect(() => { void callApi("GET", `/api/v1/events/${eventId}/songs/share`).then((r) => (r.ok ? setInfo(r.data as ShareInfo) : setErr(errMsg(r.data)))); }, [eventId]);
 
+  const audienceList: { value: string; label: string; hint: string }[] = info?.audiences.length ? info.audiences.map((a) => ({ value: a.audience, label: a.label, hint: a.hint })) : [...STAFF_AUDIENCES];
   const options: NotifyOption[] = [
-    ...STAFF_AUDIENCES.map((a) => {
+    ...audienceList.map((a) => {
       const c = info?.audiences.find((x) => x.audience === a.value);
       const none = !c || c.people === 0;
       return { value: a.value, label: a.label, hint: a.hint, meta: none ? "Belum ada yang terjadwal" : `${c.people} orang · ${c.reachable} sudah mengaktifkan notifikasi`, disabled: none };

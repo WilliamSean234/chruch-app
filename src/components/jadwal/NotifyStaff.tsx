@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import Modal from "@/components/master/Modal";
 import { askConfirm } from "@/components/ui/Confirm";
 import { showToast } from "@/components/ui/Toast";
-import { STAFF_AUDIENCES, type StaffAudience } from "@/lib/notifyAudience";
+import { type StaffAudience } from "@/lib/notifyAudience";
 import { pairTitle } from "@/lib/announcement";
 import { btnPrimary, callApi, errMsg } from "./api";
 
 type Status = "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT";
 type Member = { name: string; positions: string[]; status: Status };
-type Info = { status: string; ended: boolean; services: { title: string; status: string }[]; audiences: { audience: StaffAudience; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
+type Info = { status: string; ended: boolean; services: { title: string; status: string }[]; audiences: { audience: StaffAudience; label: string; hint: string; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
 
 /** Bagian yang bisa dilipat di dalam dialog. */
 function Fold({ title, badge, open, onToggle, children }: { title: string; badge?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
@@ -78,7 +78,7 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
 
   const send = async () => {
     if (!chosen || chosen.people === 0) return;
-    const label = STAFF_AUDIENCES.find((a) => a.value === pick)!.label.toLowerCase();
+    const label = chosen.label.toLowerCase();
     if (info?.lastSentAt && !(await askConfirm(`Kirim lagi? Pemberitahuan untuk acara ini terakhir dikirim ${fmt(info.lastSentAt)}. Pelayan akan menerima pesan sekali lagi.`, { confirmLabel: "Kirim lagi" }))) return;
     if (!(await askConfirm(`Kirim ke ${label}? ${chosen.people} orang akan diberi tahu jadwal dan posisinya di ${names}.`, { confirmLabel: "Kirim" }))) return;
     setBusy(true);
@@ -106,8 +106,8 @@ export default function NotifyStaff({ eventId, title, onClose }: { eventId: stri
           {info.lastSentAt && <p className="text-xs font-semibold text-[var(--ink-2)]">Terakhir dikirim: {fmt(info.lastSentAt)}</p>}
           <fieldset className="flex flex-col gap-2 border-0 p-0">
             <legend className="sr-only">Penerima</legend>
-            {STAFF_AUDIENCES.map((a) => {
-              const c = count(a.value);
+            {info.audiences.map((c) => {
+              const a = { value: c.audience, label: c.label, hint: c.hint };
               const none = !c || c.people === 0;
               return (
                 <label key={a.value} className={`flex items-start gap-3 rounded-xl border p-3 ${pick === a.value ? "border-[var(--primary)] bg-[var(--primary-soft)]" : "border-[var(--line)] bg-white"} ${none ? "opacity-60" : ""}`}>

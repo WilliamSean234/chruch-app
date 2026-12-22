@@ -12,7 +12,7 @@ import { notifyEventStaff, staffAudienceCounts } from "./eventNotify";
 import { afterResponse, notifyUsers, userIdsForPersons } from "./notify";
 import { pairTitle } from "./announcement";
 import { sayaEventUrl } from "./notifyLinks";
-import { isLiturgos, type StaffAudience } from "./notifyAudience";
+import { isLiturgos, isStaffAudience, type StaffAudience } from "./notifyAudience";
 import {
   CATEGORIES, LIMIT, MAX_ARRANGEMENT, MAX_CHORDS_PER_SONG, MAX_SONGS, asCategory, canonMedleyGroups, chordIsMine, driveFileId, hymnCodeFor, isLibrarySong, libraryKey, instrumentOfSeat, nextVersion, normalizeKey, normalizeYoutube, versionParts, versionedTitle,
 } from "./setlistRules";
@@ -61,7 +61,8 @@ export const setlistBody = z.object({
 });
 export type SetlistBody = z.infer<typeof setlistBody>;
 
-export const shareBody = z.object({ audience: z.enum(["ALL", "PW", "EBM", "USHER", "NONE"]) });
+export const audienceChoice = z.custom<StaffAudience | "NONE">((v) => typeof v === "string" && (v === "NONE" || isStaffAudience(v)), "Pilihan penerima tidak dikenal.");
+export const shareBody = z.object({ audience: audienceChoice });
 
 type Chord = { id: string; instrument: string; driveFileId: string };
 type Song = { id: string; position: number; title: string; artist: string | null; youtubeUrl: string | null; arrangement: string[]; medley: boolean; medleyGroup: number | null; note: string | null; chords: Chord[] };
