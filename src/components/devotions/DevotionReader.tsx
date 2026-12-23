@@ -240,8 +240,8 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
                   <span className={kicker} style={{ color: accent }}>{today ? "Ayat hari ini" : "Ayat"}</span>
                   {d.verseText ? (
                     <>
-                      <p className="m-0 whitespace-pre-line font-serif text-[28px] font-medium leading-[1.4] sm:text-[32px]">{d.verseText}</p>
-                      <span className="text-[15px] font-bold" style={{ color: accent }}>{d.reference}</span>
+                      <span className="-mb-2 text-[17px] font-extrabold" style={{ color: accent }}>{d.reference}</span>
+                      <p className="m-0 whitespace-pre-line font-serif text-[20px] font-medium leading-[1.55] sm:text-[22px]">{d.verseText}</p>
                     </>
                   ) : (
                     <>
