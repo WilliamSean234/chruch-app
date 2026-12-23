@@ -684,7 +684,7 @@ function ExportTab({ fmt, teams }: { fmt: FormatInfo; teams: FormatInfo[] }) {
               {[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </label>
-          <button type="button" className={btnGhost} onClick={() => { setModel(null); setMonths(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])); }}>Setahun penuh</button>
+          <button type="button" className={btnGhost} onClick={() => { setModel(null); setMonths(months.size === 12 ? new Set() : new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])); }}>{months.size === 12 ? "Kosongkan" : "Setahun penuh"}</button>
           <button type="button" className={btnGhost} onClick={() => { setModel(null); setMonths(new Set([now.getMonth() + 1])); }}>Bulan ini</button>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
