@@ -14,8 +14,8 @@ export type ReaderData = Pick<DevotionItem, "id" | "title" | "reference" | "vers
 export type NextItem = { id: string; title: string; reference: string; theme: { id: string; name: string; color: string } | null } | null;
 
 const DARK = "#0b0d16";
-/** Sudut gradien tiap layar dibuat berbeda sedikit supaya terasa berpindah, dengan warna tema yang sama. */
-const ANGLES = [160, 200, 150, 190, 170, 210];
+// Tekstur butiran halus di atas warna dasar (SVG kecil, tanpa berkas gambar)
+const NOISE = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>")}")`;
 
 const mix = (color: string, pct: number, base = DARK) => `color-mix(in srgb, ${color} ${pct}%, ${base})`;
 
@@ -224,7 +224,7 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     else if (e.key === "Escape") close();
   };
 
-  const bg = (i: number) => ({ background: `linear-gradient(${ANGLES[i % ANGLES.length]}deg, ${mix(c.solid, 72)} 0%, ${mix(c.solid, 26)} 52%, ${DARK} 100%)` });
+  const bg = { backgroundColor: mix(c.solid, 24) }; // gelap dengan nuansa warna tema; tekstur halus ada di NOISE
   const btn = "grid size-10 place-items-center rounded-full bg-white/12 text-white backdrop-blur hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
   const kicker = "text-[12px] font-extrabold uppercase tracking-[0.14em]";
 
@@ -232,8 +232,9 @@ export default function DevotionReader({ d, canWrite = false, next = null, previ
     <div className="fixed inset-0 z-[70] text-white" style={{ background: DARK }} role="dialog" aria-modal="true" aria-label={`Renungan: ${d.title}`}>
       <div ref={box} tabIndex={-1} onScroll={onScroll} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} onKeyDown={onKey} className="h-full overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {steps.map((s, i) => (
-          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg(i)}>
-            <div className="mx-auto w-full max-w-[460px]">
+          <section key={s} ref={(el) => { refs.current[i] = el; if (s === "selesai") doneRef.current = el; }} aria-label={LABEL[s]} className="relative flex min-h-[100dvh] flex-col justify-center pb-24 pl-7 pr-12 pt-24 sm:px-7" style={bg}>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-35 mix-blend-overlay" style={{ backgroundImage: NOISE }} />
+            <div className="relative mx-auto w-full max-w-[460px]">
               {s === "ayat" && (
                 <div className="flex flex-col gap-5">
                   {d.theme && <span className="self-start rounded-full bg-white/14 px-3 py-1 text-[12px] font-extrabold">{d.theme.name}</span>}
