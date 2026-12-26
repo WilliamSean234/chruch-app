@@ -54,7 +54,7 @@ type TeamFull = { id: string; name: string; ministries: { id: string; name: stri
 type Room = { id: string; name: string; floor?: number | null; isActive: boolean };
 type Banner = { kind: "error" | "info"; title: string; message: string; override?: (reason: string) => Promise<void> };
 
-export type Perms = { editEvent: boolean; assign: boolean; rehearsal: boolean; publish: boolean; override: boolean; addPerson: boolean; scope: string[] | null; /** tim EBM: diatur semua orang EBM, Admin Tim EBM, dan Superadmin (Penjadwal hanya melihat); ebmAll = semua tim EBM, ebmTeams = id tim EBM yang boleh diatur */ ebmAll: boolean; ebmTeams: string[] };
+export type Perms = { editEvent: boolean; assign: boolean; rehearsal: boolean; publish: boolean; override: boolean; addPerson: boolean; /** boleh mengubah Band atau No Band (bukan orang EBM) */ band: boolean; scope: string[] | null; /** tim EBM: diatur semua orang EBM, Admin Tim EBM, dan Superadmin (Penjadwal hanya melihat); ebmAll = semua tim EBM, ebmTeams = id tim EBM yang boleh diatur */ ebmAll: boolean; ebmTeams: string[] };
 
 export default function EventEditor({ eventId, perms }: { eventId: string; perms: Perms }) {
   const [d, setD] = useState<Detail | null>(null);
@@ -790,7 +790,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 <SectionTitle>Band atau No Band</SectionTitle>
                 <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${d.bandMode === "NO_BAND" ? "bg-[var(--gold-soft)] text-[#6F4304]" : "bg-[var(--primary-soft)] text-[var(--primary-ink)]"}`}>{d.bandMode === "NO_BAND" ? "No Band" : "Band"}</span>
                 <span className="flex-1" />
-                {perms.assign && editable && (
+                {perms.band && editable && (
                   d.bandMode === "BAND"
                     ? <button className={btnGhost} disabled={busy} onClick={() => void setBand("NO_BAND")}>Jadikan No Band</button>
                     : <button className={btnGhost} disabled={busy} onClick={() => void setBand("BAND")}>Kembalikan ke Band</button>

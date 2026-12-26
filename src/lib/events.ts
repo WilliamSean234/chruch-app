@@ -361,15 +361,23 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
  * Band atau No Band. No Band: hanya keyboard/piano/PSR dan sejenisnya, jadi kursi posisi band (bass, gitar, drum, …) dihapus dari acara
  * (orangnya dilepas). Band: kursi posisi band dipulihkan dari template acara bila ada. Mengembalikan jumlah kursi yang dihapus/dipulihkan.
  */
+/**
+ * Boleh mengubah Band atau No Band? Superadmin dan Penjadwal (tanpa batas tim) boleh. Admin Tim hanya bila mengurus tim pemusik di luar EBM
+ * (mis. Penatalayan); orang EBM dan Admin Tim EBM hanya mengatur petugas EBM, tidak mengubah acaranya.
+ */
+export async function canChangeBandMode(u: AuthUser): Promise<boolean> {
+  const scope = teamScope(u);
+  if (scope === null) return true;
+  const rows = await prisma.ministry.findMany({ where: { tenantId: u.tenantId, bandOnly: true, deletedAt: null, teamType: { eventId: null, deletedAt: null } }, select: { teamType: { select: { id: true, name: true } } } });
+  return rows.some((m) => scope.includes(m.teamType.id) && !isEbmFixedTeam({ name: m.teamType.name, eventId: null }));
+}
+
 export async function setBandMode(u: AuthUser, id: string, mode: "BAND" | "NO_BAND") {
   const e = await loadEditable(u.tenantId, id);
   if (e.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara"); // draf belum untuk Admin Tim
   if (e.bandMode === mode) return { event: await getEvent(u.tenantId, id), removed: 0, restored: 0, released: [] as string[] };
 
-  // Admin Tim hanya boleh mengubah bila mengurus tim yang punya posisi band
-  const bandTeams = (await prisma.ministry.findMany({ where: { tenantId: u.tenantId, bandOnly: true, deletedAt: null }, select: { teamTypeId: true } })).map((m) => m.teamTypeId);
-  const scope = teamScope(u);
-  if (scope !== null && !bandTeams.some((t) => scope.includes(t))) throw forbidden();
+  if (!(await canChangeBandMode(u))) throw forbidden("Band atau No Band diatur Penjadwal. Orang EBM hanya mengatur petugas EBM.");
 
   let removed = 0, restored = 0;
   const released: string[] = [];
