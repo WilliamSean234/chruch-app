@@ -35,8 +35,8 @@ export function canManageGroupPositions(o: { isAdminTimMember: boolean; isSupera
  * Memberi atau mencabutnya tidak boleh dilakukan hanya karena punya hak "kelola anggota": pengelola anggota bisa menaikkan dirinya sendiri
  * menjadi Pengelola Kelompok atau penulis notulen, atau mencopot pemegang hak yang sebenarnya. Hanya Pengelola Kelompok itu (atau Superadmin selama belum ada Pengelola Kelompok).
  */
-export function isElevatedPosition(p: { name: string; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents?: boolean }): boolean {
-  return isAdminTimName(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || !!p.canScheduleEvents;
+export function isElevatedPosition(p: { name: string; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents?: boolean; adminTeam?: string | null }): boolean {
+  return isAdminTimName(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || !!p.canScheduleEvents || !!p.adminTeam; // Admin Tim sebuah tim memberi akses jadwal, jadi hanya Pengelola Kelompok yang boleh memberi atau mencabutnya
 }
 
 /** Apakah perubahan jabatan seorang anggota (dari `before` menjadi `after`) memberi atau mencabut satu jabatan berhak khusus? */

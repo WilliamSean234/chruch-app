@@ -13,14 +13,15 @@ import { FilterBar, FSearch, FSelect } from "@/components/ui/Filters";
 import Pager from "@/components/ui/Pager";
 import { CompactList, CompactRow } from "@/components/ui/CompactList";
 import { useClientPaging } from "@/components/ui/usePagedList";
+import { ADMIN_TEAM_LABEL, type AdminTeam } from "@/lib/teamAdmin";
 
 export const NEW_GROUP_EVENT = "groups:new";
 
 type GroupRow = { id: string; name: string; quorumMin: number | null; memberCount: number; positionCount: number };
-type Position = { id: string; name: string; seats: number | null; filled: number; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents: boolean };
+type Position = { id: string; name: string; seats: number | null; filled: number; canSchedule: boolean; canWriteMinutes: boolean; canFinalize: boolean; canManageMembers: boolean; canScheduleEvents: boolean; adminTeam: AdminTeam | null };
 type Member = { id: string; personId: string; name: string; title: string | null; positionIds: string[]; ebmMinistryIds?: string[] };
 type EbmInfo = { canEdit: boolean; ministries: { id: string; name: string }[]; createTeamId: string | null };
-type Detail = { id: string; name: string; quorumMin: number | null; autoPositions: { id: string; name: string }[]; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; ownedTemplates?: { id: string; name: string }[]; members: Member[] };
+type Detail = { id: string; name: string; quorumMin: number | null; autoPositions: { id: string; name: string }[]; ebm: EbmInfo | null; canAdmin: boolean; canPositions: boolean; canManageMembers: boolean; hasAdminTim: boolean; requiresAdminTeam: boolean; me: { memberId: string; lastAdminTim: boolean } | null; positions: Position[]; ownedTemplates?: { id: string; name: string }[]; members: Member[] };
 type PersonHit = { id: string; name: string; title: string | null };
 
 const CAPS: { key: "canSchedule" | "canWriteMinutes" | "canFinalize" | "canManageMembers" | "canScheduleEvents"; head: string; label: string; hint: string }[] = [
@@ -47,6 +48,9 @@ function Rule({ children }: { children: React.ReactNode }) {
   return <div className="flex items-center gap-2.5"><span className={eyebrow}>{children}</span><span className="h-px flex-1 bg-[#e8e4d6]" /></div>;
 }
 
+/** Hak yang ikut jabatan Admin Tim, sebagai chip pendek. EBM tidak mengubah acara. */
+const adminChips = (t: AdminTeam) => [`Tim ${ADMIN_TEAM_LABEL[t]}`, "Atur petugas", "Unggah jadwal", ...(t === "EBM" ? [] : ["Edit acara"])];
+const AdminChips = ({ t }: { t: AdminTeam }) => <>{adminChips(t).map((c, i) => <span key={c} className={`whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-bold ${i === 0 ? "bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "bg-[#e3f3e7] text-[#1b6b34]"}`}>{c}</span>)}</>;
 const isAdminTim = (name: string) => { const n = name.trim().toLowerCase(); return n === "pengelola kelompok" || n === "admin tim"; };
 
 /** Superadmin yang menjadikan Pengelola Kelompok pertama kehilangan hak mengatur anggota kelompok itu: minta persetujuan dulu. */
@@ -206,7 +210,8 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                         <div className="flex min-w-0 flex-col gap-1.5">
                           <span className="flex items-center gap-2"><span className="text-sm font-bold">{p.name}</span><SeatBadge p={p} text={seatText(p)} /></span>
                           <span className="flex flex-wrap gap-1.5">
-                            {granted.length === 0
+                            {p.adminTeam && <AdminChips t={p.adminTeam} />}
+                            {granted.length === 0 && !p.adminTeam
                               ? <span className="text-xs font-medium text-[var(--ink-2)]">Tanpa hak khusus</span>
                               : granted.map((c) => <span key={c.key} className="whitespace-nowrap rounded-full bg-[#e3f3e7] px-2.5 py-[3px] text-xs font-bold text-[#1b6b34]">{c.label.replace(/^(Menjadwalkan|Menulis|Memfinalkan|Mengelola)/, (m) => ({ Menjadwalkan: "Jadwalkan", Menulis: "Tulis", Memfinalkan: "Finalkan", Mengelola: "Kelola" } as Record<string, string>)[m])}</span>)}
                           </span>
@@ -223,7 +228,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
                     </div>
                     {detail.positions.map((p) => (
                       <div key={p.id} className="grid grid-cols-[1.5fr_80px_repeat(5,1fr)_64px] items-center gap-2.5 border-b border-[var(--line-2)] px-3.5 py-[11px] text-sm">
-                        <span className="font-bold">{p.name}</span>
+                        <span className="flex flex-col gap-1.5"><span className="font-bold">{p.name}</span>{p.adminTeam && <span className="flex flex-wrap gap-1"><AdminChips t={p.adminTeam} /></span>}</span>
                         <span><SeatBadge p={p} text={seatText(p)} /></span>
                         {CAPS.map((c) => (
                           <span key={c.key} className={`min-w-11 justify-self-start rounded-full px-3 py-[3px] text-center text-[12.5px] font-bold ${p[c.key] ? "bg-[#e3f3e7] text-[#1b6b34]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{p[c.key] ? "Ya" : "–"}</span>
@@ -265,7 +270,7 @@ export default function GroupBoard({ isSuperadmin, canAddPerson }: { isSuperadmi
       )}
 
       {modal?.t === "group" && <GroupDialog create={modal.create} detail={modal.create ? null : detail} onClose={() => setModal(null)} onDone={(id) => { if (id) setSel(id); done(); }} />}
-      {modal?.t === "position" && detail && <PositionDialog groupId={detail.id} pos={modal.pos} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.t === "position" && detail && <PositionDialog groupId={detail.id} pos={modal.pos} adminOptions={detail.requiresAdminTeam ? ["USHER", "PIMPINAN"] : detail.ebm ? ["EBM"] : []} onClose={() => setModal(null)} onDone={done} />}
       {modal?.t === "add" && detail && <AddMemberDialog detail={detail} canAddPerson={canAddPerson} onClose={() => setModal(null)} onDone={done} />}
       {modal?.t === "member" && detail && <MemberDialog detail={detail} member={modal.m} onClose={() => setModal(null)} onDone={done} />}
     </>
@@ -277,6 +282,9 @@ function MemberList({ detail, posName, onEdit, onChanged }: { detail: Detail; po
   const [q, setQ] = useState("");
   const [pos, setPos] = useState("");
   const ebm = detail.ebm; // hanya ada di kelompok EBM
+  const adminIds = new Set(detail.positions.filter((p) => p.adminTeam).map((p) => p.id));
+  /** Kelompok TKI: setiap anggota wajib memegang salah satu jabatan Admin Tim, kalau tidak ia belum bisa menjadwalkan. */
+  const needsAdmin = (m: Member) => detail.requiresAdminTeam && adminIds.size > 0 && !m.positionIds.some((id) => adminIds.has(id));
   const [open, setOpen] = useState<Set<string>>(new Set()); // anggota yang daftar pelayanannya dibuka; bawaan tertutup
   const toggleOpen = (id: string) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const shown = useMemo(
@@ -311,7 +319,7 @@ function MemberList({ detail, posName, onEdit, onChanged }: { detail: Detail; po
             <CompactRow key={m.id} id={m.id} open={open.has(m.id)} onToggle={toggleOpen} expandable={detail.canManageMembers || !!ebm}
               lead={<span className="grid size-9 place-items-center rounded-full bg-[var(--primary-soft)] text-[13px] font-extrabold text-[var(--primary-ink)]" aria-hidden="true">{m.name.charAt(0).toUpperCase()}</span>}
               title={fullName(m)}
-              sub={m.positionIds.length ? m.positionIds.map(posName).join(" · ") : "Belum ada jabatan"}>
+              sub={needsAdmin(m) ? "Pilih jabatan Admin Tim: belum bisa menjadwalkan" : m.positionIds.length ? m.positionIds.map(posName).join(" · ") : "Belum ada jabatan"}>
               {detail.canManageMembers && <span className="self-start"><IconButton label="Ubah jabatan" icon="edit" onClick={() => onEdit(m)} /></span>}
               {ebm && <EbmPanel flush member={m} ebm={ebm} onChanged={onChanged} />}
             </CompactRow>
@@ -336,6 +344,7 @@ function MemberList({ detail, posName, onEdit, onChanged }: { detail: Detail; po
               </span>
               <span className="flex flex-wrap gap-1.5">
                 {m.positionIds.length === 0 && <span className="text-[12.5px] font-medium text-[var(--ink-2)]">Belum ada jabatan</span>}
+                {needsAdmin(m) && <span className="whitespace-nowrap rounded-full bg-[#fde8e8] px-[11px] py-[3px] text-[12.5px] font-bold text-[#9b1c1c]">Pilih jabatan Admin Tim</span>}
                 {m.positionIds.map((pid) => <span key={pid} className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-[11px] py-[3px] text-[12.5px] font-bold text-[#6f4304]">{posName(pid)}</span>)}
               </span>
               {detail.canManageMembers ? <IconButton label="Ubah jabatan" icon="edit" onClick={() => onEdit(m)} /> : <span />}
@@ -487,13 +496,14 @@ function GroupDialog({ create, detail, onClose, onDone }: { create: boolean; det
 }
 
 /** Tambah atau ubah satu jabatan beserta haknya. */
-function PositionDialog({ groupId, pos, onClose, onDone }: { groupId: string; pos: Position | null; onClose: () => void; onDone: () => void }) {
+function PositionDialog({ groupId, pos, adminOptions, onClose, onDone }: { groupId: string; pos: Position | null; adminOptions: AdminTeam[]; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(pos?.name ?? "");
   const [seats, setSeats] = useState(pos ? (pos.seats === null ? "" : String(pos.seats)) : "1"); // kosong = tanpa batas
   const [caps, setCaps] = useState({ canSchedule: pos?.canSchedule ?? false, canWriteMinutes: pos?.canWriteMinutes ?? false, canFinalize: pos?.canFinalize ?? false, canManageMembers: pos?.canManageMembers ?? false, canScheduleEvents: pos?.canScheduleEvents ?? false });
+  const [adminTeam, setAdminTeam] = useState<AdminTeam | "">(pos?.adminTeam ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const sig = JSON.stringify([name, seats, caps]);
+  const sig = JSON.stringify([name, seats, caps, adminTeam]);
   const [initialSig] = useState(sig);
   const dirty = sig !== initialSig;
   const cancel = async () => { if (await confirmDiscard(dirty)) onClose(); };
@@ -502,7 +512,7 @@ function PositionDialog({ groupId, pos, onClose, onDone }: { groupId: string; po
     setBusy(true); setErr("");
     const n = seats.trim() === "" ? null : Number(seats);
     if (n !== null && (!Number.isInteger(n) || n < 1)) { setBusy(false); setErr("Jumlah orang harus bilangan bulat minimal 1, atau kosongkan bila tanpa batas."); return; }
-    const body = { name: name.trim(), seats: n, ...caps };
+    const body = { name: name.trim(), seats: n, ...caps, ...(adminOptions.length ? { adminTeam: adminTeam || null } : {}) };
     const r = pos ? await callApi("PATCH", `/api/v1/groups/${groupId}/positions/${pos.id}`, body) : await callApi("POST", `/api/v1/groups/${groupId}/positions`, body);
     setBusy(false);
     if (r.ok) onDone(); else setErr(errMsg(r.data));
@@ -528,6 +538,16 @@ function PositionDialog({ groupId, pos, onClose, onDone }: { groupId: string; po
           <input value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" placeholder="Kosong = tanpa batas" className={inputCls} />
           <span className="text-xs font-medium text-[var(--ink-2)]">Paling banyak berapa orang yang boleh memegang jabatan ini{pos ? ` (sekarang ${pos.filled} orang)` : ""}. Mis. Ketua 1, Penatua 5.</span>
         </Field>
+        {adminOptions.length > 0 && (
+          <Field label="Admin Tim untuk tim">
+            <select value={adminTeam} onChange={(e) => setAdminTeam(e.target.value as AdminTeam | "")} className={inputCls}>
+              <option value="">Bukan Admin Tim</option>
+              {adminOptions.map((t) => <option key={t} value={t}>{ADMIN_TEAM_LABEL[t]}</option>)}
+            </select>
+            {adminTeam && <span className="flex flex-wrap gap-1.5 pt-1"><AdminChips t={adminTeam} /></span>}
+            {adminTeam && adminTeam !== "EBM" && <span className="text-xs font-medium text-[var(--ink-2)]">Petugas EBM tidak termasuk.</span>}
+          </Field>
+        )}
         <div className="flex flex-col gap-1">
           <span className="text-[13px] font-bold">Hak jabatan ini</span>
           {CAPS.map((c) => (
@@ -552,7 +572,7 @@ function PositionChecks({ positions, value, onChange, held = [], canElevate = tr
       {positions.map((p) => {
         const full = p.seats !== null && p.filled >= p.seats && !held.includes(p.id); // penuh dan bukan miliknya
         // jabatan berhak khusus hanya diberikan/dicabut Pengelola Kelompok (pengelola anggota biasa tidak bisa; servernya juga menolak)
-        const locked = !canElevate && (isAdminTim(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || p.canScheduleEvents);
+        const locked = !canElevate && (isAdminTim(p.name) || p.canSchedule || p.canWriteMinutes || p.canFinalize || p.canManageMembers || p.canScheduleEvents || !!p.adminTeam);
         return (
           <label key={p.id} className={`flex items-center gap-3 rounded-xl px-1 py-1.5 ${full || locked ? "opacity-60" : "cursor-pointer hover:bg-[var(--surface-2)]"}`}>
             <input type="checkbox" checked={value.includes(p.id)} disabled={full || locked} onChange={(e) => onChange(e.target.checked ? [...value, p.id] : value.filter((x) => x !== p.id))} className="size-4 accent-[var(--primary)]" />

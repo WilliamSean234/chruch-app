@@ -4,6 +4,9 @@ import { audit } from "./audit";
 import { badRequest, conflict, forbidden, notFound } from "./errors";
 import { can, isSuperadmin, teamScope, type AuthUser } from "./rbac";
 import { ministryCreateTeamIds } from "./teams";
+import { ADMIN_TEAMS, type AdminTeam } from "./teamAdmin";
+import { ensureTeamAdminPositions } from "./groupTeamAdmin";
+import { TKI_GROUP } from "./tkiGroup";
 import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, elevatedChanged, isElevatedPosition, canEditGroupMembers, canManageGroupPositions, isAdminTimName, memberKey } from "./groupRules";
 import { EBM_GROUP } from "./ebmGroup";
 import { teamKind } from "./seatRules";
@@ -111,7 +114,7 @@ async function requireManageMembers(u: AuthUser, groupId: string) {
  * Tanpa ini, pengelola anggota bisa menaikkan dirinya sendiri atau mencopot pemegang hak yang sebenarnya.
  */
 async function requireElevatedChange(u: AuthUser, groupId: string, before: string[], after: string[]) {
-  const positions = await prisma.groupPosition.findMany({ where: { groupId, deletedAt: null }, select: { id: true, name: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true } });
+  const positions = await prisma.groupPosition.findMany({ where: { groupId, deletedAt: null }, select: { id: true, name: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true, adminTeam: true } });
   if (!elevatedChanged(positions.filter(isElevatedPosition).map((p) => p.id), before, after)) return;
   if (!(await canEditPositions(u, groupId))) throw forbidden("Jabatan dengan hak khusus (Pengelola Kelompok, menjadwalkan rapat, menulis atau memfinalkan notulen, mengelola anggota) hanya bisa diberikan atau dicabut oleh Pengelola Kelompok ini.");
 }
@@ -142,6 +145,7 @@ const caps = {
   canFinalize: z.boolean().optional(),
   canManageMembers: z.boolean().optional(),
   canScheduleEvents: z.boolean().optional(), // menjadwalkan acara dari template yang diurus kelompok ini
+  adminTeam: z.enum(ADMIN_TEAMS).nullable().optional(), // jabatan ini = Admin Tim sebuah tim (USHER/PIMPINAN di TKI, EBM di EBM)
 };
 /** Jumlah orang per jabatan: kosong (null) = tanpa batas. */
 const seats = z.number().int("Jumlah orang harus bilangan bulat.").min(1, "Jumlah orang minimal 1.").max(500, "Jumlah orang terlalu besar.").nullable();
@@ -178,6 +182,7 @@ export async function getGroup(u: AuthUser, id: string) {
   const mine = await groupCaps(u, id);
   const sa = isSuperadmin(u);
   if (!sa && !mine.isMember) throw notFound("Kelompok"); // bukan anggota: kelompok ini seolah tidak ada
+  try { await prisma.$transaction((tx) => ensureTeamAdminPositions(tx, u.tenantId, g)); } catch (e) { console.error("ensureTeamAdminPositions", e); } // jabatan Admin Tim di TKI/EBM; gagal tidak menghalangi membuka kelompok
   const [positions, members] = await Promise.all([
     prisma.groupPosition.findMany({ where: { groupId: id, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.groupMember.findMany({
@@ -215,7 +220,8 @@ export async function getGroup(u: AuthUser, id: string) {
       return { memberId: mine.id, lastAdminTim: holders.length === 1 && holders[0].id === mine.id };
     })(),
     hasAdminTim: await hasAdminTim(id), // false = Superadmin masih boleh memasukkan Pengelola Kelompok pertama
-    positions: positions.map((p) => ({ id: p.id, name: p.name, seats: p.seats, filled: filled.get(p.id) ?? 0, canSchedule: p.canSchedule, canWriteMinutes: p.canWriteMinutes, canFinalize: p.canFinalize, canManageMembers: p.canManageMembers, canScheduleEvents: p.canScheduleEvents })),
+    positions: positions.map((p) => ({ id: p.id, name: p.name, seats: p.seats, filled: filled.get(p.id) ?? 0, canSchedule: p.canSchedule, canWriteMinutes: p.canWriteMinutes, canFinalize: p.canFinalize, canManageMembers: p.canManageMembers, canScheduleEvents: p.canScheduleEvents, adminTeam: p.adminTeam })),
+    requiresAdminTeam: TKI_GROUP.test(g.name.trim()), // kelompok TKI: setiap anggota wajib memegang salah satu jabatan Admin Tim
     ownedTemplates, // template acara yang diurus kelompok ini; hak "menjadwalkan acara" berlaku untuk acara-acara ini
     members: ebm ? items.map((m) => ({ ...m, ebmMinistryIds: ebm.byPerson[m.personId] ?? [] })) : items,
   };
@@ -295,9 +301,17 @@ export async function deleteGroup(u: AuthUser, id: string) {
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.delete", entity: "MeetingGroup", entityId: id, payload: { name: g.name } });
 }
 
+/** Admin Tim USHER/PIMPINAN hanya di kelompok TKI; Admin Tim EBM hanya di kelompok EBM. */
+function checkAdminTeam(groupName: string, adminTeam: AdminTeam | null | undefined) {
+  if (!adminTeam) return;
+  const name = groupName.trim();
+  if (adminTeam === "EBM" ? !EBM_GROUP.test(name) : !TKI_GROUP.test(name)) throw badRequest(adminTeam === "EBM" ? "Admin Tim EBM hanya bisa dibuat di kelompok EBM." : "Admin Tim Usher dan PAW hanya bisa dibuat di kelompok TKI.");
+}
+
 // ───────── Jabatan ─────────
 export async function createPosition(u: AuthUser, groupId: string, input: z.infer<typeof positionBody>) {
   await requireManagePositions(u, groupId);
+  checkAdminTeam((await findGroup(u, groupId)).name, input.adminTeam);
   if (isAdminTimName(input.name)) throw conflict("Jabatan Pengelola Kelompok sudah ada di setiap kelompok.");
   const dup = await prisma.groupPosition.findFirst({ where: { groupId, name: input.name } });
   if (dup) throw conflict("Jabatan itu sudah ada di kelompok ini.");
@@ -306,7 +320,7 @@ export async function createPosition(u: AuthUser, groupId: string, input: z.infe
     data: {
       groupId, name: input.name, sortOrder: (last._max.sortOrder ?? 0) + 1, seats: input.seats === undefined ? 1 : input.seats, // jabatan baru bawaannya 1 orang
       canSchedule: input.canSchedule ?? false, canWriteMinutes: input.canWriteMinutes ?? false,
-      canFinalize: input.canFinalize ?? false, canManageMembers: input.canManageMembers ?? false, canScheduleEvents: input.canScheduleEvents ?? false,
+      canFinalize: input.canFinalize ?? false, canManageMembers: input.canManageMembers ?? false, canScheduleEvents: input.canScheduleEvents ?? false, adminTeam: input.adminTeam ?? null,
     },
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.position.create", entity: "MeetingGroup", entityId: groupId, payload: { position: p.name, seats: p.seats } });
@@ -322,6 +336,7 @@ async function findPosition(groupId: string, positionId: string) {
 export async function updatePosition(u: AuthUser, groupId: string, positionId: string, input: z.infer<typeof positionPatch>) {
   await requireManagePositions(u, groupId);
   const before = await findPosition(groupId, positionId);
+  checkAdminTeam((await findGroup(u, groupId)).name, input.adminTeam);
   if (isAdminTimName(before.name)) throw conflict("Jabatan Pengelola Kelompok wajib ada di setiap kelompok, jadi nama dan haknya tidak bisa diubah.");
   if (input.name && isAdminTimName(input.name)) throw conflict("Nama Pengelola Kelompok dipakai jabatan wajib di setiap kelompok.");
   if (input.name && input.name !== before.name) {
@@ -340,6 +355,7 @@ export async function updatePosition(u: AuthUser, groupId: string, positionId: s
     ...(input.canFinalize !== undefined ? { canFinalize: input.canFinalize } : {}),
     ...(input.canManageMembers !== undefined ? { canManageMembers: input.canManageMembers } : {}),
     ...(input.canScheduleEvents !== undefined ? { canScheduleEvents: input.canScheduleEvents } : {}),
+    ...(input.adminTeam !== undefined ? { adminTeam: input.adminTeam } : {}),
   };
   const p = await prisma.groupPosition.update({ where: { id: positionId }, data });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "group.position.update", entity: "MeetingGroup", entityId: groupId, payload: { position: before.name, changes: data } });

@@ -1,6 +1,8 @@
 import { prisma } from "./prisma";
 import type { AuthUser } from "./rbac";
 import { LIVE_MAX, LIVE_TTL_MS, sessionRevoked } from "./sessionRules";
+import { heldAdminTeams } from "./groupTeamAdmin";
+import { adminTeamPermissions, teamsOfKinds } from "./teamAdmin";
 
 type Live = Omit<AuthUser, "authAt"> & { validFrom: Date | null };
 const cache = new Map<string, { until: number; live: Live | null }>();
@@ -21,9 +23,17 @@ async function load(userId: string, tenantId: string): Promise<Live | null> {
   if (!user) return null;
   const permissions = new Set<string>();
   for (const ur of user.roles) for (const rp of ur.role.permissions) permissions.add(rp.permission.code);
+  const roles = user.roles.map((ur) => ({ code: ur.role.code, isSuperadmin: ur.role.isSuperadmin, teamTypeId: ur.teamTypeId }));
+  // Jabatan Admin Tim di kelompok TKI/EBM memberi akses seperti role Admin Tim untuk tim itu (ditambahkan ke role yang sudah ada).
+  const held = user.personId ? await heldAdminTeams(tenantId, user.personId) : [];
+  if (held.length) {
+    const teams = await prisma.teamType.findMany({ where: { tenantId, deletedAt: null, eventId: null }, select: { id: true, name: true } });
+    for (const id of teamsOfKinds(teams, held)) if (!roles.some((r) => r.code === "ADMIN_TIM" && r.teamTypeId === id)) roles.push({ code: "ADMIN_TIM", isSuperadmin: false, teamTypeId: id });
+    for (const p of adminTeamPermissions(held)) permissions.add(p);
+  }
   return {
     userId, tenantId, personId: user.personId,
-    roles: user.roles.map((ur) => ({ code: ur.role.code, isSuperadmin: ur.role.isSuperadmin, teamTypeId: ur.teamTypeId })),
+    roles,
     permissions: [...permissions],
     mustChangePassword: user.mustChangePassword,
     validFrom: user.sessionsValidFrom,

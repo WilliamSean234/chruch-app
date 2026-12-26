@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { audit } from "./audit";
 import { ensureAdminTimPosition } from "./groupAdminTim";
+import { ensureTeamAdminPositions } from "./groupTeamAdmin";
 import { needsEbmGroupPrompt, teamKind } from "./seatRules";
 
 type Db = Prisma.TransactionClient;
@@ -43,6 +44,7 @@ export async function syncEbmGroup(db: Db, tenantId: string, opts: { only?: stri
     await ensureAdminTimPosition(db, group.id);
   }
 
+  await ensureTeamAdminPositions(db, tenantId, group);
   const members = await db.groupMember.findMany({ where: { groupId: group.id, personId: { in: [...people.keys()] } }, select: { id: true, personId: true, leftAt: true } });
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   let added = 0, rejoined = 0;
