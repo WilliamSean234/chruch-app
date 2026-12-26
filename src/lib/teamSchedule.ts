@@ -377,8 +377,6 @@ export async function applyDate(u: AuthUser, formatKey: string, b: z.infer<typeo
     }
     if (ev && !isEditable(ev.status)) { res.state = "dilewati"; res.reason = "Acara ini dibatalkan."; continue; }
     if (!ev) {
-      // membuat acara baru adalah wewenang Penjadwal; Admin Tim EBM hanya mengisi petugas EBM di acara yang sudah ada
-      if (!can(u, "event.write")) { res.state = "dilewati"; res.reason = "Acaranya belum dibuat. Minta Penjadwal membuat acaranya dulu."; continue; }
       const r = await createOnDate(u, tpl, b.date);
       if (!r.created) { res.state = "dilewati"; res.reason = r.skipped?.reason ?? "Acara tidak bisa dibuat."; continue; }
       ev = { id: r.created.id, status: "DRAFT" };
