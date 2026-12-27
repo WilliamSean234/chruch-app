@@ -363,7 +363,7 @@ export async function updateEvent(u: AuthUser, id: string, b: z.infer<typeof eve
  */
 /**
  * Boleh mengubah Band atau No Band? Superadmin dan Penjadwal (tanpa batas tim) boleh. Admin Tim hanya bila mengurus tim pemusik di luar EBM
- * (mis. Penatalayan); orang EBM dan Admin Tim EBM hanya mengatur petugas EBM, tidak mengubah acaranya.
+ * (mis. Penatalayan); Admin Tim EBM hanya mengatur petugas EBM, tidak mengubah acaranya.
  */
 export async function canChangeBandMode(u: AuthUser): Promise<boolean> {
   const scope = teamScope(u);
@@ -377,7 +377,7 @@ export async function setBandMode(u: AuthUser, id: string, mode: "BAND" | "NO_BA
   if (e.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara"); // draf belum untuk Admin Tim
   if (e.bandMode === mode) return { event: await getEvent(u.tenantId, id), removed: 0, restored: 0, released: [] as string[] };
 
-  if (!(await canChangeBandMode(u))) throw forbidden("Band atau No Band diatur Penjadwal. Orang EBM hanya mengatur petugas EBM.");
+  if (!(await canChangeBandMode(u))) throw forbidden("Band atau No Band diatur Penjadwal. Admin Tim EBM hanya mengatur petugas EBM.");
 
   let removed = 0, restored = 0;
   const released: string[] = [];
@@ -521,8 +521,8 @@ export async function createSeats(tenantId: string, ev: { id: string; isOnline: 
 
 /** Tambah kursi (mis. Gitar 2). Tim induknya otomatis ikut ditambahkan ke acara. `alsoPair`: posisi yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
 /**
- * Menambah atau menghapus posisi di acara: Penjadwal (event.write) untuk semua tim, kecuali tim EBM yang diatur orang EBM (Penjadwal hanya melihat).
- * Tim EBM diatur semua orang EBM (juga Admin Tim EBM dan Superadmin); acara yang masih draf belum terlihat oleh yang bukan Penjadwal.
+ * Menambah atau menghapus posisi di acara: Penjadwal (event.write) untuk semua tim, kecuali tim EBM yang diatur Admin Tim Petugas EBM (Penjadwal hanya melihat).
+ * Tim EBM diatur Admin Tim Petugas EBM dan Superadmin; acara yang masih draf belum terlihat oleh yang bukan Penjadwal.
  */
 async function requireSeatEdit(u: AuthUser, ev: { status: string }, team: { id: string; name: string; eventId: string | null }) {
   if (isEbmFixedTeam(team)) {

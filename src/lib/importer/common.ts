@@ -56,13 +56,13 @@ export const COLS: Record<SheetKey, Record<string, string>> = {
   TemplateAcara: { name: "Nama template", pattern: "Pola", day: "Hari", nth: "Minggu ke", start: "Jam mulai", dur: "Durasi menit", room: "Ruangan", mode: "Mode kehadiran", community: "Komunitas daftar nama", skip: "Minggu dilewati", audience: "Khusus komunitas", locked: "Dikunci", owner: "Kelompok pengelola", schedulerEdit: "Penjadwal boleh ubah" },
   TemplateSlot: { tpl: "Nama template", ministry: "Pelayanan", count: "Jumlah kursi", rehearsal: "Wajib latihan" },
   KelompokRapat: { name: "Nama kelompok", quorum: "Kuorum", autoPositions: "Posisi terhubung" },
-  JabatanKelompok: { group: "Kelompok", name: "Jabatan", seats: "Jumlah orang", schedule: "Boleh menjadwalkan rapat", write: "Boleh menulis notulen", finalize: "Boleh memfinalkan notulen", manage: "Boleh mengatur anggota", scheduleEvents: "Boleh menjadwalkan acara" },
+  JabatanKelompok: { group: "Kelompok", name: "Jabatan", seats: "Jumlah orang", schedule: "Boleh menjadwalkan rapat", write: "Boleh menulis notulen", finalize: "Boleh memfinalkan notulen", manage: "Boleh mengatur anggota", scheduleEvents: "Boleh menjadwalkan acara", adminTeam: "Admin Tim untuk" },
   AnggotaKelompok: { group: "Kelompok", person: "Nama orang", positions: "Jabatan" },
 };
 
 /** Kolom yang boleh tidak ada di file lama (dianggap kosong). Kolom baru ditambahkan di sini supaya template lama tetap bisa diimpor. */
 export const OPTIONAL_COLS: Partial<Record<SheetKey, string[]>> = {
-  JabatanKelompok: ["seats", "scheduleEvents"], Orang: ["nickname", "extraPositions"], Ruangan: ["floor", "external"], Pelayanan: ["bandOnly"],
+  JabatanKelompok: ["seats", "scheduleEvents", "adminTeam"], Orang: ["nickname", "extraPositions"], Ruangan: ["floor", "external"], Pelayanan: ["bandOnly"],
   TemplateAcara: ["skip", "audience", "locked", "owner", "schedulerEdit"], KelompokRapat: ["autoPositions"],
 };
 

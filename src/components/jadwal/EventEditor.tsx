@@ -124,15 +124,15 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
 
   const editable = !!d && d.status !== "CANCELLED" && !d.locked;
   const infoDirty = JSON.stringify(f) !== JSON.stringify(base);
-  /** Tim EBM diatur semua orang EBM (juga Admin Tim EBM dan Superadmin); Penjadwal dan lainnya hanya melihat. */
+  /** Tim EBM diatur Admin Tim Petugas EBM dan Superadmin; Penjadwal, anggota EBM biasa, dan lainnya hanya melihat. */
   const ebmTeam = (teamTypeId: string) => { const t = d?.teams.find((x: { teamTypeId: string }) => x.teamTypeId === teamTypeId); return !!t && isEbmFixedTeam({ name: t.name, eventId: t.extra ? "x" : null }); };
   const ebmMay = (teamTypeId: string) => perms.ebmAll || perms.ebmTeams.includes(teamTypeId);
   const viewOnlyTeam = (teamTypeId: string) => ebmTeam(teamTypeId) && !ebmMay(teamTypeId);
   const inScope = (teamTypeId: string) => perms.scope === null || perms.scope.includes(teamTypeId);
-  /** Isi, ganti, kosongkan, dan wajib latihan per kursi: tim EBM oleh orang EBM; tim lain oleh pengatur petugas sesuai timnya. */
+  /** Isi, ganti, kosongkan, dan wajib latihan per kursi: tim EBM oleh Admin Tim Petugas EBM; tim lain oleh pengatur petugas sesuai timnya. */
   const teamEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.assign && inScope(teamTypeId));
   const seatEditable = (s: Seat) => teamEditable(s.teamTypeId);
-  /** Mewajibkan atau membebaskan peserta sesi latihan: tim EBM oleh orang EBM; tim lain oleh pengatur latihan sesuai timnya. */
+  /** Mewajibkan atau membebaskan peserta sesi latihan: tim EBM oleh Admin Tim Petugas EBM; tim lain oleh pengatur latihan sesuai timnya. */
   const partEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.rehearsal && inScope(teamTypeId));
   /** "Penatalayan ibadah 12/15 · Panitia 3/3" untuk daftar sesi: per tim, yang wajib hadir dari seluruh orang di tim itu. */
   const sessionWho = (ids: string[]) => {
@@ -142,7 +142,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       .filter((g) => g.n > 0);
     return groups.length ? groups.map((g) => `${g.name} ${g.n}/${g.total}`).join(" · ") : "Tidak ada peserta wajib";
   };
-  /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM orang EBM. */
+  /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM Admin Tim Petugas EBM. */
   const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent);
 
   /** Jalankan aksi; tampilkan pesan bila gagal. `override` dipakai bila Superadmin boleh menembus bentrok. */
@@ -859,7 +859,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 </div>
 
                 {t.committee && <p className="m-0 mt-3 rounded-xl bg-[var(--primary-soft)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--primary-ink)]">Yang bertugas di tim panitia otomatis jadi penjadwal acara ini (semua kecuali tab EBM).</p>}
-                {viewOnlyTeam(t.teamTypeId) && <p className="m-0 mt-3 rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--ink-2)]">Tim EBM diatur oleh orang EBM. Anda hanya bisa melihatnya.</p>}
+                {viewOnlyTeam(t.teamTypeId) && <p className="m-0 mt-3 rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--ink-2)]">Petugas EBM diatur Admin Tim Petugas EBM. Anda hanya bisa melihatnya.</p>}
                 {seatsStructEditable(t.teamTypeId) && (
                   addSeatTeam === t.teamTypeId ? (
                     <AddSeatForm extra={extra} ministries={teamMin} canCreate={ebmTeam(t.teamTypeId) ? true : perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />

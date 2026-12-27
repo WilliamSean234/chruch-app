@@ -1,6 +1,7 @@
 import { prisma } from "../prisma";
 import { k, type Ctx } from "./common";
 import { BASE_POSITION, type GroupState, type Grp } from "./groups";
+import { isAdminTeam } from "../teamAdmin";
 import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, isAdminTimName } from "../groupRules";
 
 /** Muat kelompok, jabatan, dan anggota yang sudah ada supaya sheet bisa dicocokkan dan data dobel dilewati. */
@@ -15,7 +16,7 @@ export async function loadGroups(tenantId: string): Promise<GroupState> {
       id: g.id, name: g.name, isNew: false, deleted: !!g.deletedAt, quorum: g.quorumMin, sortOrder: g.sortOrder, autoPositionIds: g.autoPositionIds,
       positions: new Map(g.positions.map((p) => [k(p.name), {
         id: p.id, name: p.name, isNew: false, deleted: !!p.deletedAt, auto: p.name === BASE_POSITION, sortOrder: p.sortOrder, seats: p.seats,
-        caps: { schedule: p.canSchedule, write: p.canWriteMinutes, finalize: p.canFinalize, manage: p.canManageMembers }, events: p.canScheduleEvents,
+        caps: { schedule: p.canSchedule, write: p.canWriteMinutes, finalize: p.canFinalize, manage: p.canManageMembers }, events: p.canScheduleEvents, adminTeam: isAdminTeam(p.adminTeam) ? p.adminTeam : null,
       }])),
       members: new Map(g.members.map((m) => [m.personId, { id: m.id, personId: m.personId, name: m.person.name, isNew: false, left: !!m.leftAt, positionIds: m.positions.map((x) => x.positionId) }])),
     });
@@ -43,14 +44,14 @@ export async function flushGroups(ctx: Ctx, gs: GroupState) {
         for (const { p } of dirtyPositions) {
           await tx.groupPosition.update({
             where: { id: p.id },
-            data: isAdminTimName(p.name) ? { seats: p.seats } : { seats: p.seats, canSchedule: p.caps.schedule, canWriteMinutes: p.caps.write, canFinalize: p.caps.finalize, canManageMembers: p.caps.manage, canScheduleEvents: !!p.events },
+            data: isAdminTimName(p.name) ? { seats: p.seats } : { seats: p.seats, canSchedule: p.caps.schedule, canWriteMinutes: p.caps.write, canFinalize: p.caps.finalize, canManageMembers: p.caps.manage, canScheduleEvents: !!p.events, adminTeam: p.adminTeam ?? null },
           });
         }
         if (newPositions.length) {
           await tx.groupPosition.createMany({
             data: newPositions.map(({ g, p }) => ({
               id: p.id, groupId: g.id, name: p.name, sortOrder: p.sortOrder, seats: p.seats,
-              canSchedule: isAdminTimName(p.name) || p.caps.schedule, canWriteMinutes: isAdminTimName(p.name) || p.caps.write, canFinalize: isAdminTimName(p.name) || p.caps.finalize, canManageMembers: isAdminTimName(p.name) || p.caps.manage, canScheduleEvents: isAdminTimName(p.name) || !!p.events, // Pengelola Kelompok selalu berhak penuh
+              canSchedule: isAdminTimName(p.name) || p.caps.schedule, canWriteMinutes: isAdminTimName(p.name) || p.caps.write, canFinalize: isAdminTimName(p.name) || p.caps.finalize, canManageMembers: isAdminTimName(p.name) || p.caps.manage, canScheduleEvents: isAdminTimName(p.name) || !!p.events, adminTeam: p.adminTeam ?? null, // Pengelola Kelompok selalu berhak penuh
             })),
           });
         }

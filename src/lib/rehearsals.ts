@@ -128,7 +128,7 @@ function pickParticipants(seats: SeatForPick[], chosen: readonly string[] | unde
   return [...new Set([...chosen, ...before.filter((x) => empty.has(x))])];
 }
 
-/** Siapa yang boleh mengubah kursi-kursi yang berubah statusnya: tiap tim dicek (tim EBM oleh orang EBM, Admin Tim hanya timnya). */
+/** Siapa yang boleh mengubah kursi-kursi yang berubah statusnya: tiap tim dicek (tim EBM oleh Admin Tim Petugas EBM, Admin Tim hanya timnya). */
 async function requireParticipantEdit(u: AuthUser, seats: SeatForPick[], before: readonly string[], after: readonly string[]) {
   const changed = new Set([...before.filter((x) => !after.includes(x)), ...after.filter((x) => !before.includes(x))]);
   const teams = new Map<string, { id: string; name: string; eventId: string | null }>();

@@ -6,7 +6,7 @@ import { ADMIN_TIM_POSITION } from "./groupRules";
 
 /**
  * Tim panitia (acara khusus): orang yang bertugas di kursi tim panitia pada sebuah acara otomatis menjadi penjadwal khusus acara itu.
- * Ia bisa melakukan semua yang dilakukan Penjadwal di acara tersebut, kecuali tab EBM (yang tetap diatur orang EBM) dan acara lain.
+ * Ia bisa melakukan semua yang dilakukan Penjadwal di acara tersebut, kecuali tab EBM (yang tetap diatur Admin Tim Petugas EBM) dan acara lain.
  * Hanya tim tetap bertanda `isCommittee`; tim tambahan khusus acara tidak memberi akses.
  */
 export const COMMITTEE_PERMISSIONS = ["event.write", "assignment.write", "rehearsal.write", "event.publish", "attendance.write", "calendar.read", "schedule.read-own"];

@@ -2,6 +2,7 @@ import { prisma } from "../prisma";
 import { buildXlsx, colLetter, type XCell, type XSheetSpec } from "../xlsxWrite";
 import { COLS, SHEET_LIST, type SheetKey } from "./common";
 import { BASE_POSITION } from "./groups";
+import { ADMIN_TEAM_LABEL, isAdminTeam } from "../teamAdmin";
 
 /**
  * Unduh data yang ada sekarang dalam format yang sama dengan template impor,
@@ -125,10 +126,10 @@ async function rowsOf(key: SheetKey, tenantId: string): Promise<Rec[]> {
     case "JabatanKelompok": {
       const groups = await prisma.meetingGroup.findMany({
         where: { tenantId, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { name: true, positions: { where: { deletedAt: null, NOT: { name: BASE_POSITION } }, orderBy: { sortOrder: "asc" }, select: { name: true, seats: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true } } },
+        select: { name: true, positions: { where: { deletedAt: null, NOT: { name: BASE_POSITION } }, orderBy: { sortOrder: "asc" }, select: { name: true, seats: true, canSchedule: true, canWriteMinutes: true, canFinalize: true, canManageMembers: true, canScheduleEvents: true, adminTeam: true } } },
       });
       return groups.flatMap((g) => g.positions.map((p) => ({
-        group: g.name, name: p.name, seats: p.seats ?? "tanpa batas", schedule: yn(p.canSchedule), write: yn(p.canWriteMinutes), finalize: yn(p.canFinalize), manage: yn(p.canManageMembers), scheduleEvents: yn(p.canScheduleEvents),
+        group: g.name, name: p.name, seats: p.seats ?? "tanpa batas", schedule: yn(p.canSchedule), write: yn(p.canWriteMinutes), finalize: yn(p.canFinalize), manage: yn(p.canManageMembers), scheduleEvents: yn(p.canScheduleEvents), adminTeam: p.adminTeam && isAdminTeam(p.adminTeam) ? ADMIN_TEAM_LABEL[p.adminTeam] : "",
       })));
     }
     case "AnggotaKelompok": {

@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string; assignmentId: string }> };
 /** Isi kursi dengan orang (personId) atau kosongkan (personId: null). */
 export const PUT = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireEventUser(req, (await params).id);
-  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di server per kursi: assignment.write, atau orang EBM untuk tim EBM
+  requirePermission(u, "calendar.read"); // hak sebenarnya diperiksa di server per kursi: assignment.write, atau Admin Tim Petugas EBM untuk tim EBM
   const { id, assignmentId } = await params;
   const body = assignBody.parse(await req.json());
   const prev = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId: id, tenantId: u.tenantId }, select: { personId: true } });

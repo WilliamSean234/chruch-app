@@ -28,7 +28,7 @@ async function loadSeat(u: AuthUser, eventId: string, assignmentId: string, perm
   const seat = await prisma.eventAssignment.findFirst({ where: { id: assignmentId, eventId, tenantId: u.tenantId }, include: { ministry: { include: { teamType: true } }, event: true } });
   if (!seat) throw notFound("Kursi");
   if (seat.event.status === "DRAFT" && !canSeeDraftEvents(u)) throw notFound("Acara"); // draf belum untuk Admin Tim
-  // Admin Tim hanya tim miliknya; tim EBM diatur orang EBM (Penjadwal hanya melihat)
+  // Admin Tim hanya tim miliknya; tim EBM diatur Admin Tim Petugas EBM (Penjadwal hanya melihat)
   await requireSeatTeam(u, { id: seat.teamTypeId, name: seat.ministry.teamType.name, eventId: seat.ministry.teamType.eventId }, perm);
   return seat;
 }

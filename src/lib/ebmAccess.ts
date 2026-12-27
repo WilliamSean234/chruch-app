@@ -25,21 +25,23 @@ export async function ebmRelatedTeamIds(u: AuthUser): Promise<string[]> {
   return [...new Set([...member, ...teams.filter((t) => teamKind(t.name) === "EBM").map((t) => t.id)])];
 }
 
-/** Tim EBM yang boleh diatur akun ini di acara: semua orang EBM (punya pelayanan di tim itu), Admin Tim EBM, dan Superadmin. Penjadwal hanya melihat. */
+/**
+ * Tim EBM yang boleh diatur akun ini di acara: Superadmin, Admin Tim semua tim, dan pemegang jabatan "Admin Tim Petugas EBM" di kelompok EBM
+ * (jabatan itu menjadi role Admin Tim untuk tim EBM saat login, lihat liveUser). Anggota EBM biasa dan Penjadwal hanya melihat.
+ */
 export async function editableEbmTeamIds(u: AuthUser): Promise<{ all: boolean; ids: string[] }> {
   if (isSuperadmin(u) || u.roles.some((r) => r.code === "ADMIN_TIM" && r.teamTypeId === null)) return { all: true, ids: [] };
-  const adminOf = u.roles.flatMap((r) => (r.code === "ADMIN_TIM" && r.teamTypeId ? [r.teamTypeId] : []));
-  return { all: false, ids: [...new Set([...adminOf, ...(await ebmMemberTeamIds(u))])] };
+  return { all: false, ids: [...new Set(u.roles.flatMap((r) => (r.code === "ADMIN_TIM" && r.teamTypeId ? [r.teamTypeId] : [])))] };
 }
 
 export async function requireEbmEdit(u: AuthUser, team: { id: string; name: string; eventId?: string | null }): Promise<void> {
   if (!isEbmFixedTeam(team)) return;
   const e = await editableEbmTeamIds(u);
-  if (!e.all && !e.ids.includes(team.id)) throw forbidden("Tim EBM diatur oleh orang EBM. Penjadwal hanya bisa melihatnya.");
+  if (!e.all && !e.ids.includes(team.id)) throw forbidden("Petugas EBM hanya diatur oleh Admin Tim Petugas EBM. Anda hanya bisa melihatnya.");
 }
 
 /**
- * Izin mengubah kursi di satu tim: tim EBM oleh orang EBM (tanpa perlu izin atau tim khusus), tim lain oleh yang berizin `perm` dan bertanggung jawab atas timnya.
+ * Izin mengubah kursi di satu tim: tim EBM oleh Admin Tim Petugas EBM (tanpa perlu izin lain), tim lain oleh yang berizin `perm` dan bertanggung jawab atas timnya.
  */
 export async function requireSeatTeam(u: AuthUser, team: { id: string; name: string; eventId?: string | null }, perm: string): Promise<void> {
   if (isEbmFixedTeam(team)) return requireEbmEdit(u, team);

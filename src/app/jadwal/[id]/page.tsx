@@ -1,7 +1,7 @@
 import AppShell, { currentUser } from "@/components/AppShell";
 import EventEditor from "@/components/jadwal/EventEditor";
 import { can, canManagePeople, teamScope } from "@/lib/rbac";
-import { editableEbmTeamIds } from "@/lib/ebmAccess";
+import { ebmMemberTeamIds, editableEbmTeamIds } from "@/lib/ebmAccess";
 import { asCommittee } from "@/lib/committee";
 import { canChangeBandMode } from "@/lib/events";
 import { redirect } from "next/navigation";
@@ -9,8 +9,8 @@ import { redirect } from "next/navigation";
 export default async function EditJadwalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const u = await asCommittee(await currentUser(), id); // panitia acara ini = penjadwal acara ini
-  const ebm = await editableEbmTeamIds(u); // orang EBM mengatur tim EBM di acara
-  if (!can(u, "assignment.write") && !can(u, "event.write") && !ebm.all && !ebm.ids.length) redirect("/");
+  const ebm = await editableEbmTeamIds(u); // Admin Tim Petugas EBM mengatur tim EBM di acara
+  if (!can(u, "assignment.write") && !can(u, "event.write") && !ebm.all && !ebm.ids.length && !(await ebmMemberTeamIds(u)).length) redirect("/");
   return (
     <AppShell active="jadwal" title="Jadwal acara" subtitle="Atur siapa bertugas, latihan, dan ruangan">
       <EventEditor

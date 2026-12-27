@@ -3,6 +3,8 @@ import { nameKey } from "../names";
 import { chg, isYesNo, k, parseInt0, splitList, val, yes, type Ctx, type Row } from "./common";
 import type { MasterState } from "./master";
 import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, isAdminTimName } from "../groupRules";
+import { adminTeamsOfGroup } from "../groupTeamAdmin";
+import { ADMIN_TEAMS, ADMIN_TEAM_LABEL, type AdminTeam } from "../teamAdmin";
 
 /** Kunci jabatan di peta: "Admin Tim" (nama lama di file Excel yang sudah beredar) dipetakan ke Pengelola Kelompok. */
 const pk = (name: string) => k(isAdminTimName(name) ? ADMIN_TIM_POSITION : name);
@@ -19,6 +21,7 @@ export type Caps = { schedule: boolean; write: boolean; finalize: boolean; manag
 export type GPos = {
   id: string; name: string; isNew: boolean; auto?: boolean; deleted?: boolean; sortOrder: number; caps: Caps; seats: number | null; row?: number;
   events?: boolean; // boleh menjadwalkan acara dari template yang diurus kelompok
+  adminTeam?: AdminTeam | null; // jabatan Admin Tim sebuah tim (Usher/PAW di kelompok TKI, EBM di kelompok EBM)
   dirty?: boolean; // mode perbarui: hak atau jumlah orangnya berubah dan harus disimpan
 };
 export type GMem = { id: string; personId: string; name: string; isNew: boolean; left: boolean; rejoin?: boolean; positionIds: string[]; row?: number };
@@ -128,6 +131,14 @@ export function stageGroupDefs(ctx: Ctx, st: MasterState, gs: GroupState, rows: 
     if (name.length > 60) errs.push("Nama jabatan terlalu panjang (maks 60 huruf).");
     const flags = { schedule: r.v.schedule, write: r.v.write, finalize: r.v.finalize, manage: r.v.manage, scheduleEvents: val(r, "scheduleEvents") };
     const label = { schedule: "Boleh menjadwalkan rapat", write: "Boleh menulis notulen", finalize: "Boleh memfinalkan notulen", manage: "Boleh mengatur anggota", scheduleEvents: "Boleh menjadwalkan acara" };
+    const atRaw = val(r, "adminTeam");
+    let adminTeam: AdminTeam | null = null;
+    if (atRaw) {
+      const hit = ADMIN_TEAMS.find((t) => ADMIN_TEAM_LABEL[t].toLowerCase() === atRaw.toLowerCase());
+      if (!hit) errs.push(`Admin Tim untuk: isi ${ADMIN_TEAMS.map((t) => ADMIN_TEAM_LABEL[t]).join(", ")} atau kosongkan (isinya "${atRaw}").`);
+      else if (!adminTeamsOfGroup(g.name).includes(hit)) errs.push(`Admin Tim ${ADMIN_TEAM_LABEL[hit]} hanya bisa ada di kelompok ${hit === "EBM" ? "EBM" : "TKI"}.`);
+      else adminTeam = hit;
+    }
     const seatsRaw = r.v.seats.trim();
     let seats: number | null = 1; // kosong = 1 orang, sama dengan jabatan baru di aplikasi
     if (seatsRaw) {
@@ -162,6 +173,7 @@ export function stageGroupDefs(ctx: Ctx, st: MasterState, gs: GroupState, rows: 
           }
           const ev = yes(flags.scheduleEvents, false);
           if (flags.scheduleEvents && ev !== !!ex.events) { ch.push(chg(label.scheduleEvents, !!ex.events, ev)); ex.events = ev; }
+          if (atRaw && adminTeam !== (ex.adminTeam ?? null)) { ch.push(chg("Admin Tim untuk", ex.adminTeam ? ADMIN_TEAM_LABEL[ex.adminTeam] : "bukan", ADMIN_TEAM_LABEL[adminTeam!])); ex.adminTeam = adminTeam; }
         }
         if (ch.length) { ex.dirty = true; ex.row = r.n; rep.upd("JabatanKelompok", r.n, `${g.name} / ${ex.name} — ${ch.join("; ")}`); }
         else rep.skip("JabatanKelompok", r.n, `Jabatan "${ex.name}" di ${g.name} sudah sama.`);
@@ -175,7 +187,7 @@ export function stageGroupDefs(ctx: Ctx, st: MasterState, gs: GroupState, rows: 
     g.positions.set(pk(name), {
       id: randomUUID(), name, isNew: true, sortOrder: Math.max(0, ...used) + 1, row: r.n, seats,
       caps: { schedule: yes(flags.schedule, false), write: yes(flags.write, false), finalize: yes(flags.finalize, false), manage: yes(flags.manage, false) },
-      events: yes(flags.scheduleEvents, false),
+      events: yes(flags.scheduleEvents, false), adminTeam,
     });
     rep.ok("JabatanKelompok");
   }
