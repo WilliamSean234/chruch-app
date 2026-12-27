@@ -1,6 +1,6 @@
 import { forbidden } from "./errors";
 import { prisma } from "./prisma";
-import { isSuperadmin, requirePermission, requireTeamAccess, type AuthUser } from "./rbac";
+import { can, isSuperadmin, requirePermission, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 import { teamKind } from "./seatRules";
 
 /** Tim EBM tetap (bukan tim khusus acara). */
@@ -47,4 +47,20 @@ export async function requireSeatTeam(u: AuthUser, team: { id: string; name: str
   if (isEbmFixedTeam(team)) return requireEbmEdit(u, team);
   requirePermission(u, perm);
   requireTeamAccess(u, team.id);
+}
+
+/**
+ * Sesi latihan (membuat, mengubah, menghapus): berizin latihan dan tidak hanya mengurus tim EBM. Tim EBM tidak membuat sesi latihan, mereka hanya melihat.
+ */
+export async function canManageRehearsals(u: AuthUser): Promise<boolean> {
+  if (!can(u, "rehearsal.write")) return false;
+  const scope = teamScope(u);
+  if (scope === null) return true;
+  const teams = await prisma.teamType.findMany({ where: { id: { in: scope }, tenantId: u.tenantId, deletedAt: null }, select: { id: true, name: true, eventId: true } });
+  return teams.some((t) => !isEbmFixedTeam(t));
+}
+
+export async function requireRehearsalManage(u: AuthUser): Promise<void> {
+  requirePermission(u, "rehearsal.write");
+  if (!(await canManageRehearsals(u))) throw forbidden("Sesi latihan diatur Penjadwal dan Admin Tim selain EBM. Tim EBM hanya bisa melihat.");
 }

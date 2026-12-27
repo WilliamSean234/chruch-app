@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRehearsalManage } from "@/lib/ebmAccess";
 import { handle, notFound } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { canSeeDrafts } from "@/lib/calendar";
@@ -20,7 +21,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
 
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireEventUser(req, (await params).id);
-  requirePermission(u, "rehearsal.write");
+  await requireRehearsalManage(u);
   const { id } = await params;
   const r = await createRehearsal(u, id, rehearsalBody.parse(await req.json()));
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "rehearsal.create", entity: "RehearsalSession", entityId: r.id, payload: { eventId: id } });

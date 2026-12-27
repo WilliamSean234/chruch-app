@@ -31,3 +31,12 @@ test("Anggota EBM biasa, Penjadwal, dan Admin Tim Usher hanya melihat tim EBM", 
 test("Tim non-EBM tidak dibatasi aturan EBM", async () => {
   await requireEbmEdit(anggota, { id: "ush1", name: "Usher", eventId: null });
 });
+
+test("Sesi latihan tidak bisa diatur akun yang hanya mengurus tim EBM", async () => {
+  const { canManageRehearsals } = await import("../src/lib/ebmAccess");
+  const withPerm = (roles: AuthUser["roles"]) => ({ ...mk(roles), permissions: ["rehearsal.write"] }) as AuthUser;
+  assert.equal(await canManageRehearsals(withPerm([{ code: "ADMIN_TIM", isSuperadmin: false, teamTypeId: "ebm1" }])), false);
+  assert.equal(await canManageRehearsals(withPerm([{ code: "ADMIN_TIM", isSuperadmin: false, teamTypeId: "ush1" }])), true);
+  assert.equal(await canManageRehearsals(withPerm([{ code: "PENJADWAL", isSuperadmin: false, teamTypeId: null }])), true);
+  assert.equal(await canManageRehearsals(mk([{ code: "ADMIN_TIM", isSuperadmin: false, teamTypeId: "ush1" }])), false); // tanpa izin latihan
+});
