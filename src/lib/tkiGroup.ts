@@ -41,18 +41,23 @@ export async function syncTkiGroup(db: Db, tenantId: string, opts: { only?: stri
   }
 
   await ensureTeamAdminPositions(db, tenantId, group);
+  // Anggota TKI wajib punya jabatan Admin Tim: yang masuk otomatis mendapat Usher dan PAW (bisa diubah Pengelola Kelompok).
+  const adminPositions = await db.groupPosition.findMany({ where: { groupId: group.id, deletedAt: null, adminTeam: { in: ["USHER", "PIMPINAN"] } }, select: { id: true } });
+  const giveAdmin = async (memberId: string) => { if (adminPositions.length) await db.groupMemberPosition.createMany({ data: adminPositions.map((p) => ({ memberId, positionId: p.id })), skipDuplicates: true }); };
   const members = await db.groupMember.findMany({ where: { groupId: group.id, personId: { in: [...people.keys()] } }, select: { id: true, personId: true, leftAt: true } });
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   let added = 0, rejoined = 0;
   for (const [personId, name] of people) {
     const m = byPerson.get(personId);
     if (!m) {
-      await db.groupMember.create({ data: { groupId: group.id, personId } });
+      const created = await db.groupMember.create({ data: { groupId: group.id, personId }, select: { id: true } });
+      await giveAdmin(created.id);
       await audit({ tenantId, userId: opts.userId ?? null, action: "group.member.add", entity: "MeetingGroup", entityId: group.id, reason: "Otomatis: berperan Penjadwal", payload: { personId, name, auto: "TKI" } }, db);
       added++;
     } else if (m.leftAt && opts.rejoin) {
       await db.groupMember.update({ where: { id: m.id }, data: { leftAt: null, joinedAt: new Date() } });
       await db.groupMemberPosition.deleteMany({ where: { memberId: m.id } }); // masuk lagi = tanpa jabatan lamanya
+      await giveAdmin(m.id);
       await audit({ tenantId, userId: opts.userId ?? null, action: "group.member.add", entity: "MeetingGroup", entityId: group.id, reason: "Otomatis: berperan Penjadwal", payload: { personId, name, auto: "TKI", rejoin: true } }, db);
       rejoined++;
     }

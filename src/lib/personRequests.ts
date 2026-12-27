@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { adminHolderUserIds, TKI_ADMIN_KINDS } from "./groupTeamAdmin";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, notFound } from "./errors";
@@ -83,10 +84,11 @@ async function reviewerUserIds(tenantId: string, except?: string): Promise<strin
   return us.map((x) => x.id);
 }
 
-/** Semua Penjadwal aktif, ditambah pengaju (bisa Admin Tim yang mengunggah jadwal timnya). */
+/** Semua Penjadwal aktif dan pemegang jabatan Admin Tim Usher/PAW, ditambah pengaju (bisa Admin Tim yang mengunggah jadwal timnya). */
 async function schedulerUserIds(tenantId: string, requesterId: string, except?: string): Promise<string[]> {
   const us = await prisma.user.findMany({ where: { tenantId, isActive: true, deletedAt: null, roles: { some: { role: { code: "PENJADWAL" } } } }, select: { id: true } });
-  return [...new Set([requesterId, ...us.map((x) => x.id)])].filter((id) => id !== except);
+  const holders = await adminHolderUserIds(tenantId, TKI_ADMIN_KINDS);
+  return [...new Set([requesterId, ...us.map((x) => x.id), ...holders])].filter((id) => id !== except);
 }
 
 /** Kalimat hasil pengisian otomatis kursi, untuk notifikasi ke penjadwal. */

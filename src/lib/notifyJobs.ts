@@ -1,4 +1,5 @@
 import { seatName } from "./seatRules";
+import { adminHolderUserIds, TKI_ADMIN_KINDS } from "./groupTeamAdmin";
 import { inSession } from "./rehearsalRules";
 import { prisma } from "./prisma";
 import { notifyUsers, userIdsForPersons } from "./notify";
@@ -184,7 +185,7 @@ export async function remindTomorrowOnline(tenantId: string, now = new Date()) {
 }
 
 // ───────── Penjadwal ─────────
-/** Akun yang berperan sebagai penjadwal tanpa batas tim (Superadmin dan Penjadwal). Admin Tim tidak ikut karena cakupannya terbatas. */
+/** Akun yang berperan sebagai penjadwal tanpa batas tim (Superadmin dan Penjadwal), ditambah pemegang jabatan Admin Tim Usher dan PAW di kelompok TKI. Admin Tim biasa tidak ikut karena cakupannya terbatas. */
 export async function schedulerUserIds(tenantId: string): Promise<string[]> {
   const users = await prisma.user.findMany({
     where: { tenantId, isActive: true, deletedAt: null, roles: { some: {} } },
@@ -197,7 +198,7 @@ export async function schedulerUserIds(tenantId: string): Promise<string[]> {
       permissions: [...new Set(u.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.code)))],
     };
     return can(au, "event.write") && teamScope(au) === null;
-  }).map((u) => u.id);
+  }).map((u) => u.id).concat(await adminHolderUserIds(tenantId, TKI_ADMIN_KINDS)).filter((id, i, a) => a.indexOf(id) === i); // ditambah pemegang jabatan Admin Tim Usher/PAW
 }
 
 /** Penanda "sudah diberi tahu" per akun dan kunci, disimpan di log notifikasi supaya satu hal tidak diumumkan berulang. */

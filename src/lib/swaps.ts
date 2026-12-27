@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { adminHolderUserIds, TKI_ADMIN_KINDS } from "./groupTeamAdmin";
+import { teamKind } from "./seatRules";
 import { prisma } from "./prisma";
 import { badRequest, conflict, notFound } from "./errors";
 import { audit } from "./audit";
@@ -155,7 +157,7 @@ export async function mySwapStates(tenantId: string, personId: string, assignmen
   return out;
 }
 
-/** Penerima permintaan baru: semua Penjadwal, dan Admin Tim yang memegang tim kursi itu (atau semua tim). Superadmin hanya bila tidak ada siapa pun. */
+/** Penerima permintaan baru: semua Penjadwal dan pemegang jabatan Admin Tim Usher/PAW, dan Admin Tim yang memegang tim kursi itu (atau semua tim). Superadmin hanya bila tidak ada siapa pun. */
 async function approverUserIds(tenantId: string, teamTypeId: string, exceptUserId: string | null) {
   const users = await prisma.user.findMany({
     where: {
@@ -164,7 +166,10 @@ async function approverUserIds(tenantId: string, teamTypeId: string, exceptUserI
     },
     select: { id: true },
   });
-  if (users.length) return users.map((x) => x.id);
+  const team = await prisma.teamType.findFirst({ where: { id: teamTypeId, tenantId }, select: { name: true } });
+  const holders = await adminHolderUserIds(tenantId, [...TKI_ADMIN_KINDS, ...(team && teamKind(team.name) === "EBM" ? (["EBM"] as const) : [])]); // pemegang jabatan Admin Tim Usher/PAW (dan EBM untuk tim EBM)
+  const all = [...new Set([...users.map((x) => x.id), ...holders])].filter((id) => id !== exceptUserId);
+  if (all.length) return all;
   const admins = await prisma.user.findMany({ where: { tenantId, isActive: true, deletedAt: null, roles: { some: { role: { isSuperadmin: true } } } }, select: { id: true } });
   return admins.map((x) => x.id);
 }

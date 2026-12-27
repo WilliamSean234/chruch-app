@@ -81,3 +81,19 @@ export async function heldAdminTeams(tenantId: string, personId: string): Promis
   for (const m of rows) for (const mp of m.positions) if (!mp.position.deletedAt && isAdminTeam(mp.position.adminTeam)) out.add(mp.position.adminTeam);
   return [...out];
 }
+
+/** Akun aktif yang memegang jabatan Admin Tim untuk salah satu dari tim ini (anggota kelompok yang masih aktif, jabatan belum dihapus). */
+export async function adminHolderUserIds(tenantId: string, kinds: AdminTeam[]): Promise<string[]> {
+  if (!kinds.length) return [];
+  const rows = await prisma.groupMember.findMany({
+    where: { leftAt: null, group: { tenantId, deletedAt: null }, person: { deletedAt: null }, positions: { some: { position: { deletedAt: null, adminTeam: { in: kinds } } } } },
+    select: { personId: true },
+  });
+  const personIds = [...new Set(rows.map((r) => r.personId))];
+  if (!personIds.length) return [];
+  const users = await prisma.user.findMany({ where: { tenantId, isActive: true, deletedAt: null, personId: { in: personIds } }, select: { id: true } });
+  return users.map((x) => x.id);
+}
+
+/** Jenis Admin Tim yang mengurus jadwal TKI (Usher dan PAW): penerima kabar "untuk Penjadwal". */
+export const TKI_ADMIN_KINDS: AdminTeam[] = ["USHER", "PIMPINAN"];

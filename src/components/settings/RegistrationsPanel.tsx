@@ -22,7 +22,6 @@ const STATUS: Record<Row["status"], { text: string; bg: string; fg: string }> = 
 const ROLES = [
   { code: "NONE", label: "Anggota biasa", hint: "Melihat kalender dan jadwalnya sendiri." },
   { code: "PETUGAS_ABSEN", label: "Petugas absen", hint: "Mengisi kehadiran acara yang ditugaskan kepadanya." },
-  { code: "PENJADWAL", label: "Penjadwal", hint: "Membuat dan menerbitkan jadwal." },
 ];
 /** Yang bukan Superadmin hanya boleh memberi akun tanpa role atau dengan role Pelayan (dipaksa juga di server). */
 const DELEGATE_ROLES = [
