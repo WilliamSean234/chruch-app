@@ -646,6 +646,19 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
         <div className="flex min-w-0 flex-col gap-5">
           <section className={`${card} ${hid("info")}`}>
             <SectionTitle>Informasi acara</SectionTitle>
+            {!perms.editEvent ? (
+              <dl className="m-0 mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 text-sm">
+                {([
+                  ["Tanggal", dayLong(d.startsAt)],
+                  ["Waktu", `${hm(d.startsAt)}–${hm(d.endsAt)}`],
+                  ["Ruangan", f.onl.online ? "Online" : roomLabel(f.roomId, f.venue)],
+                  ["Tema", f.theme],
+                  ["Padus", f.padus],
+                ] as const).filter(([, v]) => v).map(([k, v]) => (
+                  <div key={k} className="contents"><dt className="font-bold text-[var(--ink-2)]">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>
+                ))}
+              </dl>
+            ) : (<>
             <div role="tablist" aria-label="Bagian informasi" className="mt-3 flex gap-1.5 overflow-x-auto border-b border-[var(--line-2)] pb-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {subTabs.map((t) => (
                 <button key={t.key} role="tab" type="button" aria-selected={sub === t.key} onClick={() => setSub(t.key)}
@@ -715,6 +728,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
               <span className="text-xs font-semibold text-[var(--ink-2)]">Waktu dan ruangan bisa diubah untuk acara ini saja. Orang yang sudah dijadwalkan ikut pindah jam, dan ditolak bila bentrok.</span>
               {perms.editEvent && editable && <button className={`${btnPrimary} max-md:hidden`} disabled={busy || !infoDirty} onClick={saveInfo}>Simpan perubahan</button>}
             </div>
+            </>)}
           </section>
 
           {(d.attendance || (d.status === "PUBLISHED" && perms.editEvent)) && (
@@ -859,7 +873,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 </div>
 
                 {t.committee && <p className="m-0 mt-3 rounded-xl bg-[var(--primary-soft)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--primary-ink)]">Yang bertugas di tim panitia otomatis jadi penjadwal acara ini (semua kecuali tab EBM).</p>}
-                {viewOnlyTeam(t.teamTypeId) && <p className="m-0 mt-3 rounded-xl bg-[var(--bg)] px-3.5 py-2.5 text-[12.5px] font-semibold text-[var(--ink-2)]">Petugas EBM diatur Admin Tim Petugas EBM. Anda hanya bisa melihatnya.</p>}
+                
                 {seatsStructEditable(t.teamTypeId) && (
                   addSeatTeam === t.teamTypeId ? (
                     <AddSeatForm extra={extra} ministries={teamMin} canCreate={ebmTeam(t.teamTypeId) ? true : perms.editEvent} onAdd={addSeat} onCreate={(name, req, n) => (extra ? addExtraSeat(t.teamTypeId, name, req, n) : addNewSeat(t.teamTypeId, name, req, n))} onClose={() => setAddSeatTeam(null)} busy={busy} />

@@ -12,7 +12,7 @@ test("Admin Tim Usher dan PAW boleh mengubah acara; Admin Tim EBM tidak", () => 
   for (const p of ["assignment.write", "event.write", "event.publish", "template.write", "attendance.write", "rehearsal.write"]) assert.ok(ush.includes(p), p);
   const ebm = adminTeamPermissions(["EBM"]);
   assert.ok(ebm.includes("assignment.write"));
-  for (const p of ["event.write", "event.publish", "template.write", "attendance.write"]) assert.ok(!ebm.includes(p), p);
+  for (const p of ["event.write", "event.publish", "template.write", "attendance.write", "rehearsal.write"]) assert.ok(!ebm.includes(p), p);
   assert.deepEqual(adminTeamPermissions([]), []);
 });
 

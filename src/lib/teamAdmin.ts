@@ -14,9 +14,9 @@ export const ADMIN_TEAM_POSITION_NAME: Record<AdminTeam, string> = { USHER: "Adm
 export const isAdminTeam = (v: unknown): v is AdminTeam => typeof v === "string" && (ADMIN_TEAMS as readonly string[]).includes(v);
 
 /** Izin dasar Admin Tim (atur petugas, latihan, pelayanan orang di timnya). */
-const TEAM_ADMIN_PERMISSIONS = ["person.write", "assignment.write", "rehearsal.write", "calendar.read", "schedule.read-own"];
-/** Tambahan untuk Admin Tim Usher dan PAW: mengubah acara, membuat jadwal dari template, menerbitkan, template, kehadiran. */
-const EVENT_ADMIN_PERMISSIONS = ["event.write", "event.publish", "template.write", "attendance.write"];
+const TEAM_ADMIN_PERMISSIONS = ["person.write", "assignment.write", "calendar.read", "schedule.read-own"];
+/** Tambahan untuk Admin Tim Usher dan PAW: mengatur latihan, mengubah acara, membuat jadwal dari template, menerbitkan, template, kehadiran. */
+const EVENT_ADMIN_PERMISSIONS = ["rehearsal.write", "event.write", "event.publish", "template.write", "attendance.write"];
 
 /** Izin yang didapat dari jabatan Admin Tim yang dipegang. EBM hanya izin dasar (tidak mengubah acara). */
 export function adminTeamPermissions(held: Iterable<AdminTeam>): string[] {
