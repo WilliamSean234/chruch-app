@@ -31,3 +31,6 @@ export function teamsOfKinds(teams: { id: string; name: string }[], held: Iterab
   if (kinds.has("PIMPINAN")) kinds.add("PEMUSIK"); // PAW mengurus pimpinan ibadah dan pemusik (tim "Tim pemusik" di data lama)
   return teams.filter((t) => kinds.has(teamKind(t.name))).map((t) => t.id);
 }
+
+/** Role Penjadwal lama boleh dicabut dari akun yang sudah memegang jabatan Admin Tim Usher atau PAW (haknya sudah diganti jabatan). */
+export const canRetirePenjadwal = (held: Iterable<AdminTeam>): boolean => [...held].some((k) => k === "USHER" || k === "PIMPINAN");

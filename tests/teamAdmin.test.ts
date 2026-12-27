@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adminTeamPermissions, isAdminTeam, teamsOfKinds } from "../src/lib/teamAdmin";
+import { adminTeamPermissions, canRetirePenjadwal, isAdminTeam, teamsOfKinds } from "../src/lib/teamAdmin";
 import { isElevatedPosition } from "../src/lib/groupRules";
 
 const teams = [
@@ -35,4 +35,9 @@ test("Jabatan Admin Tim termasuk jabatan berhak khusus (hanya Pengelola Kelompok
   const base = { name: "Admin Tim Petugas Usher", canSchedule: false, canWriteMinutes: false, canFinalize: false, canManageMembers: false, canScheduleEvents: false };
   assert.ok(isElevatedPosition({ ...base, adminTeam: "USHER" }));
   assert.ok(!isElevatedPosition({ ...base, adminTeam: null }));
+});
+
+test("Role Penjadwal lama hanya dicabut dari pemegang jabatan Usher atau PAW", () => {
+  assert.ok(canRetirePenjadwal(["USHER"])); assert.ok(canRetirePenjadwal(["PIMPINAN", "USHER"]));
+  assert.ok(!canRetirePenjadwal([])); assert.ok(!canRetirePenjadwal(["EBM"]));
 });

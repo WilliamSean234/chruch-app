@@ -275,6 +275,7 @@ export function describe(r: AuditRowIn, refs: Refs): { target: string | null; ho
       break;
     }
     case "user.role.transfer": how = `${roleText([p.role]) || str(p.role) || "Role"}: ${str(p.fromEmail) ?? "-"} → ${str(p.toEmail) ?? "-"}`; break;
+    case "user.role.retire": how = `Diganti jabatan Admin Tim${str(p.jabatan) ? `: ${[...new Set(String(p.jabatan).split(","))].map((x) => (x === "PIMPINAN" ? "PAW" : x === "USHER" ? "Usher" : x)).join(", ")}` : ""}`; break;
     case "user.role.limit": how = `${roleText([p.role]) || str(p.role) || "Role"}: ${num(p.from) ? `${p.from} kursi` : "tanpa batas"} → ${num(p.to) ? `${p.to} kursi` : "tanpa batas"}`; break;
     case "registration.submit": how = str(p.email); break;
     case "registration.approve": how = [`Ditautkan ke ${person(p.personId) ?? "-"}`, roleText(p.roles) ? `Role: ${roleText(p.roles)}` : "Tanpa role"].join(" · "); break;
