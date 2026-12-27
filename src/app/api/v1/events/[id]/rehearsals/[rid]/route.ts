@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handle } from "@/lib/errors";
+import { requireRehearsalManage } from "@/lib/ebmAccess";
 import { requireEventUser } from "@/lib/committee";
 import { deleteRehearsal, rehearsalPatch, updateRehearsal } from "@/lib/rehearsals";
 import { audit } from "@/lib/audit";
