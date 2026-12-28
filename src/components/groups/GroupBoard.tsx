@@ -538,7 +538,13 @@ function PositionDialog({ groupId, pos, adminOptions, onClose, onDone }: { group
           <input value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, "").slice(0, 3))} inputMode="numeric" placeholder="Kosong = tanpa batas" className={inputCls} />
           <span className="text-xs font-medium text-[var(--ink-2)]">Paling banyak berapa orang yang boleh memegang jabatan ini{pos ? ` (sekarang ${pos.filled} orang)` : ""}. Mis. Ketua 1, Penatua 5.</span>
         </Field>
-        {adminOptions.length > 0 && (
+        {adminOptions.length === 1 && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3.5 py-3">
+            <input type="checkbox" checked={adminTeam === adminOptions[0]} onChange={(e) => setAdminTeam(e.target.checked ? adminOptions[0]! : "")} className="mt-0.5 size-4 flex-none accent-[var(--primary)]" />
+            <span className="flex flex-col"><span className="text-sm font-bold">Jadikan Admin Tim {ADMIN_TEAM_LABEL[adminOptions[0]!]}</span><span className="text-xs font-medium text-[var(--ink-2)]">{adminOptions[0] === "EBM" ? "Mengatur petugas dan mengunggah jadwal tim EBM." : `Mengatur petugas, jadwal, dan acara tim ${ADMIN_TEAM_LABEL[adminOptions[0]!]}.`}</span></span>
+          </label>
+        )}
+        {adminOptions.length > 1 && (
           <Field label="Admin Tim untuk tim">
             <select value={adminTeam} onChange={(e) => setAdminTeam(e.target.value as AdminTeam | "")} className={inputCls}>
               <option value="">Bukan Admin Tim</option>
