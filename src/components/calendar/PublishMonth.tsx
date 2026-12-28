@@ -23,6 +23,7 @@ export function PublishMonthButton({ drafts, monthLabel, onOpen }: { drafts: Dra
 export default function PublishMonthDialog({ drafts, month0, year, onClose, onDone }: { drafts: DraftItem[]; month0: number; year: number; onClose: () => void; onDone: () => void }) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set(drafts.map((d) => d.id)));
   const [busy, setBusy] = useState(false);
+  const [withStaff, setWithStaff] = useState(false);
   const [error, setError] = useState("");
   const [failed, setFailed] = useState<{ id: string; title: string; message: string }[]>([]);
 
@@ -49,11 +50,11 @@ export default function PublishMonthDialog({ drafts, month0, year, onClose, onDo
 
   async function publish() {
     setBusy(true); setError(""); setFailed([]);
-    const r = await callApi("POST", "/api/v1/events/publish-bulk", { ids: chosen.map((d) => d.id) });
+    const r = await callApi("POST", "/api/v1/events/publish-bulk", { ids: chosen.map((d) => d.id), staffTki: withStaff });
     setBusy(false);
     if (!r.ok) return setError(errMsg(r.data));
     const bad = (r.data.failed ?? []) as { id: string; title: string; message: string }[];
-    if (r.data.published > 0) showToast(`${r.data.published} acara diterbitkan${bad.length ? `, ${bad.length} gagal` : ""}.`);
+    if (r.data.published > 0) showToast(`${r.data.published} acara diterbitkan${r.data.staffPublished ? " bersama petugas TKI" : ""}${bad.length ? `, ${bad.length} perlu dicek` : ""}.`);
     if (bad.length) { setFailed(bad); setPicked(new Set()); onDone(); return; }
     onDone(); onClose();
   }
@@ -71,6 +72,10 @@ export default function PublishMonthDialog({ drafts, month0, year, onClose, onDo
         <p className="m-0 text-sm font-medium leading-relaxed text-[var(--ink-2)]">
           Pilih acara draf yang mau diterbitkan. Setelah terbit, jadwalnya terlihat oleh semua pelayan. Pemberitahuan ke pelayan dikirim terpisah lewat <b>Beri tahu pelayan</b> di tiap acara.
         </p>
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-bold">
+          <input type="checkbox" className="size-[18px] flex-none accent-[var(--primary)]" checked={withStaff} onChange={(e) => setWithStaff(e.target.checked)} />
+          Terbitkan juga petugas TKI
+        </label>
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
@@ -121,7 +126,7 @@ export default function PublishMonthDialog({ drafts, month0, year, onClose, onDo
         {error && <p role="alert" className="m-0 rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]">{error}</p>}
         {failed.length > 0 && (
           <div role="alert" className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3">
-            <p className="m-0 text-sm font-extrabold text-[#9B1C1C]">{failed.length} acara tidak bisa diterbitkan</p>
+            <p className="m-0 text-sm font-extrabold text-[#9B1C1C]">{failed.length} acara perlu dicek</p>
             <ul className="mt-1 list-disc pl-5 text-[13px] font-semibold text-[#9B1C1C]">{failed.map((f) => <li key={f.id}>{f.title}: {f.message}</li>)}</ul>
           </div>
         )}

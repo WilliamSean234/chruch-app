@@ -9,6 +9,6 @@ import { publishMany, publishManyBody } from "@/lib/publishMonth";
 export const POST = handle(async (req: Request) => {
   const u = await requireUser(req);
   if (!can(u, "event.publish") && !(await ownedEventIds(u)).length) throw forbidden(); // Penjadwal, atau anggota kelompok yang mengurus acara (dicek lagi per acara)
-  const { ids } = publishManyBody.parse(await req.json().catch(() => ({})));
-  return NextResponse.json(await publishMany(u, ids));
+  const { ids, staffTki } = publishManyBody.parse(await req.json().catch(() => ({})));
+  return NextResponse.json(await publishMany(u, ids, { staffTki }));
 });
