@@ -48,6 +48,17 @@ function DateChip({ iso, bg, fg, big }: { iso: string; bg: string; fg: string; b
 }
 
 // warna rapat, sama dengan kalender
+/** Baris keterangan: peran berwarna sesuai acara, jam tebal berwarna utama, ruangan redup. */
+function Meta({ roles, time, room, tone }: { roles: string[]; time: string; room: string; tone: { bg: string; fg: string } }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px]">
+      {roles.map((x) => <span key={x} className="rounded-md px-1.5 py-px text-[12.5px] font-bold" style={{ background: tone.bg, color: tone.fg }}>{x}</span>)}
+      <span className="font-bold text-[var(--primary-ink)]">{time}</span>
+      <span className="font-medium text-[var(--ink-2)]">{room}</span>
+    </span>
+  );
+}
+
 const MEETING_TONE = { bg: "#f8e6dd", fg: "#7a3a1e", dot: "#c0562d", short: "Rapat" };
 const chip = "whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] font-extrabold";
 
@@ -168,7 +179,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
       <DateChip iso={r.startsAt} bg={tone.bg} fg={tone.fg} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-[15px] font-extrabold leading-snug">{r.title}</span>
-        <span className="text-[13px] font-medium text-[var(--ink-2)]">{r.kind === "SERVICE" ? `${r.role} · ` : ""}{hm(r.startsAt)}–{hm(r.endsAt)} · {r.room}</span>
+        <Meta roles={r.kind === "SERVICE" ? [r.role] : []} time={`${hm(r.startsAt)}–${hm(r.endsAt)}`} room={r.room} tone={tone} />
         {r.note && <span className="text-xs font-medium text-[var(--ink-2)]">{r.note}</span>}
       </span>
     </>);
@@ -198,7 +209,6 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
     const first = g.rows[0]!;
     const isOpen = openGroups.has(g.key);
     const tone = toneFor(first.title, first.colorKey);
-    const roles = [...new Set(g.rows.map((r) => r.role))].join(", ");
     const rooms = [...new Set(g.rows.map((r) => r.room))].join(", ");
     const endsAt = g.rows.reduce((m, r) => (r.endsAt > m ? r.endsAt : m), first.endsAt);
     const nums = g.rows.map((r) => (sundayPair(r.title)!.n === 1 ? "I" : "II")).join(" & ");
@@ -212,7 +222,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
             <DateChip iso={first.startsAt} bg={tone.bg} fg={tone.fg} />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-[15px] font-extrabold leading-snug">{g.title}</span>
-              <span className="text-[13px] font-medium text-[var(--ink-2)]">{roles} · {hm(first.startsAt)}–{hm(endsAt)} · {rooms}</span>
+              <Meta roles={[...new Set(g.rows.map((r) => r.role))]} time={`${hm(first.startsAt)}–${hm(endsAt)}`} room={rooms} tone={tone} />
               <span className="text-xs font-semibold text-[var(--ink-2)]">Ibadah {nums}</span>
             </span>
             <span className="grid size-8 flex-none place-items-center rounded-full text-[var(--ink-2)]"><Chevron open={isOpen} /></span>
@@ -244,7 +254,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
             <DateChip iso={next.startsAt} bg="#FFFFFF" fg="#2A2F8F" big />
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-xl font-extrabold leading-tight">{next.title}</span>
-              <span className="text-sm font-semibold opacity-90">{next.role} · {hm(next.startsAt)}–{hm(next.endsAt)} · {next.room}</span>
+              <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm font-semibold"><span className="font-extrabold text-[#E7C27A]">{next.role}</span><span>{hm(next.startsAt)}–{hm(next.endsAt)}</span><span className="opacity-75">{next.room}</span></span>
             </div>
           </div>
           <div className="relative flex flex-wrap items-center gap-2">
