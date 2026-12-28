@@ -122,3 +122,20 @@ export const floorText = (floor: number | null | undefined) => (floor === null |
 export const SPLASH_KEY = "splash-seen";
 /** Dijalankan di <body> sebelum halaman tampil: bila sesi ini sudah melihat layar pembuka, sembunyikan sejak awal (tanpa berkedip). */
 export const SPLASH_GUARD = `try{if(sessionStorage.getItem("${SPLASH_KEY}"))document.documentElement.dataset.splash="off"}catch(e){}`;
+
+/** Warna tetap untuk satu tim (dari namanya), supaya kelompok petugas mudah dibedakan. */
+const TEAM_TONES: EventTone[] = [
+  { bg: "#E8E9FA", fg: "#2A2F8F", dot: "#3037A8", short: "" },
+  { bg: "#DDF3EF", fg: "#0B5F57", dot: "#0F766E", short: "" },
+  { bg: "#FBEFD6", fg: "#6F4304", dot: "#B7791F", short: "" },
+  { bg: "#FBE3EA", fg: "#8A1C3E", dot: "#C2255C", short: "" },
+  { bg: "#E6F3DF", fg: "#2B5E12", dot: "#4C9A2A", short: "" },
+  { bg: "#EFE5F8", fg: "#5A2A86", dot: "#7E3FB5", short: "" },
+  { bg: "#FDE7DA", fg: "#8A3A0E", dot: "#D2641C", short: "" },
+  { bg: "#DEEEF9", fg: "#0F4C75", dot: "#2A86C4", short: "" },
+];
+export function teamTone(name: string): EventTone {
+  let h = 0;
+  for (const ch of name.trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TEAM_TONES[h % TEAM_TONES.length]!;
+}

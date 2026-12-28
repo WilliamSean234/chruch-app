@@ -13,7 +13,7 @@ import SeatPicker from "./SeatPicker";
 import { HintIcon, HintPanel, hintWarning } from "./LoadHint";
 import type { LoadHint } from "@/lib/loadStats";
 import { addToTime, btnDanger, btnGhost, btnPrimary, callApi, card, diffMin, errMsg, hmInput, inputCls } from "./api";
-import { colorLabel, dayLong, dayShort, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
+import { colorLabel, dayLong, dayShort, EVENT_MARKERS, hm, initials, MONTHS, STATUS_LABEL, teamTone, toneFor, WEEKDAYS, ymd } from "@/lib/ui";
 import { hMinus, isGladiKind, kindName, KINDS } from "@/lib/rehearsalKind";
 import SaveSummary, { type SummaryChange, type SummaryData, type SummaryEffect } from "@/components/ui/SaveSummary";
 import RoomOptions from "@/components/ui/RoomOptions";
@@ -59,6 +59,7 @@ export type Perms = { editEvent: boolean; assign: boolean; rehearsal: boolean; p
 export default function EventEditor({ eventId, perms }: { eventId: string; perms: Perms }) {
   const [d, setD] = useState<Detail | null>(null);
   const [reh, setReh] = useState<Reh | null>(null);
+  const [openSess, setOpenSess] = useState<Set<string>>(new Set()); // sesi latihan yang daftar pesertanya dibuka; bawaan tertutup
   const [teams, setTeams] = useState<TeamFull[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -134,13 +135,13 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const seatEditable = (s: Seat) => teamEditable(s.teamTypeId);
   /** Mewajibkan atau membebaskan peserta sesi latihan: tim EBM oleh Admin Tim Petugas EBM; tim lain oleh pengatur latihan sesuai timnya. */
   const partEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.rehearsal && inScope(teamTypeId));
-  /** "Penatalayan ibadah 12/15 · Panitia 3/3" untuk daftar sesi: per tim, yang wajib hadir dari seluruh orang di tim itu. */
-  const sessionWho = (ids: string[]) => {
-    const parts = (reh?.participants ?? []) as { teamTypeId: string; assignmentId: string }[];
-    const groups = ((d?.teams ?? []) as { teamTypeId: string; name: string }[])
-      .map((t) => { const all = parts.filter((p) => p.teamTypeId === t.teamTypeId); return { name: t.name, n: all.filter((p) => ids.includes(p.assignmentId)).length, total: all.length }; })
-      .filter((g) => g.n > 0);
-    return groups.length ? groups.map((g) => `${g.name} ${g.n}/${g.total}`).join(" · ") : "Tidak ada peserta wajib";
+  /** Peserta wajib satu sesi per tim (gladi: semua petugas). Tim tanpa peserta tidak tampil. */
+  const sessionGroups = (s: RehSession) => {
+    const all = (reh?.participants ?? []) as { teamTypeId: string; assignmentId: string; label: string; person: { name: string } }[];
+    const gladi = isGladiKind(s.kind);
+    return ((d?.teams ?? []) as { teamTypeId: string; name: string }[])
+      .map((t) => ({ id: t.teamTypeId, name: t.name, tone: teamTone(t.name), people: all.filter((p) => p.teamTypeId === t.teamTypeId && (gladi || s.participantIds.includes(p.assignmentId))) }))
+      .filter((g) => g.people.length > 0);
   };
   /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM Admin Tim Petugas EBM. */
   const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent);
@@ -923,7 +924,31 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   <div className="flex min-w-0 flex-1 flex-col leading-tight">
                     <span className="text-sm font-bold">{isGladiKind(s.kind) ? kindName(s.kind) : `Latihan ke-${s.seq}`}{d && !(new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime()) && <span className="ml-2 whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(s.startsAt), ymd(d.startsAt))}</span>}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
                     <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.external ? `Di luar gereja: ${s.room.name}` : s.room.name}</span>
-                    <span className="text-xs font-semibold text-[var(--ink-2)]">{isGladiKind(s.kind) ? "Gladi" : sessionWho(s.participantIds)}</span>
+                    {(() => {
+                      const groups = sessionGroups(s);
+                      if (!groups.length) return <span className="text-xs font-semibold text-[var(--ink-2)]">Tidak ada peserta wajib</span>;
+                      const open = openSess.has(s.id);
+                      return (
+                        <>
+                          <button type="button" aria-expanded={open} onClick={() => setOpenSess((o) => { const n = new Set(o); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} className="mt-1 flex flex-wrap items-center gap-1.5 self-start text-left">
+                            {groups.map((g) => <span key={g.id} className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-[11.5px] font-bold" style={{ background: g.tone.bg, color: g.tone.fg }}>{g.name}</span>)}
+                            <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+                          </button>
+                          {open && (
+                            <div className="mt-2 flex flex-col gap-2">
+                              {groups.map((g) => (
+                                <div key={g.id} className="flex flex-col gap-1 rounded-lg bg-white p-2" style={{ borderLeft: `4px solid ${g.tone.dot}` }}>
+                                  <span className="text-[11.5px] font-extrabold" style={{ color: g.tone.fg }}>{g.name}</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {g.people.map((p) => <span key={p.assignmentId} className="rounded-full px-2.5 py-[3px] text-xs font-semibold" style={{ background: g.tone.bg, color: g.tone.fg }}>{p.person.name}{p.label ? <span className="opacity-70"> · {p.label}</span> : null}</span>)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {s.shared && d?.pair && <span className="text-xs font-semibold text-[#1B6B34]">Juga berlaku untuk {d.pair.title}</span>}
                     {s.note && <span className="truncate text-xs text-[var(--ink-2)]">{s.note}</span>}
                     {resNote?.id === s.id ? (
