@@ -22,7 +22,20 @@ const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const longDate = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T00:00:00Z`));
 const pattern = (t: Tpl) => (t.recurrence === "MONTHLY_NTH" ? `${DAYS[t.weekday]} ke-${t.ordinal === 5 ? "terakhir" : t.ordinal} tiap bulan` : `Tiap hari ${DAYS[t.weekday]}${t.skipOrdinals?.length ? `, kecuali minggu ${t.skipOrdinals.map((n) => (n === 5 ? "terakhir" : `ke-${n}`)).join(" dan ")}` : ""}`);
 
-export default function NewEvent({ templatesOnly = false }: { templatesOnly?: boolean }) { // templatesOnly: anggota kelompok pengurus, tanpa acara khusus
+/** Kolom tanggal; "Hari ini" muncul hanya bila tanggalnya sudah bukan hari ini. */
+function DateField({ id, label, value, today, onChange, quick = true }: { id: string; label: string; value: string; today: string; onChange: (v: string) => void; quick?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex h-6 items-center justify-between">
+        <label htmlFor={id} className="text-[13px] font-bold">{label}</label>
+        {quick && value !== today && <button type="button" onClick={() => onChange(today)} className="-mr-1.5 rounded-lg px-2 py-0.5 text-[12.5px] font-bold text-[var(--primary-ink)] hover:bg-[var(--primary-soft)]">Hari ini</button>}
+      </div>
+      <input id={id} type="date" className={inputCls} value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+export default function NewEvent({ templatesOnly = false, initialDate }: { templatesOnly?: boolean; initialDate?: string }) { // templatesOnly: anggota kelompok pengurus, tanpa acara khusus; initialDate: tanggal terpilih di Kalender
   const router = useRouter();
   const today = ymd(new Date());
   const [tab, setTab] = useState<"template" | "khusus">("template");
@@ -40,10 +53,11 @@ export default function NewEvent({ templatesOnly = false }: { templatesOnly?: bo
   const [tplId, setTplId] = useState("");
   const [withPair, setWithPair] = useState(true); // Ibadah Minggu 1/2: buat sekaligus pasangannya
   const [range, setRange] = useState(false);
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const start = initialDate ?? today;
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState(start);
 
-  const [k, setK] = useState({ title: "", date: today, start: "09:00", dur: 120, roomId: "", venue: "", mode: "COUNT", theme: "", padus: "" });
+  const [k, setK] = useState({ title: "", date: start, start: "09:00", dur: 120, roomId: "", venue: "", mode: "COUNT", theme: "", padus: "" });
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [look, setLook] = useState<EventLookValue>(emptyLook);
 
@@ -109,8 +123,8 @@ export default function NewEvent({ templatesOnly = false }: { templatesOnly?: bo
               <select className={inputCls} value={tplId} onChange={(e) => setTplId(e.target.value)}>{tpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
             </label>
             {tpl && <p className="text-xs font-semibold text-[var(--ink-2)] sm:col-span-2">{pattern(tpl)} · {tpl.startTime} · {tpl.durationMin / 60} jam · {tpl.room.name}</p>}
-            <label className="flex flex-col gap-1.5 text-[13px] font-bold">{range ? "Dari tanggal" : "Tanggal"}<input type="date" className={inputCls} value={from} onChange={(e) => { setFrom(e.target.value); if (!range) setTo(e.target.value); }} /></label>
-            {range && <label className="flex flex-col gap-1.5 text-[13px] font-bold">Sampai tanggal<input type="date" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} /></label>}
+            <DateField id="tgl-dari" label={range ? "Dari tanggal" : "Tanggal"} value={from} today={today} onChange={(v) => { setFrom(v); if (!range || v > to) setTo(v); }} />
+            {range && <DateField id="tgl-sampai" label="Sampai tanggal" value={to} today={today} quick={false} onChange={setTo} />}
           </div>
           {tpl?.pair && (
             <label className="mt-3 flex items-start gap-2 rounded-xl border border-[#D0D3E8] bg-[#FAFAFF] px-3.5 py-3 text-sm font-semibold">
@@ -155,7 +169,7 @@ export default function NewEvent({ templatesOnly = false }: { templatesOnly?: bo
           <p className="text-sm font-medium text-[var(--ink-2)]">Untuk acara satu kali di luar template. Posisi pelayan bisa ditambahkan setelah dibuat.</p>
           <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-[13px] font-bold sm:col-span-2">Nama acara<input className={inputCls} value={k.title} onChange={(e) => setK({ ...k, title: e.target.value })} placeholder="mis. Perjamuan Kudus" /></label>
-            <label className="flex flex-col gap-1.5 text-[13px] font-bold">Tanggal<input type="date" className={inputCls} value={k.date} onChange={(e) => setK({ ...k, date: e.target.value })} /></label>
+            <DateField id="tgl-khusus" label="Tanggal" value={k.date} today={today} onChange={(v) => setK({ ...k, date: v })} />
             <label className="flex flex-col gap-1.5 text-[13px] font-bold">Mulai<input type="time" className={inputCls} value={k.start} onChange={(e) => setK({ ...k, start: e.target.value })} /></label>
             <label className="flex flex-col gap-1.5 text-[13px] font-bold">Durasi (menit)<input type="number" min={15} max={720} step={15} className={inputCls} value={k.dur} onChange={(e) => setK({ ...k, dur: Number(e.target.value) })} /></label>
             <OnlineFields kind="IBADAH" value={onl} onChange={setOnl} />

@@ -1,6 +1,5 @@
 import AppShell, { currentUser } from "@/components/AppShell";
-import { AddLink } from "@/components/ui/Actions";
-import Fab from "@/components/ui/Fab";
+import CalendarAdd from "@/components/calendar/CalendarAdd";
 import CalendarView from "@/components/calendar/CalendarView";
 import { can, teamScope } from "@/lib/rbac";
 import { ownedEventIds, ownedTemplateIds } from "@/lib/committee";
@@ -14,7 +13,7 @@ export default async function KalenderPage() {
   return (
     <AppShell
       active="kalender" title="Kalender pelayanan" subtitle="Semua jadwal pelayanan dalam satu tampilan"
-      actions={canCreate ? <><AddLink href="/jadwal/baru" label="Buat jadwal" className="max-md:hidden" /><Fab actions={[{ key: "new", label: "Buat jadwal", icon: "plus", href: "/jadwal/baru" }]} /></> : null}
+      actions={canCreate ? <CalendarAdd /> : null}
     >
       <CalendarView
         ownedEventIds={ownedEvents} canFilter canSeeMeetings={canSeeMeetings} canSeeCancelled={can(u, "event.publish")} canPublish={can(u, "event.publish") || ownedEvents.length > 0} canEdit={can(u, "assignment.write")} hasPerson={!!u.personId} myPersonId={u.personId}

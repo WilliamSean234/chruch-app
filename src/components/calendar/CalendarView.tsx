@@ -19,6 +19,7 @@ import CountUp from "@/components/ui/CountUp";
 import Collapse, { Chevron } from "@/components/ui/Collapse";
 import RehearsalTab, { iAmInSession, REH_PILL } from "./RehearsalTab";
 import { isGladiKind, kindName } from "@/lib/rehearsalKind";
+import { setCalendarDay } from "@/lib/calendarDay";
 
 type CalEvent = {
   id: string; number: string; title: string; status: string; startsAt: string; endsAt: string; room: { id: string; name: string };
@@ -280,6 +281,11 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
   // Tanggal terpilih di tampilan HP: bawaannya hari ini (bila di bulan ini), jika tidak tanggal 1.
   const monthKey = `${year}-${String(month0 + 1).padStart(2, "0")}`;
   const selDay = selDayRaw && selDayRaw.startsWith(monthKey) ? selDayRaw : today.startsWith(monthKey) ? today : `${monthKey}-01`;
+  // Tombol plus memakai tanggal terpilih (hanya ada di tampilan HP) sebagai tanggal awal formulir Buat jadwal.
+  useEffect(() => {
+    setCalendarDay(window.matchMedia("(max-width: 767px)").matches ? selDay : null);
+    return () => setCalendarDay(null);
+  }, [selDay]);
 
   useEffect(() => {
     if (!canPublish) return;
