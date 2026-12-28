@@ -9,6 +9,7 @@ import { requirePermission, requireTeamAccess, teamScope, type AuthUser } from "
 import { afterResponse, notifyUsers, userIdsForPersons } from "./notify";
 import { cleanLine, showRejected, swapBlock, swapStale } from "./swapRules";
 import { dayShort, hm } from "./ui";
+import { staffGroupOfTeam, staffPublished } from "./staffPublish";
 
 export const swapBody = z.object({
   assignmentId: z.string().uuid(),
@@ -27,9 +28,10 @@ export async function createSwap(u: AuthUser, b: z.infer<typeof swapBody>) {
   // hanya kursi milik sendiri; yang lain dijawab "tidak ditemukan" supaya id kursi orang tidak bisa ditebak
   const seat = await prisma.eventAssignment.findFirst({
     where: { id: b.assignmentId, tenantId: u.tenantId, personId: u.personId, event: { deletedAt: null } },
-    include: { event: true, ministry: { select: { name: true } } },
+    include: { event: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } },
   });
   if (!seat) throw notFound("Posisi");
+  if (!staffPublished(seat.event, staffGroupOfTeam(seat.ministry.teamType))) throw conflict("Petugas ini masih draf. Jawab bersedia atau tidak dulu di Jadwal saya.");
   const block = swapBlock({ eventStatus: seat.event.status, eventKind: seat.event.kind, endsAt: seat.event.endsAt, seatPersonId: seat.personId, requesterPersonId: u.personId }, new Date());
   if (block) throw conflict(block);
 

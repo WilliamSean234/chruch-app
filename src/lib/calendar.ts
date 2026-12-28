@@ -16,6 +16,7 @@ import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { swapBlock } from "./swapRules";
 import { isSundayPair, seatName } from "./seatRules";
 import { sundayBaseTitle } from "./rehearsalRules";
+import { notDeclinedWhere, publishedSeatWhere, staffGroupOfTeam, staffPublished } from "./staffPublish";
 
 const safeOnlineUrl = (id: string, v: string | null) => { try { return openOnlineUrl(id, v); } catch { return null; } };
 
@@ -44,6 +45,8 @@ export async function listCalendar(u: AuthUser, q: CalendarQuery) {
   const assignmentFilter: Prisma.EventAssignmentWhereInput = {
     ...(personId ? { personId } : {}),
     ...(q.teamTypeId ? { teamTypeId: q.teamTypeId } : {}),
+    // petugas kelompok yang masih draf tidak muncul dalam pencarian per orang atau per tim bagi yang bukan pengatur; milik sendiri di Jadwal saya
+    ...(!drafts && (personId || q.teamTypeId) && !(q.mine && personId === u.personId) ? publishedSeatWhere : {}),
   };
   const rows = await prisma.event.findMany({
     where: {
@@ -178,6 +181,8 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
     where: {
       tenantId: u.tenantId, personId: u.personId,
       event: { deletedAt: null, startsAt: { gte: from, lte: to }, status: canSeeDrafts(u) ? { not: "CANCELLED" } : "PUBLISHED" },
+      // petugas kelompok yang masih draf tetap muncul di sini, hanya untuk orangnya sendiri (ditanya bersedia); yang sudah menolak tidak tampil lagi
+      ...(canSeeDrafts(u) ? {} : notDeclinedWhere),
     },
     include: { ministry: { include: { teamType: { select: { name: true, eventId: true } } } }, event: { include: { room: true, attendanceSummary: { select: { id: true } }, attendances: { select: { id: true }, take: 1 }, rehearsals: { where: { deletedAt: null }, include: { room: true }, orderBy: { seq: "asc" } } } } },
     orderBy: { event: { startsAt: "asc" } },
@@ -192,8 +197,11 @@ export async function mySchedule(u: AuthUser, range: { from?: string; to?: strin
     items: seats.map((s) => ({
       assignmentId: s.id,
       swap: swaps.get(s.id) ?? null,
+      // petugas kelompoknya masih draf: tampil dengan keterangan Draf dan pertanyaan bersedia (hanya bila akunnya ada, yaitu pemilik jadwal ini)
+      staffDraft: !staffPublished(s.event, staffGroupOfTeam(s.ministry.teamType)),
+      response: (s.response as "ACCEPTED" | "DECLINED" | null) ?? null,
       // boleh menekan "Minta pengganti": kursinya sendiri, ibadah terbit yang belum selesai, dan belum ada permintaan terbuka
-      canSwap: swaps.get(s.id)?.status !== "PENDING" && swapBlock({ eventStatus: s.event.status, eventKind: s.event.kind, endsAt: s.event.endsAt, seatPersonId: s.personId, requesterPersonId: u.personId }, nowDate) === null,
+      canSwap: staffPublished(s.event, staffGroupOfTeam(s.ministry.teamType)) && swaps.get(s.id)?.status !== "PENDING" && swapBlock({ eventStatus: s.event.status, eventKind: s.event.kind, endsAt: s.event.endsAt, seatPersonId: s.personId, requesterPersonId: u.personId }, nowDate) === null,
       eventId: s.eventId, number: s.event.number, title: s.event.title, status: s.event.status,
       startsAt: s.event.startsAt.toISOString(), endsAt: s.event.endsAt.toISOString(), room: s.event.room.name,
       isOnline: s.event.isOnline,

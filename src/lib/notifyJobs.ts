@@ -15,6 +15,7 @@ import { memberKey, onlyActiveMembers } from "./groupRules";
 import { findPairEvent } from "./events";
 import { isLiturgos } from "./notifyAudience";
 import { pairTitle } from "./announcement";
+import { publishedSeatWhere } from "./staffPublish";
 
 /**
  * Pekerjaan notifikasi terjadwal (dipanggil dari cron harian dan bulanan). Prinsip: satu pesan gabungan per orang per pekerjaan,
@@ -53,11 +54,11 @@ export async function remindTomorrowStaff(tenantId: string, now = new Date()) {
   const [events, rehearsals] = await Promise.all([
     prisma.event.findMany({
       where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range },
-      select: { title: true, startsAt: true, isOnline: true, onlineReminder: true, assignments: { where: { personId: { not: null } }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
+      select: { title: true, startsAt: true, isOnline: true, onlineReminder: true, assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
     }),
     prisma.rehearsalSession.findMany({
       where: { tenantId, deletedAt: null, startsAt: range, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED" } },
-      select: { startsAt: true, kind: true, participantIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } } },
+      select: { startsAt: true, kind: true, participantIds: true, event: { select: { title: true, assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, select: { id: true, personId: true } } } } },
     }),
   ]);
   const by = new Map<string, Lines[]>();
@@ -91,7 +92,7 @@ export async function remindSetlistProposals(tenantId: string, now = new Date())
   const today = localParts(now).date;
   const events = await prisma.event.findMany({
     where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: { gte: dayRange(addDaysYmd(today, 1)).gte, lt: dayRange(addDaysYmd(today, days)).lt } },
-    select: { id: true, title: true, startsAt: true, templateId: true, assignments: { where: { personId: { not: null } }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { eventId: true } } } } } } },
+    select: { id: true, title: true, startsAt: true, templateId: true, assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, select: { personId: true, ministry: { select: { name: true, teamType: { select: { eventId: true } } } } } } },
     orderBy: { startsAt: "asc" },
   });
   const out = { sent: 0, skipped: 0 };
@@ -139,7 +140,7 @@ export async function remindTomorrowOnline(tenantId: string, now = new Date()) {
   const tomorrow = addDaysYmd(localParts(now).date, 1);
   const events = await prisma.event.findMany({
     where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", isOnline: true, onlineReminder: true, startsAt: dayRange(tomorrow) },
-    select: { title: true, startsAt: true, speakerPersonId: true, onlineCommunityIds: true, assignments: { where: { personId: { not: null } }, select: { personId: true } } },
+    select: { title: true, startsAt: true, speakerPersonId: true, onlineCommunityIds: true, assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, select: { personId: true } } },
     orderBy: { startsAt: "asc" },
   });
   const out = { events: events.length, recipients: 0, sent: 0 };
@@ -274,7 +275,7 @@ export async function remindAttendanceStaff(tenantId: string, now = new Date()) 
   const skip = new Set(schedulers); // yang juga Penjadwal sudah menerima pengingat semua acara
   const staff = users.filter((u) => !skip.has(u.id));
   if (!staff.length) return out;
-  const seats = await prisma.eventAssignment.findMany({ where: { tenantId, eventId: { in: unfilled.map((e) => e.id) }, personId: { in: staff.map((u) => u.personId!) } }, select: { eventId: true, personId: true } });
+  const seats = await prisma.eventAssignment.findMany({ where: { tenantId, eventId: { in: unfilled.map((e) => e.id) }, personId: { in: staff.map((u) => u.personId!) }, ...publishedSeatWhere }, select: { eventId: true, personId: true } });
   const mine = new Map<string, Set<string>>();
   for (const s of seats) mine.set(s.personId!, (mine.get(s.personId!) ?? new Set()).add(s.eventId));
   out.recipients = staff.length;
@@ -323,7 +324,7 @@ export async function monthlyDigest(tenantId: string, now = new Date()) {
   const range = { gte: zonedToUtc(mb.from, "00:00"), lt: zonedToUtc(mb.next, "00:00") };
   const [seats, meetings] = await Promise.all([
     prisma.eventAssignment.findMany({
-      where: { tenantId, personId: { not: null }, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range } },
+      where: { tenantId, personId: { not: null }, ...publishedSeatWhere, event: { deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: range } },
       select: { id: true, personId: true, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } }, event: { select: { id: true, title: true, startsAt: true, rehearsals: { where: { deletedAt: null }, select: { startsAt: true, participantIds: true } } } } },
     }),
     prisma.meetingParticipant.findMany({

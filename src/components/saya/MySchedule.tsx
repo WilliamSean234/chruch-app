@@ -12,6 +12,7 @@ import { hm, MONTHS, REHEARSAL_TONE, toneFor, TZ, ymd } from "@/lib/ui";
 import { monthHeading } from "@/lib/seatSections";
 import type { RehearsalEvent } from "@/lib/scheduleRows";
 import EventDetailDialog, { type DialogTarget } from "./EventDetailDialog";
+import StaffResponse, { type SeatResponse } from "./StaffResponse";
 import type { SwapState } from "./SwapRequestSection";
 
 export type ScheduleRow = {
@@ -21,6 +22,8 @@ export type ScheduleRow = {
   events?: RehearsalEvent[];
   /** Hanya baris ibadah: kursi milik sendiri dan status permintaan penggantinya. */
   assignmentId?: string; canSwap?: boolean; swap?: SwapState;
+  /** Petugas kelompoknya masih draf: tampil khusus untuk orangnya dengan pertanyaan bersedia. */
+  staffDraft?: boolean; response?: SeatResponse;
   /** Hanya baris latihan: id sesinya (untuk alert). */
   sessionId?: string;
   /** Hanya baris latihan: nomor latihan menurut urutan waktu. */
@@ -127,7 +130,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
   const roles = useMemo(() => [...new Set(rows.map((r) => r.role))].sort().map((v) => ({ value: v, label: v })), [rows]);
 
   // Pelayanan berikutnya: tidak ikut terkena filter, selalu yang terdekat untuk orang ini.
-  const next = useMemo(() => rows.find((r) => r.kind === "SERVICE" && Date.parse(r.endsAt) >= now) ?? null, [rows, now]);
+  const next = useMemo(() => rows.find((r) => r.kind === "SERVICE" && !r.staffDraft && Date.parse(r.endsAt) >= now) ?? null, [rows, now]);
   const nextRehearsal = useMemo(() => (next ? rows.find((r) => r.kind === "REHEARSAL" && (r.events?.some((e) => e.id === next.eventId) ?? r.eventId === next.eventId) && Date.parse(r.endsAt) >= now) ?? null : null), [rows, next, now]);
 
   const list = useMemo(() => {
@@ -184,7 +187,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
       </span>
     </>);
     return (
-      <li key={r.key} className={`flex items-center gap-3.5 border-b border-[var(--line-2)] p-3.5 last:border-b-0 ${nested ? "pl-5" : ""} ${past ? "opacity-60" : ""}`}>
+      <li key={r.key} className={`flex flex-wrap items-center gap-3.5 border-b border-[var(--line-2)] p-3.5 last:border-b-0 ${nested ? "pl-5" : ""} ${past ? "opacity-60" : ""}`}>
         {r.kind === "MEETING"
           ? <Link href={`/rapat/${r.eventId}`} title="Buka rapat" className={rowCls}>{body}</Link>
           : <button type="button" onClick={() => show(r)} aria-haspopup="dialog" title="Lihat petugas dan rincian" className={rowCls}>{body}</button>}
@@ -195,12 +198,14 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
             {r.kind === "MEETING" && <span className={`${chip} bg-[#f8e6dd] text-[#7a3a1e]`}>Rapat</span>}
             {r.kind === "COMMUNITY" && <span className={`${chip} bg-[#E3F1EC] text-[#1F5F4A]`}>Komunitas</span>}
             {r.kind === "SERVICE" && !r.rehearsalRequired && <span className={`${chip} bg-[#ECEEF4] text-[#3A3F58]`}>Tanpa latihan</span>}
-            {r.status === "DRAFT" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
+            {(r.status === "DRAFT" || r.staffDraft) && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Draf</span>}
+            {r.staffDraft && r.response === "ACCEPTED" && <span className={`${chip} bg-[#E3F1EC] text-[#1F5F4A]`}>Bersedia</span>}
             {r.kind === "SERVICE" && r.swap?.status === "PENDING" && <span className={`${chip} bg-[#FBEFD6] text-[#6F4304]`}>Minta ganti</span>}
             {r.canAttend && <Link href={`/hadir/${r.eventId}`} className={`${chip} bg-[var(--primary-soft)] text-[var(--primary-ink)] hover:brightness-95`}>Isi kehadiran</Link>}
           </div>
           {!nested && bellFor(r, r.title, `${dayText(r.startsAt)}, ${hm(r.startsAt)}`)}
         </div>
+        {r.kind === "SERVICE" && r.staffDraft && r.status === "PUBLISHED" && !past && r.assignmentId && <StaffResponse key={`${r.assignmentId}-${r.response ?? ""}`} assignmentId={r.assignmentId} response={r.response ?? null} />}
       </li>
     );
   };
@@ -213,7 +218,7 @@ export default function MySchedule({ rows, note, nowIso, myPersonId = null, focu
     const endsAt = g.rows.reduce((m, r) => (r.endsAt > m ? r.endsAt : m), first.endsAt);
     const nums = g.rows.map((r) => (sundayPair(r.title)!.n === 1 ? "I" : "II")).join(" & ");
     const past = Date.parse(endsAt) < now;
-    const draft = g.rows.some((r) => r.status === "DRAFT");
+    const draft = g.rows.some((r) => r.status === "DRAFT" || r.staffDraft);
     const swap = g.rows.some((r) => r.swap?.status === "PENDING");
     return (
       <li key={g.key} className={`border-b border-[var(--line-2)] last:border-b-0 ${past ? "opacity-60" : ""}`}>

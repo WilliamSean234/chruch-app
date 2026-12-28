@@ -447,6 +447,9 @@ model Event { // header; nomor EV-YYYYMM-0001
   padus        String? // catatan paduan suara di ibadah ini, mis. "Choir Dewasa - KU 1 & 2" (opsional)
   bandMode     String             @default("BAND") // BAND | NO_BAND (No Band: hanya keyboard/piano/PSR; posisi bandOnly tidak dipakai)
   publishedAt  DateTime?
+  // Petugas terbit per kelompok, terpisah dari status acara: kosong = petugas kelompok itu masih draf (pelayan lain tidak melihatnya). TKI = Usher, Penatalayan, pemusik, panitia, dan tim lain; EBM sendiri.
+  staffTkiAt   DateTime?          @db.Timestamptz(3)
+  staffEbmAt   DateTime?          @db.Timestamptz(3)
   cancelReason String?
   createdById  String?
   createdAt    DateTime           @default(now())
@@ -512,6 +515,9 @@ model EventAssignment { // satu baris = satu kursi
   personId          String? // kosong = belum diisi
   rehearsalRequired Boolean  @default(false)
   sortOrder         Int      @default(0)
+  // Jawaban petugas yang punya akun saat petugas kelompoknya masih draf: ACCEPTED (bersedia) | DECLINED (tidak bersedia). Kosong = belum dijawab.
+  response          String?
+  respondedAt       DateTime? @db.Timestamptz(3)
   event             Event    @relation(fields: [eventId], references: [id])
   ministry          Ministry @relation(fields: [ministryId], references: [id])
   person            Person?  @relation(fields: [personId], references: [id])

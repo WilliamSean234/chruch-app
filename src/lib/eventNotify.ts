@@ -13,6 +13,7 @@ import { buildAnnouncement, pairTitle, serviceTag, type AnnounceTeam } from "./a
 import { findPairEvent } from "./events";
 import type { AuthUser } from "./rbac";
 import type { NotifKind } from "./notificationKinds";
+import { publishedSeatWhere } from "./staffPublish";
 
 const PREFIX = (eventId: string) => `diberitahu:${eventId}:`;
 
@@ -22,7 +23,7 @@ async function loadEvent(tenantId: string, eventId: string) {
     include: {
       room: { select: { name: true } },
       rehearsals: { where: { deletedAt: null }, orderBy: { seq: "asc" }, select: { startsAt: true, endsAt: true, participantIds: true, room: { select: { name: true } } } },
-      assignments: { where: { personId: { not: null } }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } }, orderBy: { sortOrder: "asc" } },
+      assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, include: { person: { select: { name: true } }, ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } }, orderBy: { sortOrder: "asc" } },
     },
   });
   if (!e) throw notFound("Acara");
@@ -315,7 +316,7 @@ export async function notifyRehearsalNote(tenantId: string, sessionIds: string[]
     where: { id: { in: sessionIds }, tenantId, deletedAt: null },
     select: {
       id: true, startsAt: true, participantIds: true,
-      event: { select: { id: true, title: true, status: true, endsAt: true, deletedAt: true, assignments: { where: { personId: { not: null } }, select: { id: true, personId: true } } } },
+      event: { select: { id: true, title: true, status: true, endsAt: true, deletedAt: true, assignments: { where: { personId: { not: null }, ...publishedSeatWhere }, select: { id: true, personId: true } } } },
     },
   });
   const per = new Map<string, { sessionId: string; eventId: string; title: string; startsAt: Date }>();

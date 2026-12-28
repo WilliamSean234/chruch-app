@@ -32,11 +32,15 @@ import { emptyOnline, onlineBody, onlineFromDto, onlineProblem, type OnlineValue
 type Seat = {
   id: string; teamTypeId: string; ministryId: string; ministryName: string; slotNo: number; label: string; rehearsalRequired: boolean; bandOnly?: boolean;
   person: { id: string; name: string; origin: string; originChurch: string | null } | null;
+  /** Kelompok penerbit petugas; jawaban bersedia dan ada tidaknya akun hanya terisi bagi pengatur (dan petugasnya sendiri). */
+  group?: "TKI" | "EBM"; response?: "ACCEPTED" | "DECLINED" | null; hasAccount?: boolean;
 };
 type Detail = {
   createdBy: string | null; createdAt: string;
   id: string; number: string; title: string; status: string; attendanceMode: string; theme: string | null; padus: string | null; colorKey: string | null; marker: string | null; bandMode: "BAND" | "NO_BAND"; songs?: SetlistView | null; locked?: boolean; attendanceOpen?: boolean; attendance?: { mode: "COUNT" | "NAMES"; total: number; note: string | null; recordedAt: string | null } | null; startsAt: string; endsAt: string; durationMin: number;
-  room: { id: string; name: string; isExternal?: boolean }; teams: { teamTypeId: string; name: string; extra?: boolean; committee?: boolean }[]; seats: Seat[];
+  room: { id: string; name: string; isExternal?: boolean }; teams: { teamTypeId: string; name: string; extra?: boolean; committee?: boolean; group?: "TKI" | "EBM" }[]; seats: Seat[];
+  /** Petugas terbit per kelompok (waktu terbit; null = draf) dan kelompok yang boleh diterbitkan akun ini. */
+  staff?: { TKI: string | null; EBM: string | null }; canStaff?: ("TKI" | "EBM")[];
   isOnline?: boolean;
   audience?: { id: string; name: string }[]; // komunitas tujuan acara khusus; kosong = acara umum
   online?: { isOnline: boolean; url: string | null; canSeeLink: boolean; speaker: { personId: string | null; name: string } | null; communities: { id: string; name: string }[]; visibleTo: string } | null;
@@ -144,7 +148,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
       .filter((g) => g.people.length > 0);
   };
   /** Tambah atau hapus posisi: Penjadwal untuk tim biasa; untuk tim EBM Admin Tim Petugas EBM. */
-  const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent);
+  const seatsStructEditable = (teamTypeId: string) => editable && (ebmTeam(teamTypeId) ? ebmMay(teamTypeId) : perms.editEvent && inScope(teamTypeId));
 
   /** Jalankan aksi; tampilkan pesan bila gagal. `override` dipakai bila Superadmin boleh menembus bentrok. */
   async function run(fn: () => Promise<{ ok: boolean; status: number; data: any }>, onOk?: (data: any) => void, retry?: (reason: string) => Promise<void>): Promise<boolean> {
@@ -249,6 +253,18 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
   const publishWithPair = async (c: PublishChoice) => {
     const ok = await run(() => callApi("POST", `/api/v1/events/${eventId}/publish`, { alsoPair: c !== "ONLY", syncPair: c === "SYNC" }), (data) => showToast(data?.pairPublished ? "Kedua jadwal diterbitkan" : "Jadwal diterbitkan"));
     if (ok) setPublishPreview(null);
+  };
+  /** Terbitkan atau tarik petugas satu kelompok (TKI atau EBM), terpisah dari status acara. */
+  const staffToggle = async (group: "TKI" | "EBM", publishIt: boolean) => {
+    const res = await askSummary({
+      title: "Periksa sebelum menyimpan", subtitle: d?.title, confirmLabel: publishIt ? "Terbitkan" : "Tarik ke draf",
+      changes: [{ label: `Petugas ${group}`, from: publishIt ? "Draf" : "Terbit", to: publishIt ? "Terbit" : "Draf" }],
+      effects: [publishIt
+        ? { tone: "info", text: `Daftar petugas ${group} tampil bagi semua pelayan. Sebelum itu hanya terlihat oleh orangnya sendiri.` }
+        : { tone: "warn", text: `Petugas ${group} tidak lagi tampil bagi pelayan lain; orangnya ditanya bersedia lagi.` }],
+    });
+    if (!res) return;
+    if (await run(() => callApi("POST", `/api/v1/events/${eventId}/staff/${group.toLowerCase()}`, { publish: publishIt }))) showToast(publishIt ? `Petugas ${group} diterbitkan` : `Petugas ${group} ditarik ke draf`);
   };
   const reopen = () => changeStatus("reopen", "Aktifkan kembali acara ini? Acara yang tadinya dibatalkan menjadi aktif lagi.", "Aktifkan", "Acara diaktifkan kembali");
   const unpublish = () => changeStatus("unpublish", "Tarik jadwal ini ke draf? Status acara kembali menjadi draf.", "Tarik ke draf", "Jadwal ditarik ke draf");
@@ -791,6 +807,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                 return (
                   <button key={t.teamTypeId} role="tab" type="button" aria-selected={on} onClick={() => setPetTeam(t.teamTypeId)}
                     className={`flex h-10 flex-none items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-[13.5px] font-bold ${on ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-ink)]" : "border-[var(--line)] bg-white text-[var(--ink-2)]"}`}>
+                    {d.staff && <span aria-hidden="true" className={`size-2 flex-none rounded-full ${d.staff[t.group ?? "TKI"] ? "bg-[#639922]" : "bg-[#EF9F27]"}`} />}
                     {t.name.replace(/^tim\s+/i, "")}
                     <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-extrabold tabular-nums ${n > 0 && ok === n ? "bg-[#E3F3E7] text-[#1B6B34]" : "bg-[#FBEFD6] text-[#6F4304]"}`}>{ok}/{n}</span>
                   </button>
@@ -831,10 +848,19 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                     </span>
                   ) : <SectionTitle>{t.name}</SectionTitle>}
                   <span className="whitespace-nowrap rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--ink-2)]">{t.seats.filter((s) => s.person).length}/{t.seats.length}</span>
+                  {d.staff && (() => {
+                    const g = t.group ?? "TKI", out = !!d.staff[g], may = !!d.canStaff?.includes(g) && editable;
+                    return (
+                      <>
+                        <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${out ? "bg-[#E3F3E7] text-[#1B6B34]" : "bg-[#FBEFD6] text-[#6F4304]"}`}>{g} {out ? "terbit" : "draf"}</span>
+                        {may && <button type="button" className={btnGhost} disabled={busy} onClick={() => void staffToggle(g, !out)}>{out ? "Tarik ke draf" : "Terbitkan"}</button>}
+                      </>
+                    );
+                  })()}
                   {extra && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[#6F4304]" title="Tim ini hanya ada di acara ini dan tidak masuk daftar tim tetap">Khusus acara ini</span>}
                   {extra && perms.editEvent && editable && <IconButton label="Ganti nama tim" icon="edit" size="sm" onClick={() => setRenaming({ id: t.teamTypeId, value: t.name })} />}
                   <span className="flex-1" />
-                  {perms.editEvent && editable && !viewOnlyTeam(t.teamTypeId) && <IconButton label="Hapus tim" icon="trash" tone="danger" size="sm" onClick={() => removeTeam(t.teamTypeId, t.name)} />}
+                  {perms.editEvent && editable && !viewOnlyTeam(t.teamTypeId) && (ebmTeam(t.teamTypeId) || inScope(t.teamTypeId)) && <IconButton label="Hapus tim" icon="trash" tone="danger" size="sm" onClick={() => removeTeam(t.teamTypeId, t.name)} />}
                 </div>
 
                 <div className="mt-3 flex flex-col divide-y divide-[var(--line-2)]">
@@ -847,6 +873,9 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-md:order-3 max-md:basis-full">
                             <span className="grid size-8 flex-none place-items-center rounded-full bg-[var(--primary-soft)] text-xs font-bold text-[var(--primary-ink)]" aria-hidden="true">{initials(s.person.name)}</span>
                             <span className="min-w-0 break-words text-sm font-bold">{s.person.name}</span>
+                            {d.staff && s.group && !d.staff[s.group] && s.hasAccount && (
+                              <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${s.response === "ACCEPTED" ? "bg-[#E3F3E7] text-[#1B6B34]" : s.response === "DECLINED" ? "bg-[#FCE8EC] text-[#9B1C3A]" : "bg-[var(--bg)] text-[var(--ink-2)]"}`}>{s.response === "ACCEPTED" ? "Bersedia" : s.response === "DECLINED" ? "Tidak bersedia" : "Belum dijawab"}</span>
+                            )}
                             {canHints && hints && <HintIcon hint={hints.byPerson[s.person.id]} open={hintOpen.has(s.id)} onToggle={() => toggleHint(s.id)} label={s.person.name} />}
                             {s.ministryName === "Pembicara" && <span className="whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]" title={s.person.originChurch ?? undefined}>{s.person.origin === "LUAR" ? <>Luar{s.person.originChurch && <span className="hidden md:inline"> · {s.person.originChurch}</span>}</> : "Dalam"}</span>}
                           </div>
@@ -899,7 +928,7 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             </div>
           )}
 
-          {perms.editEvent && editable && unusedTeams.length > 0 && (
+          {perms.editEvent && editable && perms.scope === null && unusedTeams.length > 0 && (
             <div className={`flex flex-wrap items-center gap-3 rounded-[20px] border border-dashed border-[#B9BDDA] p-4 ${hid("petugas")}`}>
               <span className="text-sm font-bold text-[var(--ink-2)]">Tambah tim untuk acara ini · mis. bagi roti &amp; anggur</span>
               <select aria-label="Pilih tim" className="h-10 rounded-xl border border-[var(--line)] bg-white px-3 text-sm font-semibold" defaultValue="" onChange={(e) => { if (e.target.value) { void addTeam(e.target.value); e.target.value = ""; } }}>

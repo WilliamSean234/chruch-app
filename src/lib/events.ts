@@ -11,7 +11,7 @@ import { isSundayPair } from "./seatRules";
 import { nextDocNumber } from "./docNumber";
 import { creatorNames } from "./creators";
 import { assertNotLocked, assertTransition, isEditable, isLockedByAge } from "./eventStatusFlow";
-import { canSeeDraftEvents, requirePermission, teamScope, type AuthUser } from "./rbac";
+import { can, canSeeDraftEvents, requirePermission, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { eventYears } from "./years";
 import { afterResponse } from "./notify";
@@ -22,6 +22,8 @@ import { openOnlineUrl, openSpeaker } from "./meetingCrypto";
 import { rehearsalNumbers, rehearsalTeamLabels } from "./rehearsalNumbers";
 import { canReadResultNote, deleteRehearsal } from "./rehearsals";
 import { audienceCommunityIds, audienceView, checkAudience } from "./audience";
+import { staffGroupOfTeam, staffPublished, type StaffGroup } from "./staffPublish";
+import { manageableGroups, peopleWithAccount } from "./staffAccess";
 
 /** Teks opsional: kosong atau spasi saja = tidak ada (null). */
 const optText = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
@@ -87,9 +89,13 @@ export const toDto = (e: EventFull, nums: Map<string, number> = new Map(), label
   durationMin: Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000),
   room: { id: e.room.id, name: e.room.name, isExternal: e.room.isExternal },
   templateId: e.templateId,
-  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId, committee: t.teamType.isCommittee && !t.teamType.eventId })), // extra = tim tambahan khusus acara ini; committee = tim panitia
+  teams: e.teams.map((t) => ({ teamTypeId: t.teamTypeId, name: t.teamType.name, extra: !!t.teamType.eventId, committee: t.teamType.isCommittee && !t.teamType.eventId, group: staffGroupOfTeam(t.teamType) })), // extra = tim tambahan khusus acara ini; committee = tim panitia; group = kelompok yang menerbitkan petugasnya
+  /** Petugas terbit per kelompok (waktu terbit; null = masih draf). Terpisah dari status acara. */
+  staff: { TKI: e.staffTkiAt?.toISOString() ?? null, EBM: e.staffEbmAt?.toISOString() ?? null },
   seats: e.assignments.map((a) => ({
     id: a.id, teamTypeId: a.teamTypeId, ministryId: a.ministryId, ministryName: a.ministry.name, slotNo: a.slotNo,
+    group: (staffGroupOfTeam(e.teams.find((t) => t.teamTypeId === a.teamTypeId)?.teamType ?? { name: "" })) as StaffGroup,
+    response: null as "ACCEPTED" | "DECLINED" | null, hasAccount: false, // diisi getEvent bagi pengatur dan petugasnya sendiri
     label: a.slotNo > 1 || e.assignments.filter((x) => x.ministryId === a.ministryId).length > 1 ? `${a.ministry.name} ${a.slotNo}` : a.ministry.name,
     rehearsalRequired: a.rehearsalRequired, bandOnly: a.ministry.bandOnly,
     person: a.person ? { id: a.person.id, name: a.person.name, origin: a.person.origin, originChurch: a.person.originChurch } : null,
@@ -121,12 +127,34 @@ async function pairOf(tenantId: string, e: EventFull) {
   return hit ? { id: hit.id, number: hit.number, title: hit.title, startsAt: hit.startsAt.toISOString(), filled: hit.assignments.filter((a) => a.personId).length, sessions: hit.rehearsals.length, seats: hit.assignments.map((a) => ({ ministryId: a.ministryId, slotNo: a.slotNo, personId: a.personId })) } : null;
 }
 
+/**
+ * Petugas kelompok yang masih draf hanya terlihat pengaturnya (penjadwal acara, penerbit kelompok itu) dan orang yang bertugas di kursi itu sendiri.
+ * Bagi pengatur, tiap kursi juga membawa jawaban bersedia dan apakah petugasnya punya akun; bagi petugas hanya jawabannya sendiri.
+ * Kursi yang ditolak petugasnya tidak lagi terlihat oleh petugas itu. Tanpa `viewer` (pemakaian internal) tidak ada yang disaring.
+ */
+async function viewStaff<D extends ReturnType<typeof toDto>>(e: EventFull, dto: D, viewer?: AuthUser): Promise<D & { canStaff: StaffGroup[] }> {
+  if (!viewer) return { ...dto, canStaff: [] };
+  const canStaff = await manageableGroups(viewer);
+  const seeAll = (g: StaffGroup) => can(viewer, "event.write") || canStaff.includes(g);
+  const accounts = await peopleWithAccount(e.tenantId, dto.seats.flatMap((s) => (s.person ? [s.person.id] : [])));
+  const resp = new Map(e.assignments.map((a) => [a.id, a.response as "ACCEPTED" | "DECLINED" | null]));
+  const seats = dto.seats.flatMap((s) => {
+    const mine = !!viewer.personId && s.person?.id === viewer.personId;
+    if (seeAll(s.group)) return [{ ...s, response: resp.get(s.id) ?? null, hasAccount: !!s.person && accounts.has(s.person.id) }];
+    if (staffPublished(e, s.group)) return [s];
+    if (mine && resp.get(s.id) !== "DECLINED") return [{ ...s, response: resp.get(s.id) ?? null }];
+    return [];
+  });
+  return { ...dto, seats, canStaff };
+}
+
 /** `viewer` menentukan apakah tautan online ikut terisi (hanya bila ia berhak); tanpa viewer tautan kosong. */
 export const getEvent = async (tenantId: string, id: string, viewer?: AuthUser) => {
   const e = await load(tenantId, id);
   const [names, pair, online, audience] = await Promise.all([creatorNames([e.createdById]), pairOf(tenantId, e), onlineView(tenantId, viewer, e, e.assignments.map((a) => a.personId)), audienceView(tenantId, e.audienceCommunityIds)]);
   const [nums, labels] = await Promise.all([rehearsalNumbers(tenantId, [e.id]), rehearsalTeamLabels(tenantId, e.rehearsals)]);
-  return { ...toDto(e, nums, labels, (r) => !!viewer && canReadResultNote(viewer, r, e.assignments)), online, audience, createdBy: (e.createdById && names.get(e.createdById)) || null, createdAt: e.createdAt.toISOString(), pair };
+  const dto = toDto(e, nums, labels, (r) => !!viewer && canReadResultNote(viewer, r, e.assignments));
+  return { ...(await viewStaff(e, dto, viewer)), online, audience, createdBy: (e.createdById && names.get(e.createdById)) || null, createdAt: e.createdAt.toISOString(), pair };
 };
 
 /** Kehadiran yang sudah tercatat untuk acara ini (null bila belum ada). Mode "jumlah": angka dan catatan; mode "per nama": jumlah yang hadir. */
@@ -432,6 +460,7 @@ async function onPair(pair: { title: string }, what: string, fn: () => Promise<u
 /** `alsoPair`: tim yang sama ikut ditambahkan di Ibadah Minggu pasangan. */
 export async function addTeam(u: AuthUser, eventId: string, teamTypeId: string, alsoPair = false) {
   const ev = await loadEditable(u.tenantId, eventId);
+  requireTeamAccess(u, teamTypeId); // Admin Tim hanya menambahkan timnya sendiri
   if (!(await prisma.teamType.count({ where: { id: teamTypeId, tenantId: u.tenantId, deletedAt: null, eventId: null } }))) throw notFound("Tim"); // tim tambahan hanya lewat "Tim khusus acara"
   if (await prisma.eventTeam.count({ where: { eventId, teamTypeId } })) throw conflict("Tim ini sudah ada di acara.");
   await prisma.eventTeam.create({ data: { eventId, teamTypeId } });
@@ -469,6 +498,7 @@ export async function removeTeam(u: AuthUser, eventId: string, teamTypeId: strin
   const ev = await loadEditable(u.tenantId, eventId);
   const tt = await prisma.teamType.findFirst({ where: { id: teamTypeId, tenantId: u.tenantId }, select: { id: true, name: true, eventId: true } });
   if (tt) await requireEbmEdit(u, tt); // tim EBM: Penjadwal hanya melihat
+  if (tt && !isEbmFixedTeam(tt)) requireTeamAccess(u, tt.id); // Admin Tim hanya menghapus timnya sendiri
   const seats = await prisma.eventAssignment.findMany({ where: { eventId, teamTypeId }, select: { id: true, ministryId: true, slotNo: true, personId: true } });
   await prisma.$transaction(async (tx) => {
     if (seats.length) await releaseBookings(tx, { assignmentId: { in: seats.map((s) => s.id) } });
@@ -531,6 +561,7 @@ async function requireSeatEdit(u: AuthUser, ev: { status: string }, team: { id: 
     return;
   }
   requirePermission(u, "event.write");
+  requireTeamAccess(u, team.id); // Admin Tim hanya mengubah posisi di timnya sendiri
 }
 
 export async function addSeats(u: AuthUser, eventId: string, b: z.infer<typeof seatBody>) {

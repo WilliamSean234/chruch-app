@@ -180,7 +180,7 @@ export async function reopenEvent(u: AuthUser, id: string) {
   await translateOverlap(() =>
     prisma.$transaction(async (tx) => {
       await bookRoom(tx, { tenantId: u.tenantId, roomId: e.roomId, startsAt: e.startsAt, endsAt: e.endsAt, sourceType: "EVENT", sourceId: id });
-      if (free.length) await tx.eventAssignment.updateMany({ where: { id: { in: free } }, data: { personId: null } });
+      if (free.length) await tx.eventAssignment.updateMany({ where: { id: { in: free } }, data: { personId: null, response: null, respondedAt: null } });
       if (keep.length) {
         await tx.booking.createMany({
           data: keep.map((k) => ({

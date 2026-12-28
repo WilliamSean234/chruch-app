@@ -13,6 +13,7 @@ import { openTitleSafe } from "./meetingCrypto";
 import { hm } from "./ui";
 import { activeMemberKeys } from "./groups";
 import { memberKey } from "./groupRules";
+import { publishedSeatWhere } from "./staffPublish";
 
 /**
  * Alert pribadi: tiap orang memasang sampai dua alert (mis. 30 menit sebelum) untuk jadwalnya sendiri: ibadah, latihan, rapat kelompok,
@@ -56,8 +57,8 @@ const byStart = (a: Member, b: Member) => a.startsAt.getTime() - b.startsAt.getT
 export async function resolveUnit(tenantId: string, personId: string, kind: AlertKind, targetId: string): Promise<Unit | null> {
   if (kind === "SERVICE") {
     const mine = (id: string) => prisma.event.findFirst({
-      where: { id, tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", assignments: { some: { personId } } },
-      select: { id: true, title: true, startsAt: true, templateId: true, room: { select: { name: true } }, assignments: { where: { personId }, select: { ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
+      where: { id, tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", assignments: { some: { personId, ...publishedSeatWhere } } },
+      select: { id: true, title: true, startsAt: true, templateId: true, room: { select: { name: true } }, assignments: { where: { personId, ...publishedSeatWhere }, select: { ministry: { select: { name: true, teamType: { select: { name: true, eventId: true } } } } } } },
     });
     const ev = await mine(targetId);
     if (!ev) return null;
@@ -76,8 +77,8 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
     if (!s) return null;
     // sesi kembar: jam dan ruangan sama, dari acara terbit yang mewajibkan saya hadir (Ibadah Minggu 1 dan 2 berbagi satu latihan)
     const twins = (await prisma.rehearsalSession.findMany({
-      where: { tenantId, deletedAt: null, roomId: s.roomId, startsAt: s.startsAt, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId } } } },
-      select: { id: true, participantIds: true, event: { select: { title: true, startsAt: true, assignments: { where: { personId }, select: { id: true } } } } },
+      where: { tenantId, deletedAt: null, roomId: s.roomId, startsAt: s.startsAt, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId, ...publishedSeatWhere } } } },
+      select: { id: true, participantIds: true, event: { select: { title: true, startsAt: true, assignments: { where: { personId, ...publishedSeatWhere }, select: { id: true } } } } },
     })).filter((t) => t.event.assignments.some((a) => inSession(t, a.id))); // hanya sesi yang mewajibkan saya
     if (!twins.length) return null;
     const evs = twins.map((t) => ({ id: t.id, title: t.event.title, startsAt: t.event.startsAt })).sort(byStart);
@@ -111,7 +112,7 @@ export async function resolveUnit(tenantId: string, personId: string, kind: Aler
 /** Bila orang ini juga bertugas di ibadah, jadwalnya diperlakukan sebagai ibadah (tugas), bukan acara komunitas. */
 async function effectiveKind(tenantId: string, personId: string, kind: AlertKind, targetId: string): Promise<AlertKind> {
   if (kind !== "COMMUNITY") return kind;
-  const seat = await prisma.eventAssignment.count({ where: { tenantId, eventId: targetId, personId } });
+  const seat = await prisma.eventAssignment.count({ where: { tenantId, eventId: targetId, personId, ...publishedSeatWhere } });
   return seat > 0 ? "SERVICE" : kind;
 }
 const unitOf = async (u: AuthUser, kind: AlertKind, targetId: string) => {
@@ -158,11 +159,11 @@ export async function setMyAlert(u: AuthUser, body: z.infer<typeof alertSetBody>
 async function upcomingTargets(tenantId: string, personId: string, kind: AlertKind, now: Date): Promise<string[]> {
   const take = 150;
   if (kind === "SERVICE") {
-    const r = await prisma.event.findMany({ where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: { gt: now }, assignments: { some: { personId } } }, select: { id: true }, orderBy: { startsAt: "asc" }, take });
+    const r = await prisma.event.findMany({ where: { tenantId, deletedAt: null, kind: "IBADAH", status: "PUBLISHED", startsAt: { gt: now }, assignments: { some: { personId, ...publishedSeatWhere } } }, select: { id: true }, orderBy: { startsAt: "asc" }, take });
     return r.map((x) => x.id);
   }
   if (kind === "REHEARSAL") {
-    const r = await prisma.rehearsalSession.findMany({ where: { tenantId, deletedAt: null, startsAt: { gt: now }, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId } } } }, select: { id: true, participantIds: true, event: { select: { assignments: { where: { personId }, select: { id: true } } } } }, orderBy: { startsAt: "asc" }, take });
+    const r = await prisma.rehearsalSession.findMany({ where: { tenantId, deletedAt: null, startsAt: { gt: now }, event: { deletedAt: null, status: "PUBLISHED", assignments: { some: { personId, ...publishedSeatWhere } } } }, select: { id: true, participantIds: true, event: { select: { assignments: { where: { personId, ...publishedSeatWhere }, select: { id: true } } } } }, orderBy: { startsAt: "asc" }, take });
     return r.filter((x) => x.event.assignments.some((a) => inSession(x, a.id))).map((x) => x.id);
   }
   if (kind === "MEETING") {

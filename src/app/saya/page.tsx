@@ -26,9 +26,9 @@ export default async function SayaPage({ searchParams }: { searchParams: Promise
     rows.push({
       key: `e-${it.eventId}`, kind: "SERVICE", eventId: it.eventId, title: it.title, colorKey: it.colorKey, startsAt: it.startsAt, endsAt: it.endsAt, room: it.room,
       role: it.role, status: it.status, rehearsalRequired: it.rehearsalRequired, canAttend: it.canAttend, attendanceMode: it.attendanceMode,
-      assignmentId: it.assignmentId, canSwap: it.canSwap, swap: it.swap,
+      assignmentId: it.assignmentId, canSwap: it.canSwap, swap: it.swap, staffDraft: it.staffDraft, response: it.response,
     });
-    for (const h of it.rehearsals) {
+    for (const h of it.staffDraft ? [] : it.rehearsals) { // latihan baru tampil setelah petugasnya terbit
       rows.push({
         key: `r-${h.id}`, kind: "REHEARSAL", sessionId: h.id, eventId: it.eventId, number: h.seq, teamLabel: h.teamLabel, rehKind: h.rehKind, participantIds: h.participantIds, resultNote: h.resultNote, canWriteResult: h.canWriteResult, title: rehearsalTitle(h.seq, it.title, it.startsAt, h.teamLabel, h.rehKind), startsAt: h.startsAt, endsAt: h.endsAt, room: h.room,
         role: it.role, status: it.status, rehearsalRequired: true, canAttend: false, attendanceMode: it.attendanceMode, note: h.note ?? undefined,

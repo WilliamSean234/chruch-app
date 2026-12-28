@@ -122,7 +122,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
   if (body.personId === null) {
     await prisma.$transaction(async (tx) => {
       await releaseBookings(tx, { assignmentId });
-      await tx.eventAssignment.update({ where: { id: assignmentId }, data: { personId: null } });
+      await tx.eventAssignment.update({ where: { id: assignmentId }, data: { personId: null, response: null, respondedAt: null } });
       if (seat.personId) await promoteOrphanOverrides(tx, u.tenantId, seat.personId, promoteIn);
     });
     announceSeat(seat, null, opts);
@@ -171,7 +171,7 @@ export async function assignCore(u: AuthUser, eventId: string, assignmentId: str
     () =>
       prisma.$transaction(async (tx) => {
         await releaseBookings(tx, { assignmentId });
-        await tx.eventAssignment.update({ where: { id: assignmentId }, data: { personId: person.id } });
+        await tx.eventAssignment.update({ where: { id: assignmentId }, data: { personId: person.id, response: seat.personId === person.id ? undefined : null, respondedAt: seat.personId === person.id ? undefined : null } });
         await tx.booking.createMany({
           data: ranges.map((r) => ({
             tenantId: u.tenantId, resourceType: "PERSON", resourceId: person.id, startsAt: r.startsAt, endsAt: r.endsAt,
