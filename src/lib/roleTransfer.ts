@@ -6,7 +6,6 @@ import { isSuperadmin, type AuthUser } from "./rbac";
 import { forgetLiveUser } from "./liveUser";
 import { LIMITS, rateLimit } from "./rateLimit";
 import { checkSecondFactor } from "./twoFactor";
-import { grantEbmAdmin, isEbmTeam } from "./ebmScheduler";
 import { syncTkiGroup } from "./tkiGroup";
 import { blockedByOwner } from "./ownerRules";
 import { audit } from "./audit";
@@ -32,7 +31,7 @@ export async function roleSummary(actor: AuthUser) {
     select: { id: true, email: true, isOwner: true, person: { select: { name: true } }, roles: { select: { role: { select: { code: true, isSuperadmin: true } }, teamType: { select: { name: true } } } } },
   });
   const stored = new Map((await prisma.role.findMany({ where: { tenantId: actor.tenantId }, select: { code: true, maxAccounts: true } })).map((r) => [r.code, r.maxAccounts]));
-  const codes = ROLE_CODES.filter((c) => sup || (c !== "SUPERADMIN" && c !== "PENGAWAS"));
+  const codes = ROLE_CODES.filter((c) => (sup || (c !== "SUPERADMIN" && c !== "PENGAWAS")) && (c !== "ADMIN_TIM" || users.some((u) => u.roles.some((r) => r.role.code === "ADMIN_TIM")))); // Admin Tim kini lewat jabatan: barisnya hilang bila tak ada pemegang role lama
   const roles = codes.map((code) => {
     const rows = users.filter((u) => u.roles.some((r) => r.role.code === code));
     const holders: Holder[] = rows.slice(0, HOLDERS_MAX).map((u) => ({
@@ -77,6 +76,7 @@ export async function transferRole(actor: AuthUser, b: z.infer<typeof transferBo
   const party = (u: NonNullable<typeof from>) => ({ id: u.id, isActive: u.isActive, isOwner: u.isOwner, isSuper: u.roles.some((r) => r.role.isSuperadmin), holds: u.roles.some((r) => r.role.code === b.role) });
   const verdict = transferVerdict(b.role, { id: actor.userId, isSuper: isSuperadmin(actor), isOwner: me.isOwner }, party(from), party(to));
   if (verdict) throw badRequest(verdict);
+  if (b.role === "ADMIN_TIM") throw badRequest("Admin Tim kini diberikan lewat jabatan di Kelompok, jadi tidak bisa dipindahkan antar akun.");
 
   if (isSuperRole) {
     await rateLimit(`role-transfer:${actor.userId}`, LIMITS.roleTransfer);
@@ -89,12 +89,10 @@ export async function transferRole(actor: AuthUser, b: z.infer<typeof transferBo
   }
 
   const teams = from.roles.filter((r) => r.role.code === b.role).map((r) => r.teamTypeId);
-  const ebmAdmin = !!to.personId && b.role === "ADMIN_TIM" && (await Promise.all(teams.map((t) => isEbmTeam(prisma, actor.tenantId, t)))).some(Boolean);
   await prisma.$transaction(async (tx) => {
     await tx.userRole.deleteMany({ where: { userId: from.id, roleId: role.id } });
     await tx.userRole.createMany({ data: teams.map((teamTypeId) => ({ userId: to.id, roleId: role.id, teamTypeId })), skipDuplicates: true });
     if (isSuperRole) await tx.user.update({ where: { id: from.id }, data: { sessionsValidFrom: new Date() } }); // akun asal langsung keluar dari semua sesi
-    if (ebmAdmin) await grantEbmAdmin(tx, actor.tenantId, to.personId!, actor.userId);
     if (b.role === "PENJADWAL" && to.personId) await syncTkiGroup(tx, actor.tenantId, { only: [to.personId], rejoin: true, userId: actor.userId });
   });
   forgetLiveUser(from.id);

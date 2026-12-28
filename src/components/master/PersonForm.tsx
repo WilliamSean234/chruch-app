@@ -221,13 +221,12 @@ function AccountSection({ person, teams, isSuper, onChanged }: { person: PersonD
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [issued, setIssued] = useState<{ email: string; password: string } | null>(null); // kata sandi yang baru dibuat/direset, untuk dicatat
-  const roles = ["NONE", ...(acc?.roleCodes?.includes("PENJADWAL") ? ["PENJADWAL"] : []), "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENULIS_RENUNGAN", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
+  const roles = ["NONE", ...(acc?.roleCodes?.includes("PENJADWAL") ? ["PENJADWAL"] : []), ...(acc?.roleCodes?.includes("ADMIN_TIM") ? ["ADMIN_TIM"] : []), "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENULIS_RENUNGAN", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
   const roleLabel = (c: string) => (c === "NONE" ? "Tanpa role (hanya melihat jadwal)" : ROLE_LABEL[c] ?? c);
   const accRoles = acc?.roleCodes ?? [];
   const roleText = accRoles.length ? accRoles.map((c) => ROLE_LABEL[c] ?? c).join(", ") : "Tanpa role (hanya melihat jadwal)";
   const lockedSuper = (accRoles.includes("SUPERADMIN") && !isSuper) || !!acc?.isOwner; // hanya Superadmin yang boleh mengubah akun Superadmin; akun utama hanya oleh pemiliknya (lewat Kelola akun)
   const teamName = (id: string | null | undefined) => teams.find((t) => t.id === id)?.name;
-  const isEbmTeam = role === "ADMIN_TIM" && /\bebm\b/i.test(teamName(teamId) ?? "");
   const roleBody = () => ({ roleCodes: role === "NONE" ? [] : [role], teamTypeId: role === "ADMIN_TIM" ? teamId || null : null });
 
   function open(m: "create" | "role" | "reset" | "email") {
@@ -281,9 +280,6 @@ function AccountSection({ person, teams, isSuper, onChanged }: { person: PersonD
         <Field label="Tim yang dikelola">
           <select className={inputCls} value={teamId} onChange={(e) => setTeamId(e.target.value)}><option value="">Pilih tim…</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
         </Field>
-      )}
-      {isEbmTeam && (
-        <p className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 py-3 text-xs font-medium leading-relaxed text-[var(--ink-2)]">Admin Tim EBM otomatis menjadi anggota kelompok EBM dengan jabatan Pengelola Kelompok (akses penuh): menjadwalkan rapat, menulis dan memfinalkan notulen, serta mengelola anggota kelompok.</p>
       )}
     </>
   );

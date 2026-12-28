@@ -200,7 +200,7 @@ type RoleInfo = { code: string; count: number; max: number | null; limitable: bo
 type RoleSummary = { roles: RoleInfo[]; viewerTwoFactor: boolean; canSetLimits: boolean };
 
 function RoleDialog({ acc, teams, isSuper, self, onClose, patch, onDone, onTransferred }: { acc: Acc; teams: Team[]; isSuper: boolean; self: boolean; onClose: () => void; patch: PatchFn; onDone: () => void; onTransferred: (message: string) => void }) {
-  const options = [...(acc.roleCodes.includes("PENJADWAL") ? ["PENJADWAL"] : []), "ADMIN_TIM", /* Penjadwal baru lewat jabatan Admin Tim di kelompok TKI; role lama tetap tampil bagi pemegangnya */ "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENULIS_RENUNGAN", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
+  const options = [...(acc.roleCodes.includes("PENJADWAL") ? ["PENJADWAL"] : []), /* Penjadwal dan Admin Tim kini lewat jabatan di Kelompok; role lama tetap tampil bagi pemegangnya */ ...(acc.roleCodes.includes("ADMIN_TIM") ? ["ADMIN_TIM"] : []), "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENULIS_RENUNGAN", "PETUGAS_ABSEN", "PELAYAN", ...(isSuper ? ["PENGAWAS", "SUPERADMIN"] : [])];
   const [sel, setSel] = useState<string[]>(acc.roleCodes);
   const [teamId, setTeamId] = useState(acc.teamTypeId ?? "");
   const [busy, setBusy] = useState(false);
@@ -218,7 +218,6 @@ function RoleDialog({ acc, teams, isSuper, self, onClose, patch, onDone, onTrans
   /** Penuh = ada batas, semua terpakai, dan akun ini belum memegangnya (yang sudah memegang tetap boleh mencabut). */
   const isFull = (c: string) => { const i = info(c); return !!i && i.max !== null && i.count >= i.max && !acc.roleCodes.includes(c); };
   const needTeam = sel.includes("ADMIN_TIM");
-  const isEbmTeam = needTeam && /\bebm\b/i.test(teams.find((t) => t.id === teamId)?.name ?? "");
   function pick(c: string) {
     setFocus(c); setXfer(null); setXError("");
     if (isFull(c)) return; // penuh: hanya menampilkan daftar pemegangnya
@@ -312,9 +311,6 @@ function RoleDialog({ acc, teams, isSuper, self, onClose, patch, onDone, onTrans
             <select className={inputCls} value={teamId} onChange={(e) => setTeamId(e.target.value)}><option value="">Pilih tim…</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
           </Field>
         )}
-        {isEbmTeam && (
-        <p className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 py-3 text-xs font-medium leading-relaxed text-[var(--ink-2)]">Admin Tim EBM otomatis menjadi anggota kelompok EBM dengan jabatan Pengelola Kelompok (akses penuh): menjadwalkan rapat, menulis dan memfinalkan notulen, serta mengelola anggota kelompok.</p>
-      )}
         {self && <p className="text-xs font-medium text-[var(--ink-2)]">Ini akun Anda sendiri: role Superadmin tidak bisa dicabut dari sini.</p>}
         {error && <p role="alert" className="rounded-xl bg-[#fdecec] px-3.5 py-2.5 text-sm font-semibold text-[#a12b2b]">{error}</p>}
       </div>

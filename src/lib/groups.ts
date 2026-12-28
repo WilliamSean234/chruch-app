@@ -5,7 +5,8 @@ import { badRequest, conflict, forbidden, notFound } from "./errors";
 import { can, isSuperadmin, teamScope, type AuthUser } from "./rbac";
 import { ministryCreateTeamIds } from "./teams";
 import { ADMIN_TEAMS, type AdminTeam } from "./teamAdmin";
-import { ensureTeamAdminPositions } from "./groupTeamAdmin";
+import { adminTeamsOfGroup, ensureTeamAdminPositions } from "./groupTeamAdmin";
+import { retireAdminTimRole } from "./adminTimRetire";
 import { retirePenjadwalRole } from "./penjadwalRetire";
 import { TKI_GROUP } from "./tkiGroup";
 import { ADMIN_TIM_CAPS, ADMIN_TIM_POSITION, elevatedChanged, isElevatedPosition, canEditGroupMembers, canManageGroupPositions, isAdminTimName, memberKey } from "./groupRules";
@@ -185,6 +186,7 @@ export async function getGroup(u: AuthUser, id: string) {
   if (!sa && !mine.isMember) throw notFound("Kelompok"); // bukan anggota: kelompok ini seolah tidak ada
   try { await prisma.$transaction((tx) => ensureTeamAdminPositions(tx, u.tenantId, g)); } catch (e) { console.error("ensureTeamAdminPositions", e); } // jabatan Admin Tim di TKI/EBM; gagal tidak menghalangi membuka kelompok
   if (TKI_GROUP.test(g.name.trim())) { try { await retirePenjadwalRole(u.tenantId); } catch (e) { console.error("retirePenjadwalRole", e); } } // role Penjadwal lama diganti jabatan
+  if (adminTeamsOfGroup(g.name).length) { try { await retireAdminTimRole(u.tenantId); } catch (e) { console.error("retireAdminTimRole", e); } } // role Admin Tim lama diganti jabatan
   const [positions, members] = await Promise.all([
     prisma.groupPosition.findMany({ where: { groupId: id, deletedAt: null }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.groupMember.findMany({

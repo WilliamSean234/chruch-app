@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adminTeamPermissions, canRetirePenjadwal, isAdminTeam, teamsOfKinds } from "../src/lib/teamAdmin";
+import { adminKindsOfRole, adminTeamPermissions, canRetirePenjadwal, isAdminTeam, teamsOfKinds } from "../src/lib/teamAdmin";
 import { isElevatedPosition } from "../src/lib/groupRules";
 
 const teams = [
@@ -40,4 +40,18 @@ test("Jabatan Admin Tim termasuk jabatan berhak khusus (hanya Pengelola Kelompok
 test("Role Penjadwal lama hanya dicabut dari pemegang jabatan Usher atau PAW", () => {
   assert.ok(canRetirePenjadwal(["USHER"])); assert.ok(canRetirePenjadwal(["PIMPINAN", "USHER"]));
   assert.ok(!canRetirePenjadwal([])); assert.ok(!canRetirePenjadwal(["EBM"]));
+});
+
+test("Role Admin Tim lama dipetakan ke jabatan sesuai timnya", () => {
+  assert.deepEqual(adminKindsOfRole([{ teamName: "Usher" }]), { kinds: ["USHER"], complete: true });
+  assert.deepEqual(adminKindsOfRole([{ teamName: "Penatalayan ibadah" }]), { kinds: ["PIMPINAN"], complete: true });
+  assert.deepEqual(adminKindsOfRole([{ teamName: "Tim pemusik" }]), { kinds: ["PIMPINAN"], complete: true });
+  assert.deepEqual(adminKindsOfRole([{ teamName: "Tim EBM" }]), { kinds: ["EBM"], complete: true });
+});
+
+test("Admin Tim semua tim mendapat ketiga jabatan; tim lain membuat role lama tetap", () => {
+  assert.deepEqual([...adminKindsOfRole([{ teamName: null }]).kinds].sort(), ["EBM", "PIMPINAN", "USHER"]);
+  assert.equal(adminKindsOfRole([{ teamName: "Tim publikasi" }]).complete, false);
+  assert.equal(adminKindsOfRole([{ teamName: "Usher" }, { teamName: "Tim publikasi" }]).complete, false);
+  assert.equal(adminKindsOfRole([]).complete, false);
 });

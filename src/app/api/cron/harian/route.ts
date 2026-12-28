@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { pruneNotificationLog, remindAttendance, remindAttendanceStaff, remindNewViolations, remindSetlistProposals, remindTomorrowMeetings, remindTomorrowOnline, remindTomorrowStaff, safely } from "@/lib/notifyJobs";
 import { remindTomorrowRoomLoans } from "@/lib/notifyRoom";
 import { pruneTransientData } from "@/lib/housekeeping";
+import { retireAdminTimRole } from "@/lib/adminTimRetire";
 import { retirePenjadwalRole } from "@/lib/penjadwalRetire";
 import { cronGuard } from "../auth";
 
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
       bersihLog: await safely("bersihLog", () => pruneNotificationLog(t.id)),
       bersihData: await safely("bersihData", () => pruneTransientData(t.id)),
       cabutPenjadwal: await safely("cabutPenjadwal", () => retirePenjadwalRole(t.id)),
+      cabutAdminTim: await safely("cabutAdminTim", () => retireAdminTimRole(t.id)),
     };
   }
   return NextResponse.json({ ok: true, hasil: out });

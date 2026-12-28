@@ -34,3 +34,24 @@ export function teamsOfKinds(teams: { id: string; name: string }[], held: Iterab
 
 /** Role Penjadwal lama boleh dicabut dari akun yang sudah memegang jabatan Admin Tim Usher atau PAW (haknya sudah diganti jabatan). */
 export const canRetirePenjadwal = (held: Iterable<AdminTeam>): boolean => [...held].some((k) => k === "USHER" || k === "PIMPINAN");
+
+/** Jabatan Admin Tim pengganti role Admin Tim lama untuk satu tim; null bila tim itu tidak punya jabatan pengganti (tim lain). */
+export function adminKindOfTeam(teamName: string): AdminTeam | null {
+  const k = teamKind(teamName);
+  return k === "USHER" ? "USHER" : k === "PIMPINAN" || k === "PEMUSIK" ? "PIMPINAN" : k === "EBM" ? "EBM" : null;
+}
+
+/**
+ * Jabatan yang menggantikan role Admin Tim lama milik satu akun (`teamName` null = Admin Tim semua tim).
+ * `complete` false bila ada tim yang tidak punya jabatan pengganti: role lama harus tetap, supaya hak atas tim itu tidak hilang.
+ */
+export function adminKindsOfRole(rows: { teamName: string | null }[]): { kinds: AdminTeam[]; complete: boolean } {
+  const kinds = new Set<AdminTeam>();
+  let complete = rows.length > 0;
+  for (const r of rows) {
+    if (r.teamName === null) { ADMIN_TEAMS.forEach((k) => kinds.add(k)); continue; }
+    const k = adminKindOfTeam(r.teamName);
+    if (k) kinds.add(k); else complete = false;
+  }
+  return { kinds: [...kinds], complete };
+}

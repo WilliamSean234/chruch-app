@@ -12,14 +12,13 @@ import { blockedByOwner, OWNER_MESSAGE } from "./ownerRules";
 import { nameKey } from "./names";
 import { pagingQuery, resolvePaging } from "./paging";
 import { membershipsOf } from "./groups";
-import { grantEbmAdmin, isEbmTeam } from "./ebmScheduler";
 import { syncTkiGroup } from "./tkiGroup";
 
 export const accountBody = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(8, "Kata sandi minimal 8 karakter").max(100),
   roleCodes: z.array(z.enum(["SUPERADMIN", "PENJADWAL", "ADMIN_TIM", "ADMIN_JEMAAT", "ADMIN_RUANGAN", "PENULIS_RENUNGAN", "PETUGAS_ABSEN", "PELAYAN", "PENGAWAS"])).default([]), // kosong = hanya bisa melihat kalender dan jadwal sendiri
-  teamTypeId: z.string().uuid().nullish(), // wajib bila ADMIN_TIM; Admin Tim EBM otomatis jadi Pengelola Kelompok di kelompok EBM (akses penuh)
+  teamTypeId: z.string().uuid().nullish(), // hanya untuk role Admin Tim lama yang masih dipegang; Admin Tim baru lewat jabatan di Kelompok
 });
 
 /** Buat akun login dan hubungkan ke Person. Satu orang paling banyak satu akun. */
@@ -29,7 +28,7 @@ export async function createAccountForPerson(
   own?: { passwordHash: string },
 ) {
   if ((b.roleCodes.includes("SUPERADMIN") || b.roleCodes.includes("PENGAWAS")) && !isSuperadmin(actor)) throw forbidden("Hanya Superadmin yang boleh membuat Superadmin atau Pengawas.");
-  if (b.roleCodes.includes("ADMIN_TIM") && !b.teamTypeId) throw badRequest("Pilih tim yang dikelola untuk Admin Tim.");
+  if (b.roleCodes.includes("ADMIN_TIM")) throw badRequest("Admin Tim kini diberikan lewat jabatan Admin Tim di Kelompok, bukan lewat role.");
   if (b.roleCodes.includes("SUPERADMIN")) await assertSuperadminSlot(actor.tenantId); // maksimal 2 Superadmin aktif
   await assertRoleSeats(actor.tenantId, b.roleCodes); // kursi role lain (diatur Superadmin utama)
 
@@ -42,8 +41,6 @@ export async function createAccountForPerson(
   }
   const roles = await prisma.role.findMany({ where: { tenantId: actor.tenantId, code: { in: b.roleCodes } } });
   if (roles.length !== new Set(b.roleCodes).size) throw badRequest("Role tidak ditemukan. Jalankan seed terlebih dahulu.");
-
-  const ebmAdmin = b.roleCodes.includes("ADMIN_TIM") && (await isEbmTeam(prisma, actor.tenantId, b.teamTypeId));
 
   const passwordHash = own?.passwordHash ?? (await bcrypt.hash(b.password, 10));
   try {
@@ -58,7 +55,6 @@ export async function createAccountForPerson(
           roles: { create: roles.map((r) => ({ roleId: r.id, teamTypeId: r.code === "ADMIN_TIM" ? b.teamTypeId! : null })) },
         },
       });
-      if (ebmAdmin) await grantEbmAdmin(tx, actor.tenantId, personId, actor.userId); // Admin Tim EBM: akses penuh di kelompok EBM
       if (b.roleCodes.includes("PENJADWAL")) await syncTkiGroup(tx, actor.tenantId, { only: [personId], rejoin: true, userId: actor.userId }); // Penjadwal otomatis anggota TKI
       return created;
     });
@@ -100,6 +96,7 @@ export async function updateAccount(actor: AuthUser, target: string | { userId: 
   const targetIsSuper = user.roles.some((r) => r.role.isSuperadmin);
   if (targetIsSuper && !isSuperadmin(actor)) throw forbidden("Akun Superadmin hanya bisa diubah oleh Superadmin.");
   if ((b.roleCodes?.includes("SUPERADMIN") || b.roleCodes?.includes("PENGAWAS")) && !isSuperadmin(actor)) throw forbidden("Hanya Superadmin yang boleh memberi role Superadmin atau Pengawas.");
+  if (b.roleCodes?.includes("ADMIN_TIM") && !user.roles.some((r) => r.role.code === "ADMIN_TIM")) throw badRequest("Admin Tim kini diberikan lewat jabatan Admin Tim di Kelompok, bukan lewat role."); // role lama hanya boleh dipertahankan, tidak diberikan lagi
   if (b.roleCodes?.includes("ADMIN_TIM") && !b.teamTypeId) throw badRequest("Pilih tim yang dikelola untuk Admin Tim.");
 
   // Batas jumlah Superadmin aktif: berlaku bila perubahan ini menjadikan akun ini Superadmin aktif (baru diberi role, atau diaktifkan kembali).
@@ -145,7 +142,6 @@ export async function updateAccount(actor: AuthUser, target: string | { userId: 
     roleRows = roles.map((r) => ({ roleId: r.id, teamTypeId: r.code === "ADMIN_TIM" ? b.teamTypeId! : null }));
   }
 
-  const ebmAdmin = !!user.personId && !!b.roleCodes?.includes("ADMIN_TIM") && (await isEbmTeam(prisma, actor.tenantId, b.teamTypeId));
   try {
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data });
@@ -153,7 +149,6 @@ export async function updateAccount(actor: AuthUser, target: string | { userId: 
       await tx.userRole.deleteMany({ where: { userId: user.id } });
       await tx.userRole.createMany({ data: roleRows.map((r) => ({ userId: user.id, ...r })) });
     }
-    if (ebmAdmin) await grantEbmAdmin(tx, actor.tenantId, user.personId!, actor.userId); // Admin Tim EBM: akses penuh di kelompok EBM
     if (user.personId && b.roleCodes?.includes("PENJADWAL")) await syncTkiGroup(tx, actor.tenantId, { only: [user.personId], rejoin: true, userId: actor.userId });
   });
   } catch (e) {

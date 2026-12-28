@@ -211,7 +211,7 @@ function ApproveDialog({ req, isSuper, canCreatePerson, onClose, onDone }: { req
           </div>
         )}
 
-        <Field label="Akses akun" hint={roleList.find((r) => r.code === role)?.hint + (isSuper ? " Role lain (Admin Tim, Superadmin) diatur nanti di Kelola akun." : " Role lain diatur Superadmin.")}>
+        <Field label="Akses akun" hint={roleList.find((r) => r.code === role)?.hint + (isSuper ? " Role Superadmin diatur nanti di Kelola akun; Admin Tim lewat jabatan di Kelompok." : " Role lain diatur Superadmin; Admin Tim lewat jabatan di Kelompok.")}>
           <select value={role} onChange={(e) => setRole(e.target.value)} className={inputCls}>
             {roleList.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
           </select>
