@@ -917,38 +917,14 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
             <div className="mt-3 flex flex-col gap-2.5">
               {reh?.sessions.length === 0 && <p className="text-sm text-[var(--ink-2)]">Belum ada sesi latihan.</p>}
               {reh?.sessions.map((s) => rf.open && rf.editId === s.id ? <div key={s.id}>{rehForm}</div> : (
-                <div key={s.id} className="flex items-center gap-3 rounded-xl bg-[var(--bg)] p-2.5">
+                <div key={s.id} className="rounded-xl bg-[var(--bg)] p-2.5">
+                  <div className="flex items-center gap-3">
                   <div className="grid h-12 w-11 flex-none place-items-center rounded-lg bg-white text-center text-[10px] font-bold leading-tight text-[var(--ink-2)]" aria-hidden="true">
                     <span>{WEEKDAYS[new Date(`${ymd(s.startsAt)}T00:00:00Z`).getUTCDay()]}<br /><span className="text-[17px] font-extrabold text-[var(--ink)]">{ymd(s.startsAt).slice(8)}</span></span>
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col leading-tight">
                     <span className="text-sm font-bold">{isGladiKind(s.kind) ? kindName(s.kind) : `Latihan ke-${s.seq}`}{d && !(new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime()) && <span className="ml-2 whitespace-nowrap rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[11px] font-extrabold text-[var(--primary-ink)]">{hMinus(ymd(s.startsAt), ymd(d.startsAt))}</span>}{d && new Date(s.startsAt).getTime() >= new Date(d.startsAt).getTime() && <span className="ml-2 rounded-md bg-[#FDECEC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A12B2B]">Sesudah ibadah, ubah</span>}</span>
                     <span className="text-xs font-semibold text-[var(--ink-2)]">{dayShort(s.startsAt)} · {hm(s.startsAt)}–{hm(s.endsAt)} · {s.room.external ? `Di luar gereja: ${s.room.name}` : s.room.name}</span>
-                    {(() => {
-                      const groups = sessionGroups(s);
-                      if (!groups.length) return <span className="text-xs font-semibold text-[var(--ink-2)]">Tidak ada peserta wajib</span>;
-                      const open = openSess.has(s.id);
-                      return (
-                        <>
-                          <button type="button" aria-expanded={open} onClick={() => setOpenSess((o) => { const n = new Set(o); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} className="mt-1 flex flex-wrap items-center gap-1.5 self-start text-left">
-                            {groups.map((g) => <span key={g.id} className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-[11.5px] font-bold" style={{ background: g.tone.bg, color: g.tone.fg }}>{g.name}</span>)}
-                            <span aria-hidden="true" className={`text-[11px] text-[var(--ink-2)] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
-                          </button>
-                          {open && (
-                            <div className="mt-2 flex flex-col gap-2">
-                              {groups.map((g) => (
-                                <div key={g.id} className="flex flex-col gap-1 rounded-lg bg-white p-2" style={{ borderLeft: `4px solid ${g.tone.dot}` }}>
-                                  <span className="text-[11.5px] font-extrabold" style={{ color: g.tone.fg }}>{g.name}</span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {g.people.map((p) => <span key={p.assignmentId} className="rounded-full px-2.5 py-[3px] text-xs font-semibold" style={{ background: g.tone.bg, color: g.tone.fg }}>{p.person.name}{p.label ? <span className="opacity-70"> · {p.label}</span> : null}</span>)}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      );
-                    })()}
                     {s.shared && d?.pair && <span className="text-xs font-semibold text-[#1B6B34]">Juga berlaku untuk {d.pair.title}</span>}
                     {s.note && <span className="truncate text-xs text-[var(--ink-2)]">{s.note}</span>}
                     {resNote?.id === s.id ? (
@@ -964,6 +940,38 @@ export default function EventEditor({ eventId, perms }: { eventId: string; perms
                   {perms.rehearsal && editable && (
                     <div className="self-start"><RowActions onEdit={() => openRehearsal(s)} onDelete={() => delRehearsal(s.id)} editLabel={isGladiKind(s.kind) ? `Ubah ${kindName(s.kind).toLowerCase()}` : `Ubah latihan ke-${s.seq}`} deleteLabel={isGladiKind(s.kind) ? `Hapus ${kindName(s.kind).toLowerCase()}` : `Hapus latihan ke-${s.seq}`} /></div>
                   )}
+                  </div>
+                  {(() => {
+                    const groups = sessionGroups(s);
+                    if (!groups.length) return null;
+                    const open = openSess.has(s.id);
+                    return (
+                      <div className="mt-2">
+                        <button type="button" aria-expanded={open} onClick={() => setOpenSess((o) => { const n = new Set(o); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} className="flex w-full items-center gap-2 rounded-lg bg-white px-3 py-2 text-left">
+                          <span className="flex flex-none">{groups.map((g, i) => <span key={g.id} className="h-3.5 w-3.5 rounded-full border-2 border-white" style={{ background: g.tone.dot, marginLeft: i ? -4 : 0 }} />)}</span>
+                          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--ink-2)]">{groups.map((g) => g.name).join(" · ")}</span>
+                          <span aria-hidden="true" className={`text-[13px] text-[var(--ink-2)] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+                        </button>
+                        {open && (
+                          <div className="mt-1.5 flex flex-col gap-1.5">
+                            {groups.map((g) => (
+                              <div key={g.id} className="flex overflow-hidden rounded-lg bg-white">
+                                <div className="w-[92px] flex-none px-2.5 py-2 text-xs font-extrabold leading-snug" style={{ background: g.tone.bg, color: g.tone.fg }}>{g.name}</div>
+                                <div className="min-w-0 flex-1 px-2.5 py-1.5 text-[12.5px]">
+                                  {g.people.map((p) => (
+                                    <div key={p.assignmentId} className="flex items-baseline justify-between gap-2 border-b border-[var(--line)] py-1 last:border-b-0">
+                                      <span className="min-w-0 break-words font-semibold">{p.person.name}</span>
+                                      {p.label && <span className="flex-none text-[11.5px] text-[var(--ink-2)]">{p.label}</span>}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>
