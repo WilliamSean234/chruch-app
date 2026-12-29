@@ -9,7 +9,7 @@ import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { ageFrom, nameKey } from "./names";
 import { assertCanDeactivate } from "./accountGuards";
 import { forgetLiveUser } from "./liveUser";
-import { can, requirePermission, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
+import { can, isSuperadmin, requirePermission, requireTeamAccess, teamScope, type AuthUser } from "./rbac";
 import { membershipsOf } from "./groups";
 import { ebmGroupPromptFor, syncEbmGroup } from "./ebmGroup";
 import { teamKind } from "./seatRules";
@@ -58,14 +58,18 @@ const include = {
 
 type PersonFull = Prisma.PersonGetPayload<{ include: typeof include }>;
 
+/** Tanggal lahir lengkap hanya untuk Superadmin dan Admin Jemaat (izin person.manage). Admin Tim melihat nama, usia, dan kontak saja. */
+export const canSeeBirth = (u: AuthUser): boolean => isSuperadmin(u) || can(u, "person.manage");
+
 /** `online` (id akun yang sedang online) hanya diisi untuk daftar orang; di tempat lain status online tidak ikut dikirim. */
-export const toDto = (p: PersonFull, online?: Set<string>) => ({
+export const toDto = (p: PersonFull, online?: Set<string>, hideBirth = false) => ({
   id: p.id,
   name: p.name,
   title: p.title,
   nickname: p.nickname,
   aliases: p.aliases,
-  birthDate: p.birthDate ? p.birthDate.toISOString().slice(0, 10) : null,
+  birthDate: !hideBirth && p.birthDate ? p.birthDate.toISOString().slice(0, 10) : null,
+  ...(hideBirth ? { birthHidden: true } : {}),
   age: ageFrom(p.birthDate),
   gender: p.gender,
   origin: p.origin,
@@ -104,7 +108,7 @@ export async function checkRefs(tenantId: string, b: PersonInput) {
   }
 }
 
-export async function checkDuplicate(tenantId: string, key: string, b: PersonInput, selfId?: string) {
+export async function checkDuplicate(tenantId: string, key: string, b: PersonInput, selfId?: string, showBirth = true) {
   if (b.confirmDuplicate) return;
   const same = await prisma.person.findMany({
     where: { tenantId, nameKey: key, deletedAt: null, ...(selfId ? { id: { not: selfId } } : {}) },
@@ -113,7 +117,7 @@ export async function checkDuplicate(tenantId: string, key: string, b: PersonInp
   });
   if (same.length) {
     throw new ApiError(409, "DUPLICATE_PERSON", `Sudah ada orang dengan nama mirip: ${same.map((s) => s.name).join(", ")}. Pakai data yang ada, atau kirim confirmDuplicate=true bila memang orang lain.`, {
-      matches: same.map((s) => ({ id: s.id, name: s.name, birthDate: s.birthDate?.toISOString().slice(0, 10) ?? null, position: s.position.name })),
+      matches: same.map((s) => ({ id: s.id, name: s.name, birthDate: showBirth ? s.birthDate?.toISOString().slice(0, 10) ?? null : null, position: s.position.name })),
     });
   }
 }
@@ -188,13 +192,13 @@ export async function listPersons(u: AuthUser, q: PersonListQuery) {
   // kelompok + jabatan disertakan untuk yang berhak mengelola data orang
   const mem = seesGroups ? await membershipsOf(u.tenantId, rows.map((r) => r.id)) : null;
   const online = seesGroups ? await onlineAmong(rows.flatMap((r) => (r.user ? [r.user.id] : []))) : undefined; // titik hijau hanya untuk yang berhak melihat tabel Orang
-  return pageOf(rows.map((r) => ({ ...toDto(r, online), ...(mem ? { memberships: mem.get(r.id) ?? [] } : {}) })), total, pg);
+  return pageOf(rows.map((r) => ({ ...toDto(r, online, !canSeeBirth(u)), ...(mem ? { memberships: mem.get(r.id) ?? [] } : {}) })), total, pg);
 }
 
-export async function getPerson(tenantId: string, id: string) {
+export async function getPerson(tenantId: string, id: string, hideBirth = false) {
   const p = await prisma.person.findFirst({ where: { id, tenantId, deletedAt: null }, include });
   if (!p) throw notFound("Orang");
-  return toDto(p);
+  return toDto(p, undefined, hideBirth);
 }
 
 export async function createPerson(u: AuthUser, b: PersonInput) {
@@ -236,7 +240,7 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
   if (!cur) throw notFound("Orang");
   await checkRefs(u.tenantId, b);
   const key = nameKey(b.name);
-  if (key !== cur.nameKey) await checkDuplicate(u.tenantId, key, b, id);
+  if (key !== cur.nameKey) await checkDuplicate(u.tenantId, key, b, id, canSeeBirth(u));
 
   const before = new Set(cur.ministries.map((m) => m.ministryId));
   const after = new Set(b.ministryIds);
@@ -255,7 +259,7 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
         title: b.title ?? null,
         ...(b.nickname !== undefined ? { nickname: b.nickname || null } : {}),
         ...(b.aliases !== undefined ? { aliases: cleanAliases(b.aliases) } : {}),
-        birthDate: b.birthDate ? new Date(`${b.birthDate}T00:00:00.000Z`) : null,
+        ...(canSeeBirth(u) ? { birthDate: b.birthDate ? new Date(`${b.birthDate}T00:00:00.000Z`) : null } : {}), // yang tidak boleh melihatnya juga tidak mengubahnya
         gender: b.gender,
         positionId: positionIdsOf(b)[0]!,
         extraPositions: { create: positionIdsOf(b).slice(1).map((positionId) => ({ positionId })) },
@@ -271,7 +275,7 @@ export async function updatePerson(u: AuthUser, id: string, b: PersonInput) {
     await syncGroupsForPositionChange(tx, u.tenantId, id, [cur.positionId, ...cur.extraPositions.map((x) => x.positionId)], positionIdsOf(b), u.userId); // posisi gereja berubah: kelompok yang terhubung ikut
     return updated;
   });
-  return toDto(p);
+  return toDto(p, undefined, !canSeeBirth(u));
 }
 
 export const ministryChangeBody = z
@@ -318,7 +322,7 @@ export async function changePersonMinistries(u: AuthUser, id: string, b: Ministr
     if (add.length && b.ebmGroup === "join") await syncEbmGroup(tx, u.tenantId, { only: [id], rejoin: true, userId: u.userId }); // atas persetujuan: masuk kelompok EBM
     return tx.person.findFirstOrThrow({ where: { id }, include });
   });
-  return toDto(p);
+  return toDto(p, undefined, !canSeeBirth(u));
 }
 
 export async function deletePerson(tenantId: string, id: string, actorUserId?: string) {

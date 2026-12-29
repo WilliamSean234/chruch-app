@@ -10,7 +10,7 @@ import { ROLE_LABEL } from "@/lib/ui";
 export type Opt = { id: string; name: string; groupName?: string | null }; // groupName: untuk posisi, kelompok rapat yang terhubung
 export type Team = { id: string; name: string; isCommittee?: boolean; ministries: Opt[] };
 export type PersonDto = {
-  id: string; name: string; title: string | null; nickname?: string | null; aliases?: string[]; birthDate: string | null; age: number | null; gender: "L" | "P"; origin: "DALAM" | "LUAR"; originChurch: string | null;
+  id: string; name: string; title: string | null; nickname?: string | null; aliases?: string[]; birthDate: string | null; /** true = tanggal lahir tidak dikirim ke akun ini */ birthHidden?: boolean; age: number | null; gender: "L" | "P"; origin: "DALAM" | "LUAR"; originChurch: string | null;
   position: Opt; /** semua posisi di gereja, yang utama lebih dulu */ positions?: Opt[]; cgGroup: Opt | null; communities: Opt[]; ministries: { id: string; name: string; teamTypeId: string; teamName: string }[];
   account: { email: string; isActive: boolean; isOwner?: boolean; online?: boolean; mustChangePassword?: boolean; roleCodes?: string[]; teamTypeId?: string | null } | null;
   /** Kelompok rapat + jabatan; hanya dikirim server untuk Superadmin. */
@@ -64,8 +64,8 @@ export const draftBody = (d: PersonDraft, isEdit: boolean, confirmDuplicate?: bo
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 /** Semua isian data orang (tanpa akun login). `compact`: untuk panel sempit, kolomnya lebih sedikit. */
-export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact, autoFocusName }: {
-  draft: PersonDraft; onChange: (patch: Partial<PersonDraft>) => void; lookups: Lookups; scope: string[] | null; isEdit: boolean; compact?: boolean; autoFocusName?: boolean;
+export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact, autoFocusName, hideBirth }: {
+  draft: PersonDraft; onChange: (patch: Partial<PersonDraft>) => void; lookups: Lookups; scope: string[] | null; isEdit: boolean; compact?: boolean; autoFocusName?: boolean; /** tanggal lahir tidak dikirim ke akun ini */ hideBirth?: boolean;
 }) {
   const teamOpen = (teamId: string) => scope === null || scope.includes(teamId);
   const three = compact ? "sm:grid-cols-2" : "sm:grid-cols-3";
@@ -85,7 +85,7 @@ export function PersonFields({ draft, onChange, lookups, scope, isEdit, compact,
             <option value="">Pilih…</option><option value="L">Laki-laki</option><option value="P">Perempuan</option>
           </select>
         </Field>
-        <Field label="Tanggal lahir"><input type="date" className={inputCls} value={draft.birth} onChange={(e) => onChange({ birth: e.target.value })} /></Field>
+        {!hideBirth && <Field label="Tanggal lahir"><input type="date" className={inputCls} value={draft.birth} onChange={(e) => onChange({ birth: e.target.value })} /></Field>}
         <fieldset className="col-span-full flex flex-col gap-2">
           <legend className="mb-1 text-[13px] font-bold">Posisi di gereja <span className="font-medium text-[var(--ink-2)]">(boleh lebih dari satu, mis. Pembina dan Hamba Tuhan)</span></legend>
           <div className="flex flex-wrap gap-2">
@@ -184,7 +184,7 @@ export default function PersonForm({ person, lookups, scope, canAccount, isSuper
       </>
     }>
       <div className="flex flex-col gap-5">
-        <PersonFields draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} lookups={lookups} scope={scope} isEdit={!!person} autoFocusName={!person} />
+        <PersonFields draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} lookups={lookups} scope={scope} isEdit={!!person} autoFocusName={!person} hideBirth={person?.birthHidden} />
 
         {error && <p className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]" role="alert">{error}</p>}
         {dups.length > 0 && (

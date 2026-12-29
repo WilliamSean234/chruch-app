@@ -167,7 +167,7 @@ function BulkItem({ person, lookups, scope, open, onToggle, onReveal, onRemove, 
 
       {open && (
         <div className="flex flex-col gap-4 border-t border-[var(--line-2)] px-4 py-4">
-          <PersonFields draft={draft} onChange={edit} lookups={lookups} scope={scope} isEdit compact />
+          <PersonFields draft={draft} onChange={edit} lookups={lookups} scope={scope} isEdit compact hideBirth={scope !== null} />
           {status.state === "error" && <p role="alert" className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-3.5 py-2.5 text-sm font-semibold text-[#9B1C1C]">{status.message}</p>}
           {dups.length > 0 && (
             <div className="flex flex-col gap-1.5">

@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import type { AuthUser } from "./rbac";
-import { LIVE_MAX, LIVE_TTL_MS, sessionRevoked } from "./sessionRules";
+import { LIVE_MAX, LIVE_TTL_MS, sessionRevoked, sessionTooOld } from "./sessionRules";
 import { heldAdminTeams } from "./groupTeamAdmin";
 import { adminTeamPermissions, teamsOfKinds } from "./teamAdmin";
 
@@ -56,5 +56,8 @@ export async function liveUser(claims: AuthUser): Promise<AuthUser | null> {
   const live = hit.live;
   if (!live || live.tenantId !== claims.tenantId) return null;
   if (sessionRevoked(claims.authAt, live.validFrom)) return null;
+  // akun yang membuka data pribadi jemaat (Superadmin, Orang & pelayanan) masuk lagi tiap 7 hari
+  const privileged = live.roles.some((r) => r.isSuperadmin) || live.permissions.includes("person.write") || live.permissions.includes("person.manage");
+  if (sessionTooOld(claims.authAt, now, privileged)) return null;
   return { userId: live.userId, tenantId: live.tenantId, personId: live.personId, roles: live.roles, permissions: live.permissions, mustChangePassword: live.mustChangePassword };
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { forbidden, handle } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
 import { can, isSuperadmin, requireManagePeople, requirePermission } from "@/lib/rbac";
-import { deletePerson, getPerson, personBody, updatePerson } from "@/lib/persons";
+import { canSeeBirth, deletePerson, getPerson, personBody, updatePerson } from "@/lib/persons";
 import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireUser(req);
   requirePermission(u, "calendar.read");
-  const p = await getPerson(u.tenantId, (await params).id);
+  const p = await getPerson(u.tenantId, (await params).id, !canSeeBirth(u));
   if (!can(u, "person.write")) return NextResponse.json({ id: p.id, name: p.name, title: p.title }); // data pribadi hanya untuk pengelola
   return NextResponse.json(p);
 });

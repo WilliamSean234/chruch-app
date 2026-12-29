@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sessionRevoked } from "../src/lib/sessionRules";
+import { sessionRevoked, sessionTooOld } from "../src/lib/sessionRules";
 
 test("tanpa waktu cabut, sesi apa pun masih berlaku (termasuk sesi lama tanpa cap waktu)", () => {
   assert.equal(sessionRevoked(undefined, null), false);
@@ -20,4 +20,12 @@ test("sesi yang dibuat setelah (atau tepat saat) kata sandi diganti tetap berlak
 
 test("sesi lama tanpa cap waktu dicabut begitu waktu cabut terisi", () => {
   assert.equal(sessionRevoked(undefined, new Date(5_000)), true);
+});
+
+test("akun berdata pribadi masuk lagi setelah 7 hari, akun biasa tidak", () => {
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(sessionTooOld(0, 6 * day, true), false);
+  assert.equal(sessionTooOld(0, 8 * day, true), true);
+  assert.equal(sessionTooOld(0, 8 * day, false), false);
+  assert.equal(sessionTooOld(undefined, 99 * day, true), false);
 });

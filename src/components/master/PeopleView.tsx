@@ -390,7 +390,7 @@ function PersonDetail({ person: p, online, bare, canAccount, teams, cgs, scope, 
       </div>
       <div className="flex flex-col">
         {row("Posisi", allPositions(p).map((x) => x.name).join(", "))}
-        {row("Tanggal lahir", birthText(p.birthDate))}
+        {!p.birthHidden && row("Tanggal lahir", birthText(p.birthDate))}
         {row("Jenis kelamin", p.gender === "L" ? "Laki-laki" : "Perempuan")}
         {row("Kelompok CG", p.cgGroup?.name ?? "—")}
         {p.cgGroup && row("Leader CG", myLeaders.length ? myLeaders.map(who).join(", ") : "—")}
