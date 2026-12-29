@@ -41,6 +41,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [scope, setScope] = useState<"ONE" | "FOLLOWING">("ONE");
+  const [notifyCancel, setNotifyCancel] = useState(true);
   const [lt, setLt] = useState("");
   const [lu, setLu] = useState("");
   const [linkErr, setLinkErr] = useState("");
@@ -91,7 +92,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
   };
   const cancel = async () => {
     setBusy(true); setError("");
-    const r = await callApi("POST", `/api/v1/meetings/${m.id}/cancel`, { reason: reason.trim(), scope });
+    const r = await callApi("POST", `/api/v1/meetings/${m.id}/cancel`, { reason: reason.trim(), scope, notify: notifyCancel });
     setBusy(false);
     if (r.ok) { setCancelOpen(false); router.refresh(); } else setError(errMsg(r.data));
   };
@@ -253,6 +254,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
               </div>
             )}
             <Field label="Alasan pembatalan"><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className={inputCls} autoFocus /></Field>
+            <label className="flex items-center gap-2.5 text-sm font-semibold"><input type="checkbox" checked={notifyCancel} onChange={(e) => setNotifyCancel(e.target.checked)} className="size-[18px] accent-[var(--primary)]" />Beri tahu peserta</label>
             {error && <p role="alert" className="text-sm font-semibold text-[#9b1c1c]">{error}</p>}
           </div>
         </Modal>

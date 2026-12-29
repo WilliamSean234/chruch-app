@@ -14,6 +14,7 @@ import { pageOf, pagingQuery, resolvePaging } from "./paging";
 import { eventYears } from "./years";
 import { randomUUID } from "node:crypto";
 import { openGuest, openMeetingRow, openNote, openOnlineUrl, openSpeaker, openTheme, openTitleSafe, sealGuest, sealLink, sealNote, sealReason, sealTheme, sealTitle } from "./meetingCrypto";
+import { announceMeetingCancelled, announceMeetingChanged, announceMeetingCreated, announceMeetingSeries } from "./meetingNotify";
 import { ensureOnlineRoom, NOT_ONLINE, onlineFields, prepareOnline } from "./online";
 import { describeFirst, expandDates, MAX_OCCURRENCES, PATTERNS, patternText, type Pattern } from "./recurrence";
 
@@ -81,6 +82,7 @@ export const meetingCreateBody = z.object({
   links: z.array(linkBody).max(20).default([]),
   invite: inviteBody.default({ mode: "ALL", personIds: [], guests: [] }),
   repeat: repeatBody.optional(),
+  notify: z.boolean().default(true), // beri tahu peserta yang punya akun
 });
 
 export const meetingUpdateBody = z.object({
@@ -95,12 +97,14 @@ export const meetingUpdateBody = z.object({
   showAttendees: z.boolean().optional(),
   fullMeeting: z.boolean().optional(),
   calendarAudience: z.enum(AUDIENCES).optional(),
+  notify: z.boolean().default(true), // hanya terkirim bila jam, tanggal, atau tempat berubah
 });
 
 export const cancelBody = z.object({
   reason: z.string().trim().min(1, "Isi alasan pembatalan").max(300),
   /** Rapat berulang: ONE = rapat ini saja, FOLLOWING = rapat ini dan semua yang berikutnya dalam seri. */
   scope: z.enum(["ONE", "FOLLOWING"]).default("ONE"),
+  notify: z.boolean().default(true),
 });
 
 /**
@@ -480,6 +484,7 @@ export async function createMeeting(u: AuthUser, b: z.infer<typeof meetingCreate
     }),
   "Ruangan sudah dipakai pada jam itu. Pilih ruangan atau jam lain.");
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.create", entity: "Event", entityId: created.id, payload: { number, group: group.name, startsAt: startsAt.toISOString(), online, fullMeeting: b.fullMeeting, audience: b.calendarAudience, onBehalf: !a.caps.isMember, invited: invitees.length, guests: guests.length } });
+  if (b.notify && !opts.seriesId) announceMeetingCreated(u.tenantId, u.userId, group.name, created);
   return getMeeting(u, created.id);
 }
 
@@ -529,18 +534,20 @@ export async function updateMeeting(u: AuthUser, id: string, b: z.infer<typeof m
   "Ruangan sudah dipakai pada jam itu. Pilih ruangan atau jam lain.");
   // tautan, tema, dan nama pembicara tidak pernah dicatat di log; hanya bahwa rapat jadi online / berubah
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.update", entity: "Event", entityId: id, payload: { ...b, title: undefined, titleChanged: b.title !== undefined, onlineUrl: undefined, speakerName: undefined, speakerPersonId: undefined, theme: undefined, themeChanged: b.theme !== undefined, onlineLinkChanged: b.onlineUrl !== undefined, onlineReminder: undefined, reminderChanged: b.onlineReminder !== undefined, speakerChanged: b.speakerPersonId !== undefined || b.speakerName !== undefined } }); // isi judul tidak dicatat di log
+  if (b.notify && (timeChanged || roomChanged || willBeOnline !== cur.isOnline)) announceMeetingChanged(u.tenantId, u.userId, cur.group.name, { id, startsAt, endsAt }, timeChanged, willBeOnline ? "online" : roomId);
   return getMeeting(u, id);
 }
 
-export async function cancelMeeting(u: AuthUser, id: string, reason: string, scope: "ONE" | "FOLLOWING" = "ONE") {
+export async function cancelMeeting(u: AuthUser, id: string, reason: string, scope: "ONE" | "FOLLOWING" = "ONE", notify = true) {
   const cur = await loadMeeting(u, id);
   const a = await accessTo(u, cur.group.id);
   if (!a.canManage) throw forbidden("Anda tidak punya hak membatalkan rapat ini.");
   if (cur.status === "CANCELLED") throw conflict("Rapat ini sudah dibatalkan.");
   // "ini dan seterusnya": rapat ini + semua rapat berikutnya dalam seri yang belum dibatalkan
-  const ids = scope === "FOLLOWING" && cur.seriesId
-    ? (await prisma.event.findMany({ where: { seriesId: cur.seriesId, deletedAt: null, status: { not: "CANCELLED" }, startsAt: { gte: cur.startsAt } }, select: { id: true } })).map((x) => x.id)
-    : [id];
+  const targets: { id: string; startsAt: Date; endsAt: Date }[] = scope === "FOLLOWING" && cur.seriesId
+    ? await prisma.event.findMany({ where: { seriesId: cur.seriesId, deletedAt: null, status: { not: "CANCELLED" }, startsAt: { gte: cur.startsAt } }, select: { id: true, startsAt: true, endsAt: true } })
+    : [{ id, startsAt: cur.startsAt, endsAt: cur.endsAt }];
+  const ids = targets.map((x) => x.id);
   await prisma.$transaction(async (tx) => {
     for (const eid of ids) {
       await tx.event.update({ where: { id: eid }, data: { status: "CANCELLED", cancelReason: sealReason(eid, reason) } });
@@ -548,6 +555,7 @@ export async function cancelMeeting(u: AuthUser, id: string, reason: string, sco
     }
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.cancel", entity: "Event", entityId: id, payload: { scope, count: ids.length, hasReason: !!reason } }); // alasan tidak dicatat di log
+  if (notify) announceMeetingCancelled(u.tenantId, u.userId, cur.group.name, targets);
   return getMeeting(u, id);
 }
 
@@ -786,6 +794,7 @@ export async function createMeetingSeries(u: AuthUser, b: z.infer<typeof meeting
     await prisma.meetingSeries.delete({ where: { id: series.id } });
     throw conflict("Semua tanggal itu bentrok: ruangan sudah terpakai, atau kelompok sudah punya rapat pada jam yang sama. Pilih ruangan atau jam lain.");
   }
+  if (b.notify) announceMeetingSeries(u.tenantId, u.userId, group.name, { id: firstDto.id, startsAt: new Date(firstDto.startsAt), endsAt: new Date(firstDto.endsAt) }, created.length);
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.series.create", entity: "MeetingSeries", entityId: series.id, payload: { group: group.name, pattern: b.repeat.pattern, created: created.length, skipped: skipped.length } });
   return { ...firstDto, seriesResult: { created: created.length, skipped } };
 }

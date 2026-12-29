@@ -28,6 +28,7 @@ export const NOTIF_KINDS = [
   { kind: "RUANGAN_H1", audience: "RUANGAN", label: "Pengingat peminjaman ruangan", hint: "Sore sebelum hari ada peminjaman ruangan. Satu pesan gabungan; tidak ada pesan bila besok tidak ada peminjaman." },
   { kind: "RUANGAN_CATAT", audience: "RUANGAN", label: "Peminjaman dicatat, diubah, atau dibatalkan", hint: "Saat Admin Ruangan lain (atau Superadmin) mencatat, mengubah, atau membatalkan peminjaman, supaya Anda tidak menjawab dengan jadwal yang sudah berubah." },
   { kind: "ACARA_BELUM_TERBIT", audience: "PENGURUS", label: "Acara bulan ini belum diterbitkan", hint: "Pada tanggal dan jam yang Anda atur sendiri, bila acara kelompok Anda bulan ini masih draf. Tidak ada pesan bila semuanya sudah terbit." },
+  { kind: "RAPAT_KABAR", audience: "KELOMPOK", label: "Rapat kelompok baru, berubah, atau dibatalkan", hint: "Saat rapat kelompok Anda dibuat, jamnya atau tempatnya berubah, atau dibatalkan. Hanya nama kelompok, hari, dan jam; isi rapat tidak ikut." },
   { kind: "KELOMPOK_H1", audience: "KELOMPOK", label: "Pengingat rapat kelompok", hint: "Sehari sebelum rapat atau acara kelompok Anda." },
 ] as const;
 

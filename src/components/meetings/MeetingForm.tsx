@@ -78,6 +78,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
   // bawaan rapat baru: hanya anggota kelompok yang melihatnya di kalender (rapat lama: semua orang, seperti sebelumnya)
   const [audience, setAudience] = useState<"MEMBERS" | "ALL">(meeting?.calendarAudience ?? "MEMBERS");
   const [showTopic, setShowTopic] = useState(meeting?.showTopic ?? false);
+  const [notify, setNotify] = useState(true); // beri tahu peserta yang punya akun
   const [showAttendees, setShowAttendees] = useState(meeting?.showAttendees ?? false);
   const [links, setLinks] = useState<Link[]>([{ title: "", url: "" }]);
   const [usage, setUsage] = useState<UsageRoom[]>([]);
@@ -209,9 +210,9 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
     if (canAttach && cleanLinks.some((l) => !l.title || !l.url)) return setError("Lengkapi judul dan alamat tautan, atau kosongkan barisnya.");
     setBusy(true); setError("");
     const r = edit
-      ? await callApi("PATCH", `/api/v1/meetings/${meeting!.id}`, { title: title.trim(), date, startTime, endTime, ...(isOnline || (meeting?.wasOnline && !canOnline) ? {} : { roomId }), ...(canOnline ? onlineBody(onl, "RAPAT") : {}), showTopic: everyone && showTopic, showAttendees: everyone && fullMeeting && showAttendees, fullMeeting, calendarAudience: audience })
+      ? await callApi("PATCH", `/api/v1/meetings/${meeting!.id}`, { title: title.trim(), date, startTime, endTime, ...(isOnline || (meeting?.wasOnline && !canOnline) ? {} : { roomId }), ...(canOnline ? onlineBody(onl, "RAPAT") : {}), showTopic: everyone && showTopic, showAttendees: everyone && fullMeeting && showAttendees, fullMeeting, calendarAudience: audience, notify })
       : await callApi("POST", "/api/v1/meetings", {
-        groupId, title: title.trim(), date, startTime, endTime, ...(isOnline ? {} : { roomId }), ...(canOnline ? onlineBody(onl, "RAPAT") : {}), showTopic: everyone && showTopic, showAttendees: everyone && fullMeeting && showAttendees, fullMeeting, calendarAudience: audience, links: canAttach ? cleanLinks : [],
+        groupId, title: title.trim(), date, startTime, endTime, ...(isOnline ? {} : { roomId }), ...(canOnline ? onlineBody(onl, "RAPAT") : {}), showTopic: everyone && showTopic, showAttendees: everyone && fullMeeting && showAttendees, fullMeeting, calendarAudience: audience, notify, links: canAttach ? cleanLinks : [],
         invite: fullMeeting ? { mode: inviteMode, personIds: inviteMode === "SELECT" ? [...picked] : [], guests: group?.isMember ? guests : [] } : { mode: "ALL", personIds: [], guests: [] },
         repeat: repeating ? { pattern: repeat, ...(endMode === "COUNT" ? { count: repCount } : { until: repUntil }) } : undefined,
       });
@@ -473,6 +474,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
           <div className="rounded-[14px] border border-dashed border-[#c4c8dc] bg-[var(--bg)] px-4 py-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Tautan lampiran hanya bisa ditambahkan oleh anggota kelompok, di halaman rapat setelah rapat dibuat.</div>
         )}
 
+        <div className="rounded-[20px] border border-[var(--line)] bg-white px-6 py-4"><Switch on={notify} onChange={setNotify} label="Beri tahu peserta" hint={edit ? "Terkirim hanya bila jam, tanggal, atau tempat berubah." : "Peserta yang punya akun menerima kabar rapat ini."} /></div>
         {error && <p role="alert" className="rounded-xl border border-[#f0c7c7] bg-[#fdf1f1] px-4 py-3 text-sm font-semibold text-[#9b1c1c]">{error}</p>}
         <div className="flex flex-wrap justify-end gap-3">
           <button type="button" onClick={() => router.back()} className={`${btnGhost} !h-[46px] !px-[22px]`}>Batal</button>
