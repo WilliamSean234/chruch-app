@@ -13,7 +13,7 @@ type Member = { name: string; positions: string[]; status: Status };
 type Info = { status: string; ended: boolean; services: { title: string; status: string }[]; audiences: { audience: StaffAudience; label: string; hint: string; people: number; reachable: number; members: Member[]; draft: string }[]; lastSentAt: string | null };
 
 /** Bagian yang bisa dilipat di dalam dialog. */
-function Fold({ title, badge, open, onToggle, children }: { title: string; badge?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+export function Fold({ title, badge, open, onToggle, children }: { title: string; badge?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--line)]">
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-12 w-full items-center gap-2 bg-[#F7F8FC] px-3.5 py-2.5 text-left">

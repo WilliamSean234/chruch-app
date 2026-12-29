@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { mailConfigured } from "./mailer";
 import { audit } from "./audit";
 import { conflict, forbidden } from "./errors";
 import type { AuthUser } from "./rbac";
@@ -25,4 +26,43 @@ export async function notifyMeetingNow(u: AuthUser, id: string) {
   });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.notify", entity: "Event", entityId: id, payload: { people: people.length, sent: r.sent.length } });
   return { people: people.length, sent: r.sent.length, off: r.off.length, noDevice: r.noDevice.length, duplicate: r.duplicate.length, failed: r.failed.length, noAccount: people.length - accounts.size };
+}
+
+type Status = "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT";
+
+/**
+ * Isi dialog Beri tahu peserta: berapa peserta kelompok yang punya akun dan sudah mengaktifkan notifikasi.
+ * Nama peserta hanya dikirim ke anggota kelompok (daftar peserta adalah isi rapat); selain itu hanya jumlahnya.
+ */
+export async function meetingNotifyInfo(u: AuthUser, id: string) {
+  const cur = await loadMeeting(u, id);
+  const a = await accessTo(u, cur.group.id);
+  if (!a.canManage) throw forbidden("Anda tidak punya hak memberi tahu peserta rapat ini.");
+  const rows = await prisma.meetingParticipant.findMany({ where: { eventId: id, personId: { not: null } }, select: { personId: true, person: { select: { name: true } } } });
+  const peopleMap = new Map(rows.filter((r) => r.personId !== u.personId).map((r) => [r.personId!, r.person?.name ?? "—"] as const));
+  const accounts = await userIdsForPersons(u.tenantId, [...peopleMap.keys()]);
+  const userIds = [...accounts.values()];
+  const devices = userIds.length ? await prisma.pushSubscription.findMany({ where: { userId: { in: userIds } }, select: { userId: true }, distinct: ["userId"] }) : [];
+  const push = new Set(devices.map((d) => d.userId));
+  const reach = new Set(push);
+  if (mailConfigured() && userIds.length) {
+    const mails = await prisma.user.findMany({ where: { id: { in: userIds }, emailVerifiedAt: { not: null } }, select: { id: true } });
+    for (const m of mails) reach.add(m.id);
+  }
+  const statusOf = (pid: string): Status => {
+    const uid = accounts.get(pid);
+    if (!uid) return "NOACCOUNT";
+    return push.has(uid) ? "PUSH" : reach.has(uid) ? "EMAIL" : "NONE";
+  };
+  const members = [...peopleMap.entries()].map(([pid, name]) => ({ name, status: statusOf(pid) })).sort((x, y) => x.name.localeCompare(y.name, "id"));
+  const last = await prisma.notificationLog.findFirst({ where: { tenantId: u.tenantId, kind: "RAPAT_KABAR", dedupeKey: { startsWith: `rapat:${id}:` } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  return {
+    groupName: cur.group.name,
+    cancelled: cur.status === "CANCELLED",
+    ended: cur.endsAt.getTime() <= Date.now(),
+    people: members.length,
+    reachable: members.filter((m) => m.status === "PUSH" || m.status === "EMAIL").length,
+    members: a.caps.isMember ? members : null,
+    lastSentAt: last?.createdAt.toISOString() ?? null,
+  };
 }

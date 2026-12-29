@@ -12,6 +12,7 @@ import { useMeetingDraft, type DraftLink } from "./useMeetingDraft";
 import { showToast } from "@/components/ui/Toast";
 import SavedDialog from "@/components/ui/SavedDialog";
 import Fab from "@/components/ui/Fab";
+import MeetingNotify from "./MeetingNotify";
 import { dayLong, hm } from "@/lib/ui";
 import OnlineInfo, { type OnlineDto } from "@/components/online/OnlineInfo";
 
@@ -39,6 +40,7 @@ function Rule({ children }: { children: React.ReactNode }) {
 export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
   const router = useRouter();
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [notifyOpen, setNotifyOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [scope, setScope] = useState<"ONE" | "FOLLOWING">("ONE");
   const [notifyCancel, setNotifyCancel] = useState(true);
@@ -91,15 +93,6 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
     setLinkErr(err ?? "");
     if (!err) { setLt(""); setLu(""); }
   };
-  const notifyNow = async () => {
-    if (!(await askConfirm("Kirim kabar rapat ini ke peserta yang punya akun? Isinya hanya kelompok, hari, dan jam.", { confirmLabel: "Beri tahu" }))) return;
-    const r = await callApi("POST", `/api/v1/meetings/${m.id}/notify`, {});
-    if (!r.ok) return void showToast(errMsg(r.data), "error");
-    const d = r.data as { people: number; sent: number; duplicate: number };
-    if (d.sent === 0 && d.duplicate > 0) return void showToast("Baru saja dikirim. Coba lagi beberapa menit lagi.");
-    const rest = d.people - d.sent;
-    showToast(d.sent === 0 ? "Belum ada peserta yang bisa dijangkau. Mereka belum punya akun atau notifikasinya belum aktif." : `Terkirim ke ${d.sent} peserta.${rest > 0 ? ` ${rest} lainnya belum terjangkau (tanpa akun atau notifikasi belum aktif).` : ""}`);
-  };
   const cancel = async () => {
     setBusy(true); setError("");
     const r = await callApi("POST", `/api/v1/meetings/${m.id}/cancel`, { reason: reason.trim(), scope, notify: notifyCancel });
@@ -124,7 +117,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
             {canEdit && dirty && <button type="button" onClick={discard} disabled={busy} className="h-[46px] rounded-xl px-3 text-sm font-bold text-[var(--ink-2)] hover:bg-[#e9ebf3] disabled:opacity-50 max-md:hidden">Buang</button>}
             {canEdit && <button type="button" onClick={saveChanges} disabled={!dirty || busy} className={`${btnPrimary} !h-[46px] !px-[22px] max-md:hidden`}>{busy ? "Menyimpan…" : "Simpan perubahan"}</button>}
             {m.viewer.canManage && <Link href={`/rapat/${m.id}/ubah`} onClick={leave(`/rapat/${m.id}/ubah`)} className="flex h-[46px] items-center rounded-xl border border-[#d0d3e8] bg-white px-[18px] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Ubah jadwal</Link>}
-            {m.viewer.canManage && !past && <button type="button" onClick={notifyNow} className="flex h-[46px] items-center rounded-xl border border-[#d0d3e8] bg-white px-[18px] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Beri tahu peserta</button>}
+            {m.viewer.canManage && !past && <button type="button" onClick={() => setNotifyOpen(true)} className="flex h-[46px] items-center rounded-xl border border-[#d0d3e8] bg-white px-[18px] text-sm font-bold text-[var(--primary-ink)] hover:bg-[#f3f4f9] max-md:hidden">Beri tahu peserta</button>}
             {m.viewer.canManage && <button type="button" onClick={() => setCancelOpen(true)} className={`${btnDanger} max-md:hidden`}>Batalkan rapat</button>}
           </div>
         )}
@@ -134,7 +127,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
         ...(canEdit ? [{ key: "save", label: busy ? "Menyimpan…" : "Simpan perubahan", icon: "save" as const, tone: "primary" as const, disabled: !dirty || busy, busy, onClick: saveChanges }] : []),
         ...(canEdit && dirty ? [{ key: "discard", label: "Buang perubahan", icon: "unpublish" as const, tone: "neutral" as const, disabled: busy, onClick: discard }] : []),
         ...(m.viewer.canManage ? [{ key: "edit", label: "Ubah jadwal", icon: "edit" as const, tone: "neutral" as const, onClick: async () => { if (!dirty || await askConfirm("Perubahan belum disimpan. Tinggalkan halaman ini? Perubahan kehadiran, peserta, dan lampiran akan hilang.", { confirmLabel: "Tinggalkan", danger: true })) router.push(`/rapat/${m.id}/ubah`); } }] : []),
-        ...(m.viewer.canManage && !past ? [{ key: "notify", label: "Beri tahu peserta", icon: "bell" as const, tone: "neutral" as const, onClick: notifyNow }] : []),
+        ...(m.viewer.canManage && !past ? [{ key: "notify", label: "Beri tahu peserta", icon: "bell" as const, tone: "neutral" as const, onClick: () => setNotifyOpen(true) }] : []),
         ...(m.viewer.canManage ? [{ key: "cancel", label: "Batalkan rapat", icon: "cancel" as const, tone: "danger" as const, onClick: () => setCancelOpen(true) }] : []),
       ]} />
 
@@ -246,6 +239,7 @@ export default function MeetingDetail({ meeting: m }: { meeting: MeetingDto }) {
           ]} />
       )}
 
+      {notifyOpen && <MeetingNotify meetingId={m.id} onClose={() => setNotifyOpen(false)} />}
       {cancelOpen && (
         <Modal title="Batalkan rapat" onClose={() => setCancelOpen(false)}
           footer={<>
