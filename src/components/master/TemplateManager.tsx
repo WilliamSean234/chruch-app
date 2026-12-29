@@ -92,7 +92,7 @@ export default function TemplateManager({ canLock = false }: { canLock?: boolean
     <div className="flex flex-col gap-[22px]">
       <div className="flex items-center gap-3 rounded-[14px] border border-[#EBDDB8] bg-[#FFFDF7] px-4 py-3 text-[13.5px] font-semibold text-[#6F4304]">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>
-        Template dan waktu default bisa diubah oleh Superadmin dan Penjadwal. Mengubah template tidak mengubah acara yang sudah dibuat. Template yang dikunci Superadmin tidak bisa diubah atau dihapus; salin dulu bila perlu versi lain.
+        Template dan waktu default bisa diubah oleh Superadmin dan Kelompok TKI. Mengubah template tidak mengubah acara yang sudah dibuat. Template yang dikunci Superadmin tidak bisa diubah atau dihapus; salin dulu bila perlu versi lain.
       </div>
       {error && <p className="rounded-xl border border-[#F2C9C9] bg-[#FFF5F5] px-4 py-3 text-sm font-semibold text-[#9B1C1C]" role="alert">{error}</p>}
       {!items && !error && <p className="text-sm text-[var(--ink-2)]">Memuat…</p>}
@@ -158,7 +158,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
   const [aud, setAud] = useState<AudienceValue>(audienceFromIds(src?.audienceCommunityIds));
   const [skip, setSkip] = useState<number[]>(src?.skipOrdinals ?? []); // minggu ke-n dalam bulan yang tidak diadakan (pola mingguan)
   const [color, setColor] = useState(src?.colorKey ?? "");
-  const [owner, setOwner] = useState(src?.ownerGroupId ?? ""); // kelompok yang mengurus acara dari template ini (kosong = Penjadwal)
+  const [owner, setOwner] = useState(src?.ownerGroupId ?? ""); // kelompok yang mengurus acara dari template ini (kosong = Kelompok TKI)
   const [schedCan, setSchedCan] = useState(src?.schedulerCanEdit ?? false);
   const [groups, setGroups] = useState<Opt[]>([]);
   useEffect(() => { if (canLock) void callApi("GET", "/api/v1/groups?untuk=orang").then((r) => { if (r.ok) setGroups(r.data.items as Opt[]); }); }, [canLock]); // kosong = warna otomatis menurut jenis acara
@@ -225,7 +225,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
     const next = !locked;
     const q = next
       ? `Kunci template "${tpl.name}"? Setelah dikunci, template tidak bisa diubah atau dihapus oleh siapa pun sampai Superadmin membuka kuncinya. Membuat jadwal darinya tetap bisa.`
-      : `Buka kunci template "${tpl.name}"? Penjadwal dan Superadmin akan bisa mengubah atau menghapusnya lagi.`;
+      : `Buka kunci template "${tpl.name}"? Kelompok TKI dan Superadmin akan bisa mengubah atau menghapusnya lagi.`;
     if (!(await askConfirm(q, { title: next ? "Kunci template" : "Buka kunci template", confirmLabel: next ? "Kunci" : "Buka kunci", danger: !next }))) return;
     setBusy(true);
     const r = await callApi("PUT", `/api/v1/templates/${tpl.id}/lock`, { locked: next });
@@ -286,7 +286,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
           <div className="flex flex-col gap-2.5 rounded-xl border border-[#E2E4EE] p-3.5">
             <label className="flex max-w-sm flex-col gap-1.5 text-[12.5px] font-bold text-[#565B76]">Diurus oleh
               <select className={fld} value={owner} onChange={(e) => setOwner(e.target.value)}>
-                <option value="">Penjadwal (bawaan)</option>
+                <option value="">Kelompok TKI (bawaan)</option>
                 {groups.map((g) => <option key={g.id} value={g.id}>Kelompok {g.name}</option>)}
               </select>
             </label>
@@ -294,7 +294,7 @@ function Editor({ tpl, seed, canLock, onCopy, onLockChanged, pal, teams, rooms, 
               <>
                 <label className="flex items-start gap-2.5 text-[13px] font-bold">
                   <input type="checkbox" checked={schedCan} onChange={(e) => setSchedCan(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
-                  <span>Penjadwal tetap boleh mengubah<span className="block text-[12px] font-medium text-[#565B76]">Bila tidak dicentang, Penjadwal hanya bisa melihat acara dari template ini.</span></span>
+                  <span>Kelompok TKI tetap boleh mengubah<span className="block text-[12px] font-medium text-[#565B76]">Bila tidak dicentang, Kelompok TKI hanya bisa melihat acara dari template ini. Petugas EBM tetap diatur Kelompok EBM.</span></span>
                 </label>
                 <span className="text-[12px] font-medium text-[#565B76]">Yang boleh menjadwalkan hanya anggota kelompok yang jabatannya diberi hak “Jadwalkan acara”; kelompok sendiri yang mengatur siapa (di Kelompok › Jabatan). Pengelola Kelompok selalu boleh.</span>
               </>

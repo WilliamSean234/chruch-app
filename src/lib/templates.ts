@@ -122,7 +122,7 @@ async function ownerData(tenantId: string, b: TemplateInput) {
   return out;
 }
 
-/** Template yang diurus kelompok: hanya Superadmin, atau Penjadwal bila diizinkan, yang boleh mengubah, menghapus, atau membuat jadwalnya. */
+/** Template yang diurus kelompok: hanya Superadmin, atau Kelompok TKI bila diizinkan, yang boleh mengubah, menghapus, atau membuat jadwalnya. */
 function assertTemplateAccess(t: { name: string; ownerGroupId: string | null; schedulerCanEdit: boolean }, actor: AuthUser | undefined) {
   if (!actor || !t.ownerGroupId || t.schedulerCanEdit || isSuperadmin(actor)) return;
   throw forbidden(`Template "${t.name}" diurus kelompok lain. Hanya Superadmin yang bisa mengubahnya.`);
