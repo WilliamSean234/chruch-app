@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "./errors";
 import { decryptText, encryptText } from "./fieldCrypto";
-import { isSuperadmin, type AuthUser } from "./rbac";
+import { can, isSuperadmin, type AuthUser } from "./rbac";
 import { forgetLiveUser } from "./liveUser";
 import { audit } from "./audit";
 import { LIMITS, rateLimit } from "./rateLimit";
@@ -59,15 +59,19 @@ export async function checkSecondFactor(user: Factor, input: string, nowMs = Dat
   return r.count === 1 ? "recovery" : null;
 }
 
+/** Yang boleh memakai 2 langkah: Superadmin dan akun yang membuka Orang & pelayanan (data pribadi jemaat). */
+export const twoFactorEligible = (u: AuthUser): boolean => isSuperadmin(u) || can(u, "person.write") || can(u, "person.manage");
+
 export async function twoFactorStatus(u: AuthUser) {
-  const row = await prisma.user.findFirst({ where: { id: u.userId, tenantId: u.tenantId, deletedAt: null }, select: { totpEnabledAt: true, recoveryHashes: true } });
+  const row = await prisma.user.findFirst({ where: { id: u.userId, tenantId: u.tenantId, deletedAt: null }, select: { totpEnabledAt: true, recoveryHashes: true, twoFactorRequired: true } });
   if (!row) throw notFound("Akun");
-  return { eligible: isSuperadmin(u), enabled: !!row.totpEnabledAt, enabledAt: row.totpEnabledAt?.toISOString() ?? null, recoveryLeft: row.totpEnabledAt ? row.recoveryHashes.length : 0 };
+  // jabatan dicabut: 2 langkah yang sudah aktif tetap berlaku dan tetap bisa dikelola pemiliknya
+  return { required: row.twoFactorRequired && twoFactorEligible(u), eligible: twoFactorEligible(u) || !!row.totpEnabledAt, enabled: !!row.totpEnabledAt, enabledAt: row.totpEnabledAt?.toISOString() ?? null, recoveryLeft: row.totpEnabledAt ? row.recoveryHashes.length : 0 };
 }
 
 /** Langkah 1: buat kunci baru (belum berlaku sampai kodenya dikonfirmasi). Memulai ulang menimpa kunci yang belum dikonfirmasi. */
 export async function beginTwoFactorSetup(u: AuthUser) {
-  if (!isSuperadmin(u)) throw forbidden("Verifikasi 2 langkah tersedia untuk akun Superadmin.");
+  if (!twoFactorEligible(u)) throw forbidden("Verifikasi 2 langkah tersedia untuk Superadmin dan akun yang membuka Orang & pelayanan.");
   const me = await prisma.user.findFirst({ where: { id: u.userId, tenantId: u.tenantId, deletedAt: null }, select: { email: true, totpEnabledAt: true } });
   if (!me) throw notFound("Akun");
   if (me.totpEnabledAt) throw conflict("Verifikasi 2 langkah sudah aktif. Untuk memasangnya di HP lain, matikan dulu lalu aktifkan lagi.");
@@ -132,4 +136,15 @@ export async function resetTwoFactor(actor: AuthUser, targetUserId: string) {
   await prisma.user.update({ where: { id: t.id }, data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryHashes: [], sessionsValidFrom: new Date() } });
   forgetLiveUser(t.id);
   await audit({ tenantId: actor.tenantId, userId: actor.userId, action: "user.2fa.reset", entity: "User", entityId: t.id });
+}
+
+/** Superadmin mewajibkan (atau melepas kewajiban) 2 langkah untuk sebuah akun. Berlaku selama akun itu berhak memakainya. */
+export async function setTwoFactorRequired(actor: AuthUser, targetUserId: string, required: boolean) {
+  if (!isSuperadmin(actor)) throw forbidden("Hanya Superadmin yang boleh mewajibkan verifikasi 2 langkah.");
+  const t = await prisma.user.findFirst({ where: { id: targetUserId, tenantId: actor.tenantId, deletedAt: null }, select: { id: true, isOwner: true } });
+  if (!t) throw notFound("Akun");
+  if (blockedByOwner(t, actor.userId)) throw forbidden(OWNER_MESSAGE);
+  await prisma.user.update({ where: { id: t.id }, data: { twoFactorRequired: required } });
+  forgetLiveUser(t.id);
+  await audit({ tenantId: actor.tenantId, userId: actor.userId, action: required ? "user.2fa.require" : "user.2fa.unrequire", entity: "User", entityId: t.id });
 }

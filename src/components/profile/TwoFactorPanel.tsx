@@ -5,7 +5,7 @@ import { askConfirm } from "@/components/ui/Confirm";
 import { btnGhost, btnPrimary, callApi, card, errMsg, inputCls } from "@/components/jadwal/api";
 import { qrMatrix, qrSvgPath } from "@/lib/qr";
 
-type Status = { eligible: boolean; enabled: boolean; enabledAt: string | null; recoveryLeft: number };
+type Status = { eligible: boolean; required?: boolean; enabled: boolean; enabledAt: string | null; recoveryLeft: number };
 type Setup = { secretText: string; uri: string; account: string };
 
 const eyebrow = "text-xs font-extrabold tracking-[0.07em] text-[var(--gold-ink)]";
@@ -123,7 +123,7 @@ export default function TwoFactorPanel({ initial }: { initial: Status }) {
   }
 
   if (!st.eligible) {
-    return <div className={card}><p className="text-sm font-medium text-[var(--ink-2)]">Verifikasi 2 langkah tersedia untuk akun Superadmin.</p></div>;
+    return <div className={card}><p className="text-sm font-medium text-[var(--ink-2)]">Verifikasi 2 langkah tersedia untuk Superadmin dan akun yang membuka Orang &amp; pelayanan.</p></div>;
   }
 
   if (phase === "codes") {
@@ -186,13 +186,14 @@ export default function TwoFactorPanel({ initial }: { initial: Status }) {
         <div className={`${card} flex flex-col gap-3.5`}>
           <Rule>VERIFIKASI 2 LANGKAH</Rule>
           <p className="text-[15px] font-extrabold">Belum aktif</p>
+          {st.required && <p className="rounded-xl bg-[var(--gold-soft)] px-3.5 py-2.5 text-sm font-semibold text-[#6F4304]">Superadmin mewajibkan 2 langkah untuk akun Anda. Aktifkan dulu untuk memakai aplikasi.</p>}
           <p className="text-sm font-medium leading-relaxed text-[var(--ink-2)]">
-            Akun Superadmin bisa mengubah dan menghapus hampir semua data. Dengan 2 langkah, orang yang tahu kata sandi Anda <b>tetap tidak bisa masuk</b> tanpa HP Anda.
+            Akun ini bisa membuka data pribadi jemaat. Dengan 2 langkah, orang yang tahu kata sandi Anda <b>tetap tidak bisa masuk</b> tanpa HP Anda.
             Setiap kali masuk Anda diminta 6 angka dari aplikasi autentikator di HP, selain kata sandi.
           </p>
           <ul className="flex flex-col gap-1.5 pl-1 text-sm font-medium text-[var(--ink-2)]">
             <li>• Pengaktifannya sekitar 3 menit dan hanya sekali.</li>
-            <li>• Tiap Superadmin punya aplikasi dan kode sendiri-sendiri.</li>
+            <li>• Tiap akun punya aplikasi dan kode sendiri-sendiri.</li>
             <li>• Anda akan mendapat kode cadangan kalau HP hilang.</li>
           </ul>
           <button type="button" onClick={() => void start()} disabled={busy} className={`${btnPrimary} self-start`}>{busy ? "Menyiapkan…" : "Mulai pengaktifan"}</button>

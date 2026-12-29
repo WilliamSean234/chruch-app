@@ -10,6 +10,7 @@ import { isSuperadmin } from "@/lib/rbac";
 import { getChurchProfile } from "@/lib/church";
 import { initials, ROLE_LABEL } from "@/lib/ui";
 import InstallApp from "@/components/ui/InstallApp";
+import { twoFactorEligible } from "@/lib/twoFactor";
 
 /** Kelompok menu di halaman Profil (HP). Menu yang tidak berizin tidak muncul, dan kelompok yang kosong disembunyikan. */
 const MENU_GROUPS = [
@@ -100,7 +101,7 @@ export default async function ProfilPage() {
         <div className="flex items-center gap-2.5"><span className="text-xs font-extrabold tracking-[0.07em] text-[#8A6119]">AKUN</span><span className="h-px flex-1 bg-[#E8E4D6]" /></div>
         <div className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-white">
           {nav.filter((n) => n.key === "notifikasi").map((n) => <NavRow key={n.key} n={n} tone="plain" />)}
-          {isSuperadmin(u) && <AccountRow href="/profil/keamanan" label="Keamanan akun" hint="Verifikasi dua langkah" icon={<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9.5 12l2 2 3.5-4" /></>} />}
+          {twoFactorEligible(u) && <AccountRow href="/profil/keamanan" label="Keamanan akun" hint="Verifikasi dua langkah" icon={<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" /><path d="M9.5 12l2 2 3.5-4" /></>} />}
           <AccountRow href="/ganti-password" label="Ganti kata sandi" hint="Ubah kata sandi masuk Anda" icon={<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>} />
         </div>
         <form action={logoutAction}>

@@ -24,6 +24,7 @@ import BrandMark from "@/components/ui/BrandMark";
 import RenunganPopup from "@/components/devotions/RenunganPopup";
 import { todayUnread } from "@/lib/devotions";
 import { settingsAccess } from "@/lib/settingsAccess";
+import { twoFactorEligible } from "@/lib/twoFactor";
 
 export type NavKey = "saya" | "profil" | "kalender" | "renungan" | "jadwal" | "lagu" | "rapat" | "kelompok" | "template" | "orang" | "ruangan" | "notifikasi" | "log" | "pengaturan";
 
@@ -117,8 +118,10 @@ export default async function AppShell({ active, title, subtitle, actions, back,
   const name = person?.name ?? (email.split("@")[0] || "Pengguna");
   const roleText = isSuperadmin(user) ? ROLE_LABEL.SUPERADMIN : [...new Set(user.roles.map((r) => ROLE_LABEL[r.code] ?? r.code))].join(", ") || "Anggota";
   // Superadmin yang belum memakai verifikasi 2 langkah diingatkan di setiap halaman (kecuali halaman pengaturannya sendiri).
-  const needs2fa = isSuperadmin(user) && title !== "Keamanan akun"
-    && !(await prisma.user.findUnique({ where: { id: user.userId }, select: { totpEnabledAt: true } }).then((r) => !!r?.totpEnabledAt).catch(() => true));
+  const tf = await prisma.user.findUnique({ where: { id: user.userId }, select: { totpEnabledAt: true, twoFactorRequired: true } }).catch(() => null);
+  const needs2fa = isSuperadmin(user) && title !== "Keamanan akun" && !!tf && !tf.totpEnabledAt;
+  // Superadmin mewajibkan 2 langkah untuk akun ini: arahkan mengaktifkannya dulu (berlaku selama akun masih berhak memakainya)
+  if (tf?.twoFactorRequired && !tf.totpEnabledAt && twoFactorEligible(user) && title !== "Keamanan akun") redirect("/profil/keamanan");
 
   return (
     <div className="flex min-h-screen flex-wrap bg-[var(--bg)]">
@@ -185,7 +188,7 @@ export default async function AppShell({ active, title, subtitle, actions, back,
                 <span className="text-xs text-[var(--ink-2)]">{roleText}</span>
               </span>
               <Link href="/ganti-password" className="ml-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[#ecedf8]">Ganti sandi</Link>
-              {isSuperadmin(user) && <Link href="/profil/keamanan" className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[#ecedf8]">Keamanan</Link>}
+              {twoFactorEligible(user) && <Link href="/profil/keamanan" className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[#ecedf8]">Keamanan</Link>}
               <form action={logoutAction}>
                 <button className="rounded-lg rounded-lg px-2 py-1 text-xs font-bold text-[var(--ink-2)] hover:bg-[#ecedf8]" type="submit">Keluar</button>
               </form>

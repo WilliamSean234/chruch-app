@@ -207,7 +207,7 @@ export async function listAccounts(tenantId: string, q: z.infer<typeof accountLi
       skip: pg.skip,
       take: pg.take,
       select: {
-        id: true, email: true, isActive: true, mustChangePassword: true, passwordChangedAt: true, createdAt: true, totpEnabledAt: true, isOwner: true,
+        id: true, email: true, isActive: true, mustChangePassword: true, passwordChangedAt: true, createdAt: true, totpEnabledAt: true, twoFactorRequired: true, isOwner: true,
         person: { select: { id: true, name: true, title: true } },
         roles: { select: { teamTypeId: true, teamType: { select: { name: true } }, role: { select: { code: true } } } },
       },
@@ -224,6 +224,7 @@ export async function listAccounts(tenantId: string, q: z.infer<typeof accountLi
       isActive: u.isActive,
       mustChangePassword: u.mustChangePassword,
       twoFactor: !!u.totpEnabledAt,
+      twoFactorRequired: u.twoFactorRequired,
       isOwner: u.isOwner,
       passwordChangedAt: u.passwordChangedAt?.toISOString() ?? null,
       createdAt: u.createdAt.toISOString(),

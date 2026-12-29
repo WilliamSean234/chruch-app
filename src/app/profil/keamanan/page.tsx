@@ -4,7 +4,7 @@ import TwoFactorPanel from "@/components/profile/TwoFactorPanel";
 
 export const dynamic = "force-dynamic";
 
-/** Keamanan akun: verifikasi 2 langkah (khusus Superadmin) dengan panduan langkah demi langkah. */
+/** Keamanan akun: verifikasi 2 langkah (Superadmin dan akun yang membuka Orang & pelayanan) dengan panduan langkah demi langkah. */
 export default async function KeamananPage() {
   const u = await currentUser();
   const st = await twoFactorStatus(u);
