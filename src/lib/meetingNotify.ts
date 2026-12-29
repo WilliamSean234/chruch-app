@@ -15,7 +15,7 @@ async function recipients(tenantId: string, eventIds: string[], exceptUserId: st
   return [...accounts.values()].filter((id) => id !== exceptUserId);
 }
 
-const when = (m: Meeting) => `${dayShort(m.startsAt)}, ${hm(m.startsAt)}–${hm(m.endsAt)}`;
+export const when = (m: Meeting) => `${dayShort(m.startsAt)}, ${hm(m.startsAt)}–${hm(m.endsAt)}`;
 
 function send(tenantId: string, actorUserId: string, eventIds: string[], endsAt: Date, n: { dedupeKey: string; title: string; body: string; url: string }) {
   if (endsAt.getTime() <= Date.now()) return; // rapat yang sudah lewat tidak perlu dikabarkan
