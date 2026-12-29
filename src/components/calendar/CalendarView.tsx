@@ -626,23 +626,18 @@ export default function CalendarView({ ownedEventIds = [], canFilter, canEdit, h
                   <span className="whitespace-nowrap self-start rounded-full px-2.5 py-[3px] text-xs font-bold" style={{ background: st.bg, color: st.fg }}>{st.text}</span>
                 </div>
               </div>
-              <p className="-mt-2 text-xs font-semibold text-[var(--ink-2)]">{dayLong(detail.startsAt)} · {detail.number}</p>
-              {detail.createdBy && <p className="-mt-3 text-xs font-medium text-[var(--ink-2)]">Jadwal dibuat oleh <b className="font-bold text-[var(--ink)]">{detail.createdBy}</b> · {dayShort(detail.createdAt)}</p>}
-              <div className="flex gap-2.5">
-                <div className="flex flex-1 flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Waktu</span><span className="text-sm font-bold">{hm(detail.startsAt)}–{hm(detail.endsAt)}</span></div>
-                <div className="flex flex-1 flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Ruangan</span><span className="text-sm font-bold">{detail.room.name}</span></div>
+              <div className="flex flex-col gap-2 text-sm">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Waktu</span><span className="font-bold">{hm(detail.startsAt)}–{hm(detail.endsAt)}</span></div>
+                  {detail.attendance && <div className="flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Kehadiran</span><span className="font-bold"><CountUp value={detail.attendance.total} /> orang</span></div>}
+                  <div className={`flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2 ${detail.attendance ? "col-span-2" : ""}`}><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Ruangan</span><span className="break-words font-bold">{detail.room.name}</span></div>
+                </div>
+                {detail.attendance?.note && <p className="m-0 break-words text-xs font-medium text-[var(--ink-2)]">{detail.attendance.note}</p>}
               </div>
               <OnlineInfo online={detail.online} />
-              {detail.attendance && (
-                <div className="flex flex-col gap-0.5 rounded-xl bg-[var(--bg)] px-3 py-2.5">
-                  <span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Kehadiran</span>
-                  <span className="text-sm font-bold"><CountUp value={detail.attendance.total} /> orang hadir</span>
-                  {detail.attendance.note && <span className="break-words text-xs font-medium text-[var(--ink-2)]">{detail.attendance.note}</span>}
-                </div>
-              )}
               {(detail.theme || detail.padus || detail.bandMode === "NO_BAND") && (
-                <div className="flex flex-col gap-2 rounded-xl bg-[var(--bg)] px-3 py-2.5">
-                  {detail.theme && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Tema ibadah</span><span className="whitespace-pre-line break-words text-sm font-bold">{detail.theme}</span></div>}
+                <div className="flex flex-col gap-2 rounded-xl bg-[var(--bg)] px-3 py-2">
+                  {detail.theme && <ThemeText key={detail.id} text={detail.theme} />}
                   {detail.padus && <div className="flex flex-col gap-0.5"><span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Padus</span><span className="break-words text-sm font-bold">{detail.padus}</span></div>}
                   {detail.bandMode === "NO_BAND" && <span className="self-start whitespace-nowrap rounded-full bg-[var(--gold-soft)] px-2.5 py-[3px] text-xs font-bold text-[#6F4304]">No Band</span>}
                 </div>
@@ -931,5 +926,25 @@ function MeetingPanel({ id, onClose }: { id: string; onClose: () => void }) {
       )}
       <button type="button" onClick={onClose} className="self-center text-xs font-bold text-[var(--ink-2)] hover:underline">Tutup</button>
     </>
+  );
+}
+
+/** Tema ibadah: dipotong dua baris; "Selengkapnya" di sisi kanan muncul hanya bila teksnya memang terpotong. */
+function ThemeText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !open) setOver(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[11.5px] font-semibold text-[var(--ink-2)]">Tema ibadah</span>
+        {(over || open) && <button type="button" className="text-xs font-bold text-[var(--primary-ink)]" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Ringkas" : "Selengkapnya"}</button>}
+      </div>
+      <span ref={ref} className={`whitespace-pre-line break-words text-sm font-bold ${open ? "" : "line-clamp-2"}`}>{text}</span>
+    </div>
   );
 }
