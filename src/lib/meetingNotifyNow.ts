@@ -6,6 +6,8 @@ import type { AuthUser } from "./rbac";
 import { accessTo, loadMeeting } from "./meetings";
 import { notifyUsers, userIdsForPersons } from "./notify";
 import { when } from "./meetingNotify";
+import { dayLong, hm } from "./ui";
+import { openOnlineUrl } from "./meetingCrypto";
 
 /**
  * Kirim kabar rapat sekarang (tombol Beri tahu peserta di rapat yang sudah terbit). Isi pesan sama dengan rapat baru: kelompok, hari, jam.
@@ -55,6 +57,17 @@ export async function meetingNotifyInfo(u: AuthUser, id: string) {
     return push.has(uid) ? "PUSH" : reach.has(uid) ? "EMAIL" : "NONE";
   };
   const members = [...peopleMap.entries()].map(([pid, name]) => ({ name, status: statusOf(pid) })).sort((x, y) => x.name.localeCompare(y.name, "id"));
+  // Draf untuk grup WhatsApp. Topik dan tautan online hanya untuk anggota kelompok (isi rapat); pengelola yang bukan anggota hanya mendapat hari, jam, dan tempat.
+  const place = cur.isOnline ? "Rapat Online" : cur.room.name;
+  let link: string | null = null;
+  if (cur.isOnline && cur.onlineUrl && a.caps.isMember) { try { link = openOnlineUrl(cur.id, cur.onlineUrl); } catch { link = null; } }
+  const draft = [
+    `*Rapat Kelompok ${cur.group.name}*`,
+    `🗓 ${dayLong(cur.startsAt)}`,
+    `🕖 ${hm(cur.startsAt)}–${hm(cur.endsAt)} WIB`,
+    `📍 ${cur.isOnline ? "Rapat Online" : (/^ruang(an)?\b/i.test(place) ? place : `Ruang ${place}`)}${link ? `\nLink: ${link}` : ""}`,
+    ...(a.caps.isMember && cur.title ? ["", `Topik Rapat : ${cur.title}`] : []),
+  ].join("\n");
   const last = await prisma.notificationLog.findFirst({ where: { tenantId: u.tenantId, kind: "RAPAT_KABAR", dedupeKey: { startsWith: `rapat:${id}:` } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   return {
     groupName: cur.group.name,
@@ -63,6 +76,7 @@ export async function meetingNotifyInfo(u: AuthUser, id: string) {
     people: members.length,
     reachable: members.filter((m) => m.status === "PUSH" || m.status === "EMAIL").length,
     members: a.caps.isMember ? members : null,
+    draft,
     lastSentAt: last?.createdAt.toISOString() ?? null,
   };
 }

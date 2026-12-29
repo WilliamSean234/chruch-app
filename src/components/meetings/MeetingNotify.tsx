@@ -8,7 +8,7 @@ import { Fold } from "@/components/jadwal/NotifyStaff";
 import { btnPrimary, callApi, errMsg } from "@/components/jadwal/api";
 
 type Status = "PUSH" | "EMAIL" | "NONE" | "NOACCOUNT";
-type Info = { groupName: string; cancelled: boolean; ended: boolean; people: number; reachable: number; members: { name: string; status: Status }[] | null; lastSentAt: string | null };
+type Info = { groupName: string; cancelled: boolean; ended: boolean; people: number; reachable: number; members: { name: string; status: Status }[] | null; draft: string; lastSentAt: string | null };
 
 const fmt = (iso: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const note = (s: Status) => (s === "EMAIL" ? "lewat email" : s === "NONE" ? "belum mengaktifkan notifikasi" : s === "NOACCOUNT" ? "belum punya akun" : "");
@@ -28,6 +28,8 @@ export default function MeetingNotify({ meetingId, onClose }: { meetingId: strin
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [edited, setEdited] = useState<string | null>(null);
 
   useEffect(() => {
     void callApi("GET", `/api/v1/meetings/${meetingId}/notify`).then((r) => (r.ok ? setInfo(r.data) : setError(errMsg(r.data))));
@@ -35,6 +37,20 @@ export default function MeetingNotify({ meetingId, onClose }: { meetingId: strin
 
   const active = info?.members?.filter((m) => m.status === "PUSH" || m.status === "EMAIL") ?? [];
   const inactive = info?.members?.filter((m) => m.status === "NONE" || m.status === "NOACCOUNT") ?? [];
+  const draft = edited ?? info?.draft ?? "";
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(draft);
+    } catch {
+      const ta = document.createElement("textarea"); // cadangan untuk browser yang menolak clipboard
+      ta.value = draft; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (!ok) return void showToast("Tidak bisa menyalin otomatis. Tekan lama pada teks draf lalu pilih Salin.", "error");
+    }
+    showToast("Draf disalin. Tempel di grup WhatsApp.");
+  }
   const blocked = !info || info.cancelled || info.ended || info.people === 0;
 
   const send = async () => {
@@ -87,6 +103,17 @@ export default function MeetingNotify({ meetingId, onClose }: { meetingId: strin
                   <p className="m-0 text-xs font-medium leading-snug text-[var(--ink-2)]">Mereka tidak menerima notifikasi dari aplikasi.</p>
                 </div>
               )}
+            </Fold>
+          )}
+          {info.people > 0 && (
+            <Fold title="Draf pengumuman WhatsApp" badge={edited !== null ? "diubah" : undefined} open={draftOpen} onToggle={() => setDraftOpen((v) => !v)}>
+              <p className="m-0 text-xs font-medium leading-snug text-[var(--ink-2)]">Teks bisa diubah dulu; cetak tebal mengikuti format WhatsApp. Draf memuat topik dan tautan rapat, jadi tempel hanya di grup peserta.</p>
+              <textarea value={draft} onChange={(e) => setEdited(e.target.value)} rows={9} spellCheck={false} aria-label="Draf pengumuman"
+                className="w-full resize-y rounded-xl border border-[var(--line)] bg-white p-3 font-mono text-[13px] leading-relaxed" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={btnPrimary} onClick={() => void copyDraft()}>Salin draf</button>
+                {edited !== null && <button type="button" className="h-11 rounded-xl border border-[#D0D3E8] bg-white px-4 text-sm font-bold text-[var(--primary-ink)]" onClick={() => setEdited(null)}>Kembalikan draf awal</button>}
+              </div>
             </Fold>
           )}
         </div>
