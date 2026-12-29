@@ -16,10 +16,11 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   requirePermission(u, "calendar.read");
   const e = await getEvent(u.tenantId, (await params).id, u);
   if (e.status === "DRAFT" && !canSeeDrafts(u)) throw notFound("Acara"); // draf belum untuk umum
-  // jumlah kehadiran hanya untuk yang boleh mencatat atau mengatur acara
-  const attendance = can(u, "attendance.write") || can(u, "event.write") ? await attendanceBrief(e.id) : null;
-  // attendanceOpen: boleh mengisi/mengubah kehadiran sekarang (acara terbit + aturan tanggal)
-  const attendanceOpen = e.status === "PUBLISHED" && attendanceWriteBlock(new Date(e.startsAt), !!attendance) === null;
+  // jumlah kehadiran (hanya angka, tanpa nama) tampil untuk semua yang bisa melihat acara terbit
+  const attendance = e.status === "PUBLISHED" ? await attendanceBrief(e.id) : null;
+  // attendanceOpen: boleh mengisi/mengubah kehadiran sekarang (acara terbit + aturan tanggal); hanya relevan bagi yang boleh mencatat atau mengatur acara
+  const canWrite = can(u, "attendance.write") || can(u, "event.write");
+  const attendanceOpen = canWrite && e.status === "PUBLISHED" && attendanceWriteBlock(new Date(e.startsAt), !!attendance) === null;
   // daftar lagu: hanya pelayan acara ini dan Penjadwal yang mendapatkannya (selain itu null)
   const songs = await getSetlist(u, e.id);
   return NextResponse.json({ ...e, attendance, attendanceOpen, songs });
