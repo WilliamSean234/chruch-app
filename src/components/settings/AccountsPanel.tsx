@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/paging";
 import { askConfirm } from "@/components/ui/Confirm";
+import RowMenu from "@/components/ui/RowMenu";
 import { CompactList, CompactRow, Detail, useOpenRows } from "@/components/ui/CompactList";
 import Modal, { Field } from "@/components/master/Modal";
 import PasswordField, { genPassword, IssuedPassword } from "@/components/master/PasswordField";
@@ -156,9 +157,11 @@ export default function AccountsPanel({ selfId, isSuper }: { selfId: string; isS
                 return (
                   <tr key={a.id} className={`border-t border-[var(--line-2)] ${a.isActive ? "" : "bg-[var(--surface-2)] text-[var(--ink-2)]"}`}>
                     <td className="px-4 py-3">
-                      <div className="font-bold">{a.name ?? a.email}{self && <span className="whitespace-nowrap ml-2 rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Anda</span>}{a.isOwner && <span className="whitespace-nowrap ml-2 rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]">Utama</span>}</div>
-                      {a.name && <div className="text-xs font-medium text-[var(--ink-2)]">{a.email}</div>}
-                      {!a.personId && <div className="text-xs font-medium text-[var(--ink-2)]">Tidak terhubung ke data orang</div>}
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <span className="font-bold">{a.name ?? a.email}{self && <span className="whitespace-nowrap ml-2 rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--primary-ink)]">Anda</span>}{a.isOwner && <span className="whitespace-nowrap ml-2 rounded-full bg-[var(--gold-soft)] px-2 py-0.5 text-[11px] font-bold text-[#6F4304]">Utama</span>}</span>
+                        {a.name && <span className="text-xs font-medium text-[var(--ink-2)]">{a.email}</span>}
+                        {!a.personId && <span className="text-xs font-medium text-[var(--ink-2)]">· Tidak terhubung ke data orang</span>}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-semibold">{rolesText(a)}</td>
                     <td className="px-4 py-3"><MembershipChips items={a.memberships} /></td>
@@ -171,18 +174,20 @@ export default function AccountsPanel({ selfId, isSuper }: { selfId: string; isS
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex flex-wrap justify-end gap-0.5">
+                      <div className="flex justify-end">
                         {locked ? <span className="text-xs font-medium text-[var(--ink-2)]">{a.isOwner ? "Hanya pemiliknya" : "Hanya Superadmin"}</span> : (
-                          <>
-                            <button type="button" className={link} onClick={() => { setMsg(""); setDlg({ kind: "role", acc: a }); }}>Ubah role</button>
-                            <button type="button" className={link} onClick={() => { setMsg(""); setDlg({ kind: "email", acc: a }); }}>Ubah email</button>
-                            <button type="button" className={link} onClick={() => { setMsg(""); setDlg({ kind: "reset", acc: a }); }}>Reset sandi</button>
-                            {a.twoFactor && isSuper && !self && <button type="button" className={link} onClick={() => void resetTwoFactor(a)}>Reset 2 langkah</button>}
-                      {isSuper && !self && <button type="button" className={link} onClick={() => void setRequired(a)}>{a.twoFactorRequired ? "Lepas wajib 2 langkah" : "Wajibkan 2 langkah"}</button>}
-                            {a.isActive
-                              ? <button type="button" disabled={self} title={self ? "Anda tidak bisa menonaktifkan akun sendiri" : undefined} onClick={() => void toggle(a, false)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#9B1C1C] hover:bg-[#FFF5F5] disabled:cursor-not-allowed disabled:opacity-40">Nonaktifkan</button>
-                              : <button type="button" className={link} onClick={() => void toggle(a, true)}>Aktifkan</button>}
-                          </>
+                          <RowMenu label={`Aksi untuk ${a.name ?? a.email}`} entries={[
+                            { label: "Ubah role", icon: "user", onClick: () => { setMsg(""); setDlg({ kind: "role", acc: a }); } },
+                            { label: "Ubah email", icon: "mail", onClick: () => { setMsg(""); setDlg({ kind: "email", acc: a }); } },
+                            { label: "Reset sandi", icon: "key", onClick: () => { setMsg(""); setDlg({ kind: "reset", acc: a }); } },
+                            "sep",
+                            { label: a.twoFactorRequired ? "Lepas wajib 2 langkah" : "Wajibkan 2 langkah", icon: a.twoFactorRequired ? "shield" : "shieldCheck", onClick: () => void setRequired(a), show: isSuper && !self },
+                            { label: "Reset 2 langkah", icon: "shieldOff", onClick: () => void resetTwoFactor(a), show: a.twoFactor && isSuper && !self },
+                            "sep",
+                            a.isActive
+                              ? { label: "Nonaktifkan", icon: "userX", tone: "danger", onClick: () => void toggle(a, false), show: !self }
+                              : { label: "Aktifkan", icon: "userCheck", onClick: () => void toggle(a, true) },
+                          ]} />
                         )}
                       </div>
                     </td>
