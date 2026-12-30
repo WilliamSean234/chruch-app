@@ -192,7 +192,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
   const roomName = isOnline ? "Online" : rooms.find((r) => r.id === roomId)?.name ?? "Belum dipilih";
   const chipPublic = group ? meetingPublicTitle(group.name, title || "…", showTopic) : "Rapat";
   const chipMember = group ? meetingMemberTitle(group.name, title || "…") : "Rapat";
-  const canAttach = !edit && fullMeeting && !!group?.isMember;
+  const canAttach = !edit && !!group?.isMember;
   const everyone = audience === "ALL"; // topik dan peserta di kalender hanya berarti bila orang di luar kelompok ikut melihat rapat ini
 
   async function save() {
@@ -258,13 +258,13 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
         <div className={card}>
           <Rule>JENIS RAPAT</Rule>
           <div role="radiogroup" aria-label="Jenis rapat" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
-            <Choice on={!fullMeeting} disabled={edit && !!meeting?.hasMinutes} onClick={() => { setFullMeeting(false); setInviteMode("ALL"); }} title="Hanya jadwal"
-              hint={edit && meeting?.hasMinutes ? "Tidak tersedia: rapat ini sudah punya notulen." : "Agenda atau pinjam ruangan. Anggota tetap menerima pengingat."} />
-            <Choice on={fullMeeting} onClick={() => setFullMeeting(true)} title="Rapat lengkap" hint="Dengan peserta dan daftar hadir, notulen, dan lampiran." />
+            <Choice on={!fullMeeting} onClick={() => { setFullMeeting(false); setInviteMode("ALL"); }} title="Hanya jadwal"
+              hint="Agenda atau pinjam ruangan. Anggota tetap menerima pengingat." />
+            <Choice on={fullMeeting} onClick={() => setFullMeeting(true)} title="Rapat lengkap" hint="Dengan peserta dan daftar hadir." />
           </div>
           <span className="rounded-[10px] bg-[#f1f2fd] px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">
-            {fullMeeting ? "Notulen, daftar hadir, dan lampiran muncul di halaman rapat." : "Tanpa daftar hadir, notulen, dan lampiran. Seluruh anggota kelompok tetap diundang otomatis supaya menerima pengingat."}
-            {edit && " Jenis rapat bisa diubah kapan saja, selama belum ada notulen."}
+            {fullMeeting ? "Peserta dan daftar hadir muncul di halaman rapat. Notulen dan lampiran ada di kedua jenis." : "Tanpa peserta pilihan dan daftar hadir. Seluruh anggota kelompok tetap diundang otomatis supaya menerima pengingat. Notulen dan lampiran tetap ada."}
+            {edit && " Jenis rapat bisa diubah kapan saja."}
           </span>
         </div>
 
@@ -453,7 +453,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
           </div>
           {everyone && <Switch on={showTopic} onChange={setShowTopic} label="Tampilkan topik di kalender" hint={`Bawaan: mati. Orang di luar kelompok hanya melihat “Rapat ${group?.name ?? "…"}”.`} />}
           {everyone && fullMeeting && <Switch on={showAttendees} onChange={setShowAttendees} label="Tampilkan peserta di kalender" hint="Bawaan: mati. Daftar nama anggota tidak ikut terlihat." />}
-          {fullMeeting && <span className="rounded-[10px] bg-[#f1f2fd] px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">Notulen dan tautan dokumen tetap tertutup apa pun pilihan di atas.</span>}
+          <span className="rounded-[10px] bg-[#f1f2fd] px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">Notulen dan tautan dokumen tetap tertutup apa pun pilihan di atas.</span>
           {!everyone && <span className="rounded-[10px] bg-[#f1f2fd] px-3.5 py-2.5 text-[12.5px] font-semibold leading-relaxed text-[var(--primary-ink)]">Ruangan tetap tercatat terpakai pada jam ini, tetapi orang di luar kelompok hanya melihat “Ruangan terpakai”, tanpa nama kelompok.</span>}
         </div>
 
@@ -470,7 +470,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
             <div><AddButton variant="chip" label="Tautan lain" onClick={() => setLinks([...links, { title: "", url: "" }])} /></div>
           </div>
         )}
-        {!edit && fullMeeting && group && !group.isMember && (
+        {!edit && group && !group.isMember && (
           <div className="rounded-[14px] border border-dashed border-[#c4c8dc] bg-[var(--bg)] px-4 py-3 text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">Tautan lampiran hanya bisa ditambahkan oleh anggota kelompok, di halaman rapat setelah rapat dibuat.</div>
         )}
 
@@ -505,7 +505,7 @@ export default function MeetingForm({ groups, rooms, meeting }: { groups: GroupO
           <div className="flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#f8e6dd] px-2.5 py-1 text-[12.5px] font-bold leading-tight text-[#7a3a1e]">
             <span className="size-[7px] flex-none rounded-full bg-[#c0562d]" aria-hidden="true" /><span className="min-w-0">{dotTime(startTime)} {chipMember}</span>
           </div>
-          <span className="text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">{fullMeeting ? "Lengkap dengan peserta, kehadiran, notulen, dan tautan lampiran." : "Hanya jadwal: waktu, ruangan, dan pengingat. Tanpa daftar hadir, notulen, dan lampiran."}</span>
+          <span className="text-[13px] font-medium leading-relaxed text-[var(--ink-2)]">{fullMeeting ? "Dengan peserta dan kehadiran, notulen, dan tautan lampiran." : "Tanpa peserta dan kehadiran. Notulen dan tautan lampiran tetap ada."}</span>
         </div>
       </aside>
       {done && (

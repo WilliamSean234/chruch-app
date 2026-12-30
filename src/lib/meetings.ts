@@ -78,7 +78,7 @@ export const meetingCreateBody = z.object({
   showTopic: z.boolean().default(false),
   showAttendees: z.boolean().default(false),
   calendarAudience: z.enum(AUDIENCES).default("ALL"), // MEMBERS = hanya anggota kelompok yang melihat rapat di kalender dan daftar; ALL = semua orang
-  fullMeeting: z.boolean().default(true), // false = hanya jadwal: tanpa kehadiran, notulen, dan lampiran (pengingat tetap ke seluruh anggota)
+  fullMeeting: z.boolean().default(true), // false = hanya jadwal: tanpa peserta pilihan dan daftar hadir; notulen dan lampiran tetap ada (pengingat tetap ke seluruh anggota)
   links: z.array(linkBody).max(20).default([]),
   invite: inviteBody.default({ mode: "ALL", personIds: [], guests: [] }),
   repeat: repeatBody.optional(),
@@ -201,7 +201,7 @@ async function toDto(u: AuthUser, e: MeetingRow & { group: { id: string; name: s
   const seesTitle = member || a.global || e.showTopic; // penjadwal global ikut tahu judulnya karena ia yang mengisinya
   const names = await creatorNames([e.createdById]);
   const full = e.fullMeeting;
-  const minutes = member && full ? await prisma.meetingMinutes.findUnique({ where: { eventId: e.id }, select: { status: true, version: true } }) : null;
+  const minutes = member ? await prisma.meetingMinutes.findUnique({ where: { eventId: e.id }, select: { status: true, version: true } }) : null;
   // hanya jadwal: peserta tetap tersimpan (mereka penerima pengingat) tetapi tidak ditampilkan, dan kehadiran tidak dicatat
   const people = full ? await participantsView(e.group.id, e.id, e.group.quorumMin, member, e.showAttendees)
     : { participants: [] as ParticipantDto[], attendance: null as ReturnType<typeof summarizeAttendance> | null, attendeesPublic: null as string[] | null };
@@ -231,7 +231,7 @@ async function toDto(u: AuthUser, e: MeetingRow & { group: { id: string; name: s
     createdBy: member || a.global ? ((e.createdById && names.get(e.createdById)) || null) : null,
     // isi rapat: hanya anggota kelompok
     locked: !member,
-    links: member && full ? e.links.map((l) => ({ id: l.id, title: l.title, url: l.url })) : [],
+    links: member ? e.links.map((l) => ({ id: l.id, title: l.title, url: l.url })) : [],
     // rapat online: tautan, tema, dan pembicara adalah isi rapat, hanya untuk anggota kelompok. Yang lain hanya tahu rapat ini online (ruangannya "Online").
     isOnline: e.isOnline,
     online: e.isOnline && member ? await onlineMeetingView(e) : null,
@@ -243,8 +243,8 @@ async function toDto(u: AuthUser, e: MeetingRow & { group: { id: string; name: s
     viewer: {
       isMember: member,
       canManage: a.canManage && e.status !== "CANCELLED",
-      canAttach: full && member && (a.caps.canSchedule || a.caps.canWriteMinutes) && e.status !== "CANCELLED",
-      canWriteMinutes: full && member && (a.caps.canWriteMinutes || a.caps.canFinalize) && e.status !== "CANCELLED",
+      canAttach: member && (a.caps.canSchedule || a.caps.canWriteMinutes) && e.status !== "CANCELLED",
+      canWriteMinutes: member && (a.caps.canWriteMinutes || a.caps.canFinalize) && e.status !== "CANCELLED",
       canRecord: full && member && (a.caps.canSchedule || a.caps.canWriteMinutes) && e.status !== "CANCELLED", // undang dan hapus peserta
       personId: u.personId ?? null,
       // kehadiran orang lain hanya boleh diubah anggota yang berhak "kelola anggota" (Pengelola Kelompok selalu); kehadiran sendiri boleh diubah oleh orangnya
@@ -435,8 +435,8 @@ export async function createMeeting(u: AuthUser, b: z.infer<typeof meetingCreate
   if (!a.canManage) throw forbidden("Anda tidak punya hak menjadwalkan rapat untuk kelompok ini.");
   // tautan = isi rapat, jadi hanya anggota kelompok yang boleh menambahkannya
   if (b.links.length && !a.caps.isMember) throw forbidden("Tautan lampiran hanya bisa ditambahkan oleh anggota kelompok.");
-  // hanya jadwal: tidak ada lampiran, peserta pilihan, atau tamu. Seluruh anggota tetap diundang otomatis supaya menerima pengingat.
-  if (!b.fullMeeting && (b.links.length || b.invite.mode === "SELECT" || b.invite.guests.length)) throw badRequest("Rapat \"hanya jadwal\" tidak memakai lampiran, peserta pilihan, atau tamu. Pilih \"rapat lengkap\" bila diperlukan.");
+  // hanya jadwal: tidak ada peserta pilihan atau tamu (lampiran dan notulen tetap ada). Seluruh anggota tetap diundang otomatis supaya menerima pengingat.
+  if (!b.fullMeeting && (b.invite.mode === "SELECT" || b.invite.guests.length)) throw badRequest("Rapat \"hanya jadwal\" tidak memakai peserta pilihan atau tamu. Pilih \"rapat lengkap\" bila diperlukan.");
   // nama peserta dan tamu = isi rapat, jadi hanya anggota kelompok yang boleh memilih sendiri; Penjadwal non-anggota hanya bisa mengundang seluruh anggota
   if ((b.invite.mode === "SELECT" || b.invite.guests.length) && !a.caps.isMember) throw forbidden("Memilih peserta dan menambah tamu hanya bisa dilakukan oleh anggota kelompok.");
   const memberIds = await activeMemberIds(group.id);
@@ -494,9 +494,6 @@ export async function updateMeeting(u: AuthUser, id: string, b: z.infer<typeof m
   if (!a.canManage) throw forbidden("Anda tidak punya hak mengubah rapat ini.");
   if (cur.status === "CANCELLED") throw conflict("Rapat yang sudah dibatalkan tidak bisa diubah.");
 
-  if (b.fullMeeting === false && cur.fullMeeting && (await prisma.meetingMinutes.count({ where: { eventId: id } })) > 0) {
-    throw conflict("Rapat ini sudah punya notulen, jadi tidak bisa diubah menjadi \"hanya jadwal\". Biarkan sebagai rapat lengkap.");
-  }
   const was = localParts(cur.startsAt);
   const wasEnd = localParts(cur.endsAt);
   const { startsAt, endsAt } = range(b.date ?? was.date, b.startTime ?? was.time, b.endTime ?? wasEnd.time);
@@ -562,29 +559,29 @@ export async function cancelMeeting(u: AuthUser, id: string, reason: string, sco
 // ───────── Tautan lampiran (hanya anggota) ─────────
 const ATTENDANCE_RULE = "Kehadiran hanya bisa diubah oleh orangnya sendiri, atau anggota yang berhak kelola anggota (Pengelola Kelompok selalu berhak).";
 /** Anggota kelompok pada rapat lengkap yang belum dibatalkan. Hak lebih jauh (lampiran, undangan, kehadiran orang lain) diperiksa pemanggil. */
-async function requireMeetingMember(u: AuthUser, id: string) {
+async function requireMeetingMember(u: AuthUser, id: string, needFull = true) {
   const cur = await loadMeeting(u, id);
   const a = await accessTo(u, cur.group.id);
   if (!a.caps.isMember) throw forbidden("Hanya anggota kelompok yang boleh mengatur lampiran dan kehadiran.");
   if (cur.status === "CANCELLED") throw conflict("Rapat ini sudah dibatalkan.");
-  if (!cur.fullMeeting) throw conflict("Rapat ini hanya jadwal, tanpa kehadiran dan lampiran. Ubah menjadi rapat lengkap lewat Ubah jadwal.");
+  if (needFull && !cur.fullMeeting) throw conflict("Rapat ini hanya jadwal, tanpa peserta dan daftar hadir. Ubah menjadi rapat lengkap lewat Ubah jadwal.");
   return { cur, caps: a.caps };
 }
-async function requireAttach(u: AuthUser, id: string) {
-  const { cur, caps } = await requireMeetingMember(u, id);
+async function requireAttach(u: AuthUser, id: string, needFull = true) {
+  const { cur, caps } = await requireMeetingMember(u, id, needFull);
   if (!(caps.canSchedule || caps.canWriteMinutes)) throw forbidden("Hanya anggota kelompok yang boleh mengatur lampiran.");
   return cur;
 }
 
 export async function addLink(u: AuthUser, id: string, b: z.infer<typeof linkBody>) {
-  await requireAttach(u, id);
+  await requireAttach(u, id, false);
   const l = await prisma.meetingLink.create({ data: { eventId: id, ...sealLink(id, b), createdById: u.userId } });
   await audit({ tenantId: u.tenantId, userId: u.userId, action: "meeting.link.add", entity: "Event", entityId: id, payload: {} });
   return { id: l.id, title: b.title, url: b.url };
 }
 
 export async function removeLink(u: AuthUser, id: string, linkId: string) {
-  await requireAttach(u, id);
+  await requireAttach(u, id, false);
   const l = await prisma.meetingLink.findFirst({ where: { id: linkId, eventId: id, deletedAt: null } });
   if (!l) throw notFound("Tautan");
   await prisma.meetingLink.update({ where: { id: linkId }, data: { deletedAt: new Date() } });
@@ -679,7 +676,7 @@ export async function removeParticipant(u: AuthUser, id: string, participantId: 
 
 /** Simpan sekaligus semua perubahan dari halaman rapat. Semuanya berhasil atau tidak sama sekali. */
 export async function applyMeetingChanges(u: AuthUser, id: string, b: z.infer<typeof changesBody>) {
-  const { cur, caps } = await requireMeetingMember(u, id);
+  const { cur, caps } = await requireMeetingMember(u, id, false); // rapat "hanya jadwal" boleh mengubah lampiran, tetapi tanpa peserta dan kehadiran
   const canAttach = caps.canSchedule || caps.canWriteMinutes; // undang, hapus peserta, lampiran
   const mine = (personId: string | null) => !!personId && personId === u.personId;
   const existing = await prisma.meetingParticipant.findMany({ where: { eventId: id }, select: { id: true, personId: true, guestName: true, status: true } });
@@ -709,6 +706,7 @@ export async function applyMeetingChanges(u: AuthUser, id: string, b: z.infer<ty
     if (attendance.some((x) => !mine(byId.get(x.id)!.personId))) throw forbidden(ATTENDANCE_RULE);
     if (newMembers.some((m) => m.status !== "INVITED" && !mine(m.personId)) || newGuests.some((g) => g.status !== "INVITED")) throw forbidden(ATTENDANCE_RULE);
   }
+  if (!cur.fullMeeting && (removeSet.size || attendance.length || newMembers.length || newGuests.length || b.addAllMembers)) throw conflict("Rapat ini hanya jadwal, tanpa peserta dan daftar hadir. Ubah menjadi rapat lengkap lewat Ubah jadwal.");
   const total = removeSet.size + attendance.length + newMembers.length + newGuests.length + b.linkAdd.length + links.length;
   if (total === 0) throw badRequest("Tidak ada perubahan untuk disimpan.");
 
