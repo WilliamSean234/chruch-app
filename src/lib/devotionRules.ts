@@ -28,6 +28,16 @@ export function firstVerse(text: string): string {
   return (verse ?? text).replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Isi notifikasi renungan baru: ayat pertama lalu rujukannya, mis. "Jadi siapa yang ada di dalam Kristus… - 2 Korintus 5:17 TB".
+ * Tanpa teks ayat, memakai rujukan dan awal isi renungan.
+ */
+export function devotionNoticeBody(d: { reference: string; verseText: string; body: string }): string {
+  const verse = firstVerse(d.verseText ?? "");
+  if (!verse) return `${d.reference}. ${excerpt(d.body, 110)}`;
+  return `${excerpt(verse, 200)} - ${d.reference}`;
+}
+
 export type DevotionState = "DRAFT" | "SCHEDULED" | "LIVE";
 
 /** Sudah tayang bila dijadwalkan dan waktunya tiba. Sebelum itu hanya terlihat penulis. */

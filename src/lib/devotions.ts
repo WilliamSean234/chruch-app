@@ -7,7 +7,7 @@ import { afterResponse, notifyUsers } from "./notify";
 import { DATE_RE, localParts, TIME_RE, zonedToUtc } from "./time";
 import { ymd } from "./ui";
 import { resolveTheme, type ThemeRef } from "./devotionThemes";
-import { DEVOTION_LIMITS, cleanOptions, cleanVideoUrl, devotionState, dueForNotice, excerpt, normalizeAnswer, tidyLine, tidyText, type DevotionState } from "./devotionRules";
+import { DEVOTION_LIMITS, cleanOptions, cleanVideoUrl, devotionState, devotionNoticeBody, dueForNotice, excerpt, normalizeAnswer, tidyLine, tidyText, type DevotionState } from "./devotionRules";
 import { displayName } from "./loadStats";
 
 /**
@@ -223,7 +223,7 @@ export async function sendDueDevotions(tenantId: string, now = new Date()) {
     out.recipients += users.length;
     for (let i = 0; i < users.length; i += 50) {
       const res = await notifyUsers(tenantId, users.slice(i, i + 50), {
-        kind: "RENUNGAN", dedupeKey: `devotion:${r.id}`, title: `Renungan: ${r.title}`, body: `${r.reference}. ${excerpt(r.body, 110)}`, url: `/renungan/${r.id}`,
+        kind: "RENUNGAN", dedupeKey: `devotion:${r.id}`, title: `Renungan: ${r.title}`, body: devotionNoticeBody(r), url: `/renungan/${r.id}`,
       });
       out.sent += res.sent.length;
     }

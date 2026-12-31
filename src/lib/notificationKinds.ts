@@ -3,7 +3,7 @@ export type Audience = "SEMUA" | "PELAYAN" | "PENJADWAL" | "PENGELOLA" | "SUPERA
 
 export const NOTIF_KINDS = [
   { kind: "ULANG_TAHUN", audience: "SEMUA", label: "Ulang tahun jemaat", hint: "Pagi hari ketika ada jemaat yang berulang tahun. Satu pesan gabungan bila lebih dari satu orang; ulang tahun Anda sendiri tidak diberitahukan ke Anda." },
-  { kind: "RENUNGAN", audience: "SEMUA", label: "Renungan baru", hint: "Saat renungan yang dijadwalkan Penulis Renungan tayang (judul, ayat, dan awal isinya). Ketuk untuk membaca lengkap dan menandai sudah dibaca." },
+  { kind: "RENUNGAN", audience: "SEMUA", label: "Renungan baru", hint: "Saat renungan yang dijadwalkan Penulis Renungan tayang (judul, lalu ayat dan rujukannya). Ketuk untuk membaca lengkap dan menandai sudah dibaca." },
   { kind: "PELAYAN_DIBERITAHU", audience: "PELAYAN", label: "Pemberitahuan jadwal dari Penjadwal", hint: "Saat Penjadwal menekan tombol beri tahu pelayan pada acara yang sudah terbit." },
   { kind: "LAGU_DIBAGIKAN", audience: "PELAYAN", label: "Daftar lagu ibadah", hint: "Saat PIC atau Penjadwal membagikan atau memperbarui daftar lagu, alur, dan chord ibadah tempat Anda bertugas. Pemberi tahu memilih sendiri siapa yang dikabari." },
   { kind: "LAGU_DITINJAU", audience: "PELAYAN", label: "Usulan lagu disetujui atau dikembalikan", hint: "Untuk Liturgos/WL: saat Penjadwal menyetujui usulan lagu Anda (daftar langsung terbit), atau mengembalikannya dengan catatan." },

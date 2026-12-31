@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, firstVerse, stepPosition, pageTarget, cleanVideoUrl, videoHost } from "../src/lib/devotionRules";
+import { devotionState, dueForNotice, excerpt, NOTIFY_MAX_LATE_MS, tidyLine, tidyText, readerSteps, activeStep, cleanOptions, normalizeAnswer, firstVerse, devotionNoticeBody, stepPosition, pageTarget, cleanVideoUrl, videoHost } from "../src/lib/devotionRules";
 
 const now = new Date("2026-12-14T00:00:00Z");
 const mk = (o: Partial<{ status: string; publishAt: Date | null; notify: boolean; notifiedAt: Date | null }> = {}) => ({ status: "SCHEDULED", publishAt: new Date(now.getTime() - 60_000), notify: true, notifiedAt: null, ...o });
@@ -139,4 +139,11 @@ test("videoHost: nama situs tanpa www", () => {
   assert.equal(videoHost("https://www.youtube.com/watch?v=abc"), "youtube.com");
   assert.equal(videoHost("https://youtu.be/abc"), "youtu.be");
   assert.equal(videoHost("rusak"), "");
+});
+
+test("isi notifikasi renungan: ayat pertama dan rujukan, tanpa ayat memakai awal isi", () => {
+  assert.equal(devotionNoticeBody({ reference: "2 Korintus 5:17 TB", verseText: "Jadi siapa yang ada di dalam Kristus, ia adalah ciptaan baru.", body: "Isi" }), "Jadi siapa yang ada di dalam Kristus, ia adalah ciptaan baru. - 2 Korintus 5:17 TB");
+  assert.equal(devotionNoticeBody({ reference: "Markus 4:35-41", verseText: "Perikop\n(35) Pada hari itu juga. (36) Lalu mereka bertolak.", body: "Isi" }), "Pada hari itu juga. - Markus 4:35-41");
+  assert.equal(devotionNoticeBody({ reference: "Markus 4:35-41", verseText: "", body: "Isi renungan hari ini" }), "Markus 4:35-41. Isi renungan hari ini");
+  assert.ok(devotionNoticeBody({ reference: "Maz 1:1", verseText: "kata ".repeat(100), body: "" }).length < 230);
 });
